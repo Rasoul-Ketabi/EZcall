@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">Probar una llamada real</string>
     <string name="s_real_audio_redirect">Redirección (Automático)</string>
-    <string name="s_real_audio_instructions">Elige un modo y usa el teléfono receptor vinculado para llamar a un tercer teléfono. Mantén el teléfono emisor fuera del alcance de la voz. Hablad por turnos desde el receptor y el tercer teléfono. Cuelga y vuelve aquí para indicar quién oyó con claridad. Repite la prueba con el otro modo.</string>
+    <string name="s_real_audio_third_phone">Requiere un tercer teléfono.</string>
+    <string name="s_real_audio_dial">Desde un tercer teléfono, llama al número de la SIM de este emisor y contesta en el receptor vinculado.\n\nTambién puedes marcar el número del tercer teléfono desde ezcall en el receptor.</string>
+    <string name="s_real_audio_instructions">Elige un modo de audio y haz una llamada.\n\n%1$s\n\nMantén el emisor fuera del alcance de la voz. Hablad por turnos desde el receptor y el tercer teléfono. Cuelga y vuelve aquí para indicar quién oyó con claridad.</string>
     <string name="s_real_audio_setup">Conecta el teléfono receptor y activa los avisos, el control y el audio bidireccional de llamadas antes de la prueba.</string>
     <string name="s_real_audio_end_first">Finaliza la llamada actual antes de iniciar la prueba de audio.</string>
-    <string name="s_real_audio_waiting">Próxima llamada desde el receptor: %1$s</string>
+    <string name="s_real_audio_waiting">Esperando una llamada de prueba · %1$s</string>
     <string name="s_real_audio_in_call">Llamada en curso. Vuelve aquí después de colgar.</string>
     <string name="s_real_audio_answer">Guardar el resultado</string>
     <string name="s_real_audio_result_title">¿Quién oyó con claridad en %1$s?</string>

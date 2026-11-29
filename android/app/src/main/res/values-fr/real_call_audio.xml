@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">Tester un appel réel</string>
     <string name="s_real_audio_redirect">Redirection (Automatique)</string>
-    <string name="s_real_audio_instructions">Choisissez un mode, puis appelez un troisième téléphone depuis le récepteur associé. Placez le téléphone émetteur hors de portée de voix. Parlez à tour de rôle sur le récepteur et le troisième téléphone. Raccrochez, puis indiquez ici qui a entendu clairement. Répétez le test dans l’autre mode.</string>
+    <string name="s_real_audio_third_phone">Nécessite un troisième téléphone.</string>
+    <string name="s_real_audio_dial">Depuis un troisième téléphone, appelez le numéro de la SIM de cet émetteur et décrochez sur le récepteur associé.\n\nVous pouvez aussi composer le numéro du troisième téléphone dans ezcall sur le récepteur.</string>
+    <string name="s_real_audio_instructions">Choisissez un mode audio, puis passez un appel.\n\n%1$s\n\nPlacez l’émetteur hors de portée de voix. Parlez à tour de rôle sur le récepteur et le troisième téléphone. Raccrochez, puis indiquez ici qui a entendu clairement.</string>
     <string name="s_real_audio_setup">Connectez le récepteur et activez les alertes, le contrôle et l’audio bidirectionnel des appels avant le test.</string>
     <string name="s_real_audio_end_first">Terminez l’appel en cours avant de lancer le test audio.</string>
-    <string name="s_real_audio_waiting">Prochain appel depuis le récepteur : %1$s</string>
+    <string name="s_real_audio_waiting">En attente d’un appel de test · %1$s</string>
     <string name="s_real_audio_in_call">Appel en cours. Revenez ici après avoir raccroché.</string>
     <string name="s_real_audio_answer">Enregistrer le résultat</string>
     <string name="s_real_audio_result_title">Qui a entendu clairement en mode %1$s ?</string>

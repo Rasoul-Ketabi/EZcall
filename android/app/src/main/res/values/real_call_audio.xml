@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">Test a real call</string>
     <string name="s_real_audio_redirect">Redirect (Automatic)</string>
-    <string name="s_real_audio_instructions">Choose a mode, then use the paired receiving phone to call a third phone. Keep this sending phone out of earshot. Speak one at a time on the receiving phone and the third phone. End the call, return here, and save what each person could hear clearly. Repeat with the other mode.</string>
+    <string name="s_real_audio_third_phone">Needs a third phone.</string>
+    <string name="s_real_audio_dial">From a third phone, call this Sender’s SIM number and answer on the paired Receiver.\n\nYou can also dial the third phone from ezcall on the Receiver.</string>
+    <string name="s_real_audio_instructions">Choose an audio mode, then place a call.\n\n%1$s\n\nKeep the Sender out of earshot. Take turns speaking on the Receiver and the third phone. Hang up and return here to record who could hear clearly.</string>
     <string name="s_real_audio_setup">Connect the receiving phone and enable Call alerts, Call control, and two-way call audio before testing.</string>
     <string name="s_real_audio_end_first">End the current call before starting a new audio test.</string>
-    <string name="s_real_audio_waiting">Next call from the receiving phone: %1$s</string>
+    <string name="s_real_audio_waiting">Waiting for a test call · %1$s</string>
     <string name="s_real_audio_in_call">Call in progress. Return here after hanging up.</string>
     <string name="s_real_audio_answer">Save what you heard</string>
     <string name="s_real_audio_result_title">What could you hear in %1$s?</string>

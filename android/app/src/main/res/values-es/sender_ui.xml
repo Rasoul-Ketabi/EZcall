@@ -35,4 +35,5 @@
     <string name="s_ui_guide_image_sharing">Fila de avisos de llamada con su interruptor</string>
     <string name="s_ui_guide_image_pairing">Botón para escanear el QR en el receptor</string>
     <string name="s_ui_guide_image_audio">Opciones de depuración inalámbrica y USB para el audio</string>
+    <string name="s_ui_audio_test">Prueba de audio</string>
 </resources>

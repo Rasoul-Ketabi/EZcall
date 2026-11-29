@@ -30,4 +30,5 @@
     <string name="s_ui_guide_image_sharing">Call alerts row with its switch</string>
     <string name="s_ui_guide_image_pairing">Scan QR button in Receiver</string>
     <string name="s_ui_guide_image_audio">Wireless debugging and USB options for call audio</string>
+    <string name="s_ui_audio_test">Audio test</string>
 </resources>

@@ -268,10 +268,12 @@ internal class ReceiverService : Service() {
         }
     }
 
-    fun enableSenderInternet() {
-        if (!state.connected || state.networkPending || state.senderInternet != false) return
+    fun setSenderInternet(enabled: Boolean) {
+        if (!state.connected || state.networkPending || state.senderInternet == null ||
+            state.senderInternet == enabled) return
         val request = id()
-        if (send("network_set", request, JSONObject().put("setting", SenderNetwork.INTERNET.field).put("enabled", true))) {
+        if (send("network_set", request,
+                JSONObject().put("setting", SenderNetwork.INTERNET_TOGGLE.field).put("enabled", enabled))) {
             pendingNetworkID = request
             state.networkPending = true
             state.networkFailed = false
@@ -448,7 +450,7 @@ internal class ReceiverService : Service() {
                 state.senderBattery = (message.opt("battery") as? Int)?.let(SenderNetwork::batteryPercent)
                 state.senderNetworkAllowed = message.opt("network_allowed") as? Boolean
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
-                    message.opt(SenderNetwork.INTERNET.field) as? Boolean
+                    message.opt(SenderNetwork.INTERNET_TOGGLE.field) as? Boolean
                 } else null
                 state.changed()
             }

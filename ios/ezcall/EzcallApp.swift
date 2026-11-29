@@ -1320,24 +1320,24 @@ private struct RelaySettings: View {
                         Text("Unavailable")
                     }
                 }
-                if relay.senderStatus?.internetEnabled == false {
-                    Button("Enable Internet", action: relay.enableSenderInternet)
-                        .disabled(relay.status != .connected || relay.networkPending)
-                } else {
-                    LabeledContent("Enable Internet") {
-                        if relay.senderStatus?.internetEnabled == true {
-                            Text("Hotspot Ready")
-                        } else {
-                            Text("Unavailable")
+                Toggle(isOn: Binding(
+                    get: { relay.senderStatus?.internetEnabled == true },
+                    set: relay.setSenderInternet
+                )) {
+                    VStack(alignment: .leading) {
+                        Text("Enable Internet")
+                        if relay.senderStatus?.internetEnabled == nil {
+                            Text("Unavailable").font(.footnote).foregroundStyle(.secondary)
                         }
                     }
                 }
+                .disabled(relay.status != .connected || relay.networkPending || relay.senderStatus?.internetEnabled == nil)
             } header: {
                 Text("Sending Phone")
             } footer: {
                 if relay.networkPending {
                     Text("Changing setting on the sending phone…")
-                } else if relay.networkFailed && relay.senderStatus?.internetEnabled != true {
+                } else if relay.networkFailed {
                     Text("Change unconfirmed. Check the sending phone before retrying.")
                 } else if relay.senderStatus?.network_allowed == false {
                     Text("Allow remote network control on the sending phone.")

@@ -35,4 +35,5 @@
     <string name="s_ui_guide_image_sharing">Riga degli avvisi di chiamata con il suo interruttore</string>
     <string name="s_ui_guide_image_pairing">Pulsante per scansionare il QR nell’app ricevente</string>
     <string name="s_ui_guide_image_audio">Opzioni di debug wireless e USB per l’audio</string>
+    <string name="s_ui_audio_test">Test audio</string>
 </resources>

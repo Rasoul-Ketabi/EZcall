@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">Prova una chiamata reale</string>
     <string name="s_real_audio_redirect">Reindirizzamento (Automatico)</string>
-    <string name="s_real_audio_instructions">Scegli una modalità e usa il telefono ricevente associato per chiamare un terzo telefono. Tieni il mittente fuori dalla portata della voce. Parlate a turno dal ricevente e dal terzo telefono. Termina la chiamata e torna qui per indicare chi ha sentito chiaramente. Ripeti la prova nell’altra modalità.</string>
+    <string name="s_real_audio_third_phone">Serve un terzo telefono.</string>
+    <string name="s_real_audio_dial">Da un terzo telefono, chiama il numero della SIM di questo mittente e rispondi sul ricevente abbinato.\n\nPuoi anche comporre il numero del terzo telefono in ezcall sul ricevente.</string>
+    <string name="s_real_audio_instructions">Scegli una modalità audio, poi effettua una chiamata.\n\n%1$s\n\nTieni il mittente fuori dalla portata della voce. Parlate a turno dal ricevente e dal terzo telefono. Termina la chiamata e torna qui per indicare chi ha sentito chiaramente.</string>
     <string name="s_real_audio_setup">Collega il ricevente e attiva gli avvisi, il controllo e l’audio bidirezionale delle chiamate prima della prova.</string>
     <string name="s_real_audio_end_first">Termina la chiamata in corso prima di avviare la prova audio.</string>
-    <string name="s_real_audio_waiting">Prossima chiamata dal ricevente: %1$s</string>
+    <string name="s_real_audio_waiting">In attesa di una chiamata di prova · %1$s</string>
     <string name="s_real_audio_in_call">Chiamata in corso. Torna qui dopo aver riagganciato.</string>
     <string name="s_real_audio_answer">Salva il risultato</string>
     <string name="s_real_audio_result_title">Chi ha sentito chiaramente in modalità %1$s?</string>

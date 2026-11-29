@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">تست تماس واقعی</string>
     <string name="s_real_audio_redirect">انتقال صدا (خودکار)</string>
-    <string name="s_real_audio_instructions">یک حالت انتخاب کنید. از گوشی گیرندهٔ جفت‌شده با گوشی سومی تماس بگیرید و گوشی فرستنده را جایی بگذارید که صدای شما را نشنود. از گوشی گیرنده و گوشی سوم به‌نوبت صحبت کنید. تماس را پایان دهید و به اینجا برگردید تا مشخص کنید کدام طرف صدا را واضح شنید. همین کار را برای حالت دیگر انجام دهید.</string>
+    <string name="s_real_audio_third_phone">به یک گوشی سوم نیاز دارد.</string>
+    <string name="s_real_audio_dial">با یک گوشی سوم به شمارهٔ سیم‌کارت این گوشی زنگ بزنید و روی گوشی گیرنده جواب بدهید.\n\nمی‌توانید از داخل ezcall روی گوشی گیرنده هم شمارهٔ گوشی سوم را بگیرید.</string>
+    <string name="s_real_audio_instructions">یک حالت صدا انتخاب کنید و بعد تماس بگیرید.\n\n%1$s\n\nگوشی فرستنده را دور از محل صحبت بگذارید. روی گوشی گیرنده و گوشی سوم به‌نوبت صحبت کنید. بعد از قطع تماس به اینجا برگردید و مشخص کنید کدام طرف صدا را واضح شنید.</string>
     <string name="s_real_audio_setup">برای تست، گوشی گیرنده را وصل کنید و اعلان تماس، کنترل تماس و صدای دوطرفه را فعال کنید.</string>
     <string name="s_real_audio_end_first">پیش از شروع تست، تماس فعلی را پایان دهید.</string>
-    <string name="s_real_audio_waiting">تماس بعدی از گوشی گیرنده: %1$s</string>
+    <string name="s_real_audio_waiting">در انتظار تماس آزمایشی · %1$s</string>
     <string name="s_real_audio_in_call">تماس در جریان است. پس از پایان تماس به اینجا برگردید.</string>
     <string name="s_real_audio_answer">ثبت نتیجهٔ شنیدن صدا</string>
     <string name="s_real_audio_result_title">در حالت «%1$s» کدام طرف صدا را واضح شنید؟</string>

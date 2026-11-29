@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">Gerçek aramayı test et</string>
     <string name="s_real_audio_redirect">Yönlendirme (Otomatik)</string>
-    <string name="s_real_audio_instructions">Bir mod seçin ve eşleştirilmiş alıcı telefondan üçüncü bir telefonu arayın. Gönderici telefonu sesinizin ulaşamayacağı bir yere koyun. Alıcı ve üçüncü telefonda sırayla konuşun. Aramayı bitirin ve kimin net duyduğunu kaydetmek için buraya dönün. Diğer modla testi tekrarlayın.</string>
+    <string name="s_real_audio_third_phone">Üçüncü bir telefon gerekir.</string>
+    <string name="s_real_audio_dial">Üçüncü telefondan bu gönderici telefonun SIM numarasını arayın ve eşleştirilmiş alıcı telefonda yanıtlayın.\n\nAlıcı telefondaki ezcall uygulamasından üçüncü telefonun numarasını da arayabilirsiniz.</string>
+    <string name="s_real_audio_instructions">Bir ses modu seçin ve aramayı yapın.\n\n%1$s\n\nGönderici telefonu sesinizin ulaşamayacağı bir yere koyun. Alıcı ve üçüncü telefonda sırayla konuşun. Aramayı bitirin ve kimin net duyduğunu kaydetmek için buraya dönün.</string>
     <string name="s_real_audio_setup">Testten önce alıcı telefonu bağlayın, arama bildirimlerini, arama kontrolünü ve iki yönlü arama sesini açın.</string>
     <string name="s_real_audio_end_first">Ses testini başlatmadan önce mevcut aramayı bitirin.</string>
-    <string name="s_real_audio_waiting">Alıcı telefondan sonraki arama: %1$s</string>
+    <string name="s_real_audio_waiting">Test araması bekleniyor · %1$s</string>
     <string name="s_real_audio_in_call">Arama sürüyor. Aramayı bitirdikten sonra buraya dönün.</string>
     <string name="s_real_audio_answer">Sonucu kaydet</string>
     <string name="s_real_audio_result_title">%1$s modunda kim net duydu?</string>

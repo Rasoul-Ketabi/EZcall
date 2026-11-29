@@ -67,7 +67,7 @@ internal object SenderNetworkControl {
             if (!link.networkControl || !authorized()) return null
             it.soTimeout = when {
                 change == null -> 3_000
-                change.first == SenderNetwork.INTERNET -> 30_000
+                change.first == SenderNetwork.INTERNET || change.first == SenderNetwork.INTERNET_TOGGLE -> 30_000
                 change.first == SenderNetwork.HOTSPOT && change.second -> 19_000
                 else -> 12_000
             }
@@ -141,12 +141,16 @@ internal object SenderNetworkControl {
                     val hotspotOn = state(SenderNetwork.HOTSPOT) ?: return@runCatching null
                     dataOn && hotspotOn && !wifiOn
                 } else null
+                // Keep the switch on when a hotspot is still running without mobile data.
+                SenderNetwork.INTERNET_TOGGLE -> if (canDisableWifi && state(SenderNetwork.MOBILE_DATA) != null) {
+                    state(SenderNetwork.HOTSPOT)
+                } else null
             }
         }.getOrNull()
 
         fun set(setting: SenderNetwork, enabled: Boolean): Boolean {
             val before = state(setting) ?: return false
-            if (before == enabled) return true
+            if (setting != SenderNetwork.INTERNET_TOGGLE && before == enabled) return true
             when (setting) {
                 SenderNetwork.HOTSPOT -> {
                     val manager = checkNotNull(tethering)
@@ -158,9 +162,11 @@ internal object SenderNetworkControl {
                 }
                 SenderNetwork.MOBILE_DATA -> checkNotNull(telephony)
                     .setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, enabled)
-                SenderNetwork.INTERNET -> return set(SenderNetwork.MOBILE_DATA, true) &&
-                    (wifiEnabled() == false || disableWifi() && waitForState { wifiEnabled() == false }) &&
-                    set(SenderNetwork.HOTSPOT, true) && state(setting) == true
+                SenderNetwork.INTERNET, SenderNetwork.INTERNET_TOGGLE -> return setInternet(
+                    enabled, ensureWifiOff = {
+                        wifiEnabled() == false || disableWifi() && waitForState { wifiEnabled() == false }
+                    }, set = ::set
+                ) && (!enabled || state(SenderNetwork.INTERNET) == true)
             }
             return waitForState { state(setting) == enabled }
         }
@@ -185,6 +191,12 @@ internal object SenderNetworkControl {
             "hotspot_state=${hotspotState()}", log)
         return reply.toString().toByteArray()
     }
+
+    internal fun setInternet(
+        enabled: Boolean, ensureWifiOff: () -> Boolean, set: (SenderNetwork, Boolean) -> Boolean
+    ): Boolean =
+        if (enabled) set(SenderNetwork.MOBILE_DATA, true) && ensureWifiOff() && set(SenderNetwork.HOTSPOT, true)
+        else set(SenderNetwork.HOTSPOT, false) && set(SenderNetwork.MOBILE_DATA, false)
 
     internal fun waitForHotspotStart(
         result: CompletableFuture<Int>,

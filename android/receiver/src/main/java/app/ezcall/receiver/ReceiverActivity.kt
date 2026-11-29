@@ -68,6 +68,7 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -132,6 +133,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var senderBattery: SettingRow
     private lateinit var networkNote: TextView
     private lateinit var enableInternet: SettingRow
+    private lateinit var internetSwitch: MaterialSwitch
     private lateinit var notificationSetting: SettingRow
     private var lockScreenSetting: SettingRow? = null
     private lateinit var microphoneSetting: SettingRow
@@ -177,6 +179,8 @@ open class ReceiverActivity : AppCompatActivity() {
     private var notificationsDenied = false
     private var microphoneDenied = false
     private var awaitingPair = false
+    private var setupAlerts = false
+    private lateinit var finishSetupAlerts: MaterialButton
     private var openingQR = false
     private var listData: ReceiverData? = null
     private var listAttempts: List<SmsAttempt>? = null
@@ -215,6 +219,7 @@ open class ReceiverActivity : AppCompatActivity() {
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
         cameraFile = savedInstanceState?.getString("camera")?.let(::File)
         awaitingPair = savedInstanceState?.getBoolean("awaitingPair") == true
+        setupAlerts = savedInstanceState?.getBoolean("setupAlerts") == true
         nearbyDenied = savedInstanceState?.getBoolean("nearbyDenied") == true
         notificationsDenied = savedInstanceState?.getBoolean("notificationsDenied") == true
         microphoneDenied = savedInstanceState?.getBoolean("microphoneDenied") == true
@@ -237,7 +242,9 @@ open class ReceiverActivity : AppCompatActivity() {
         settingsScreen = buildSettings()
         settingsBack = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
-                if (alertsOpen || audioTestOpen) {
+                if (setupAlerts) {
+                    showSettings(false)
+                } else if (alertsOpen || audioTestOpen) {
                     alertsOpen = false
                     audioTestOpen = false
                     settingsScreen.scrollTo(0, 0)
@@ -307,6 +314,7 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun showSettings(show: Boolean) {
+        setupAlerts = false
         alertsOpen = false
         audioTestOpen = false
         if (show) {
@@ -550,6 +558,7 @@ open class ReceiverActivity : AppCompatActivity() {
         outState.putBoolean("alerts", alertsOpen)
         outState.putBoolean("audioTest", audioTestOpen)
         outState.putBoolean("awaitingPair", awaitingPair)
+        outState.putBoolean("setupAlerts", setupAlerts)
         outState.putBoolean("nearbyDenied", nearbyDenied)
         outState.putBoolean("notificationsDenied", notificationsDenied)
         outState.putBoolean("microphoneDenied", microphoneDenied)
@@ -616,7 +625,10 @@ open class ReceiverActivity : AppCompatActivity() {
         if (awaitingPair && paired && state.connected) {
             awaitingPair = false
             if (activeTab != Destination.CALLS) nav.selectedItemId = Destination.CALLS.ordinal + 1
-            if (settingsOpen) showSettings(false)
+            setupAlerts = true
+            settingsBack.isEnabled = true
+            showAlerts()
+            return
         }
         if (settingsOpen) renderSettings(paired)
         if (!paired) {
@@ -1167,8 +1179,25 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(settingsGroup {
                     senderBattery = SettingRow(R.drawable.ic_battery, getString(R.string.r_sender_battery), click = null)
                     addView(senderBattery)
-                    enableInternet = SettingRow(R.drawable.ic_status, getString(R.string.r_enable_internet)) {
-                        ReceiverService.current?.enableSenderInternet()
+                    internetSwitch = MaterialSwitch(this@ReceiverActivity).apply {
+                        minimumWidth = dp(52)
+                        minimumHeight = dp(48)
+                        setOnClickListener {
+                            val enabled = isChecked
+                            isChecked = state.senderInternet == true
+                            ReceiverService.current?.setSenderInternet(enabled)
+                        }
+                    }
+                    enableInternet = SettingRow(
+                        R.drawable.ic_status, getString(R.string.r_enable_internet), click = null
+                    ).apply {
+                        isScreenReaderFocusable = false
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        getChildAt(childCount - 1).importantForAccessibility =
+                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        setOnClickListener { internetSwitch.performClick() }
+                        isFocusable = false
+                        addView(internetSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
                     }
                     addView(enableInternet)
                 }, fullWidth(top = 6))
@@ -1246,6 +1275,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                     addView(microphoneSetting)
         }, fullWidth())
+        finishSetupAlerts = button(getString(R.string.ez_continue), R.drawable.receiver_forward) { showSettings(false) }
+        addView(finishSetupAlerts, fullWidth(top = 16))
     }
 
     private fun settingsHeading(title: Int) = heading(getString(title), R.style.TextAppearance_ezcall_TitleSmall,
@@ -1350,15 +1381,17 @@ open class ReceiverActivity : AppCompatActivity() {
         syncSetting.isEnabled = idle && state.inCall?.state != "active"
         senderBattery.updateDetail(state.senderBattery?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r_sender_unavailable))
-        enableInternet.isEnabled = connected && !state.networkPending && state.senderInternet == false
-        enableInternet.updateDetail(when (state.senderInternet) {
-            true -> getString(R.string.r_sender_hotspot_ready)
-            false -> ""
-            null -> getString(R.string.r_sender_unavailable)
-        })
+        val internetAvailable = state.senderInternet != null
+        enableInternet.isEnabled = connected && !state.networkPending && internetAvailable
+        internetSwitch.isEnabled = enableInternet.isEnabled
+        internetSwitch.isChecked = state.senderInternet == true
+        val internetDetail = if (internetAvailable) "" else getString(R.string.r_sender_unavailable)
+        enableInternet.updateDetail(internetDetail)
+        internetSwitch.contentDescription = listOf(getString(R.string.r_enable_internet), internetDetail)
+            .filter(String::isNotEmpty).joinToString(". ")
         val networkMessage = when {
             state.networkPending -> R.string.r_sender_network_pending
-            state.networkFailed && state.senderInternet != true -> R.string.r_sender_network_failed
+            state.networkFailed -> R.string.r_sender_network_failed
             state.senderNetworkAllowed == false -> R.string.r_sender_network_allow
             state.senderNetworkAllowed == true && state.senderInternet == null -> R.string.r_sender_network_setup
             else -> 0
@@ -1371,6 +1404,7 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun renderAlerts() {
+        finishSetupAlerts.isVisible = setupAlerts
         val alerts = getSystemService(NotificationManager::class.java)
         notificationSetting.updateDetail(permissionStatus(alerts.areNotificationsEnabled()))
         if (Build.VERSION.SDK_INT >= 34) lockScreenSetting?.updateDetail(permissionStatus(alerts.canUseFullScreenIntent()))

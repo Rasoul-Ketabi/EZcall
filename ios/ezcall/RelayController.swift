@@ -53,17 +53,17 @@ final class RelayController: NSObject, ObservableObject {
     struct SenderStatus: Decodable {
         let battery: Int?
         let network_allowed: Bool
-        private let internet: Bool?
+        private let internet_toggle: Bool?
 
         var batteryPercent: Int? { battery.flatMap { (0...100).contains($0) ? $0 : nil } }
-        var internetEnabled: Bool? { network_allowed ? internet : nil }
+        var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
     }
 
     private struct NetworkChange: Encodable {
         let type = "network_set"
         let id: String
-        let setting = "internet"
-        let enabled = true
+        let setting = "internet_toggle"
+        let enabled: Bool
     }
 
     private struct NetworkResult: Decodable {
@@ -1059,14 +1059,15 @@ final class RelayController: NSObject, ObservableObject {
         send(envelope)
     }
 
-    func enableSenderInternet() {
-        guard status == .connected, !networkPending, senderStatus?.internetEnabled == false else { return }
+    func setSenderInternet(_ enabled: Bool) {
+        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled,
+              current != enabled else { return }
         let id = UUID().uuidString.lowercased()
         pendingNetworkID = id
         networkPending = true
         networkFailed = false
         networkDeadline = after(35) { $0.finishNetwork(false) }
-        send(NetworkChange(id: id))
+        send(NetworkChange(id: id, enabled: enabled))
     }
 
     private func finishNetwork(_ ok: Bool) {

@@ -2,10 +2,12 @@
 <resources>
     <string name="s_real_audio_title">اختبار مكالمة حقيقية</string>
     <string name="s_real_audio_redirect">تحويل الصوت (تلقائي)</string>
-    <string name="s_real_audio_instructions">اختر وضعًا، ثم اتصل بهاتف ثالث من هاتف الاستقبال المقترن. ضع هاتف الإرسال بعيدًا عن مدى السمع. تحدثا بالتناوب من هاتف الاستقبال والهاتف الثالث. أنهِ المكالمة وعد إلى هنا لتسجيل من سمع بوضوح. كرر الاختبار في الوضع الآخر.</string>
+    <string name="s_real_audio_third_phone">يتطلّب هاتفًا ثالثًا.</string>
+    <string name="s_real_audio_dial">اتصل من هاتف ثالث برقم شريحة هاتف الإرسال هذا، ثم أجب على هاتف الاستقبال المقترن.\n\nيمكنك أيضًا طلب رقم الهاتف الثالث من تطبيق ezcall على هاتف الاستقبال.</string>
+    <string name="s_real_audio_instructions">اختر وضع الصوت ثم أجرِ مكالمة.\n\n%1$s\n\nضع هاتف الإرسال بعيدًا عن مدى السمع. تحدثا بالتناوب على هاتف الاستقبال والهاتف الثالث. أنهِ المكالمة وعد إلى هنا لتسجيل من سمع بوضوح.</string>
     <string name="s_real_audio_setup">صِل هاتف الاستقبال وفعّل تنبيهات المكالمات والتحكم بها وصوت المكالمات ثنائي الاتجاه قبل الاختبار.</string>
     <string name="s_real_audio_end_first">أنه المكالمة الحالية قبل بدء اختبار الصوت.</string>
-    <string name="s_real_audio_waiting">المكالمة التالية من هاتف الاستقبال: %1$s</string>
+    <string name="s_real_audio_waiting">في انتظار مكالمة اختبار · %1$s</string>
     <string name="s_real_audio_in_call">المكالمة جارية. عد إلى هنا بعد إنهائها.</string>
     <string name="s_real_audio_answer">تسجيل نتيجة الصوت</string>
     <string name="s_real_audio_result_title">من سمع بوضوح في وضع «%1$s»؟</string>

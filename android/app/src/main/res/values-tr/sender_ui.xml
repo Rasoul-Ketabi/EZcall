@@ -35,4 +35,5 @@
     <string name="s_ui_guide_image_sharing">Arama uyarıları satırı ve açma kapama anahtarı</string>
     <string name="s_ui_guide_image_pairing">Alıcı uygulamasında QR kodu tarama düğmesi</string>
     <string name="s_ui_guide_image_audio">Arama sesi için kablosuz hata ayıklama ve USB seçenekleri</string>
+    <string name="s_ui_audio_test">Ses testi</string>
 </resources>

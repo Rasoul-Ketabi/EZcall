@@ -29,7 +29,9 @@ class WireTest {
         assertEquals(false, SenderNetwork.INTERNET.supports(false))
         assertEquals(null, SenderNetwork.fromField("wifi"))
         assertEquals(null, SenderNetwork.decode(byteArrayOf(5)))
-        assertEquals(null, SenderNetwork.decode(byteArrayOf(7)))
+        assertEquals(SenderNetwork.INTERNET_TOGGLE to false, SenderNetwork.decode(byteArrayOf(7)))
+        assertEquals(SenderNetwork.INTERNET_TOGGLE to true, SenderNetwork.decode(byteArrayOf(8)))
+        assertEquals(null, SenderNetwork.decode(byteArrayOf(9)))
         assertEquals(null, SenderNetwork.decode(byteArrayOf(1, 2)))
     }
 

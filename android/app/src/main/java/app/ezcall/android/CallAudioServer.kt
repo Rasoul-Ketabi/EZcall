@@ -151,6 +151,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private val uplink = ArrayBlockingQueue<ByteArray>(AudioBridge.LIVE_QUEUE_FRAMES)
         private val dtmf = ArrayBlockingQueue<Char>(12)
         private val workers = mutableListOf<Thread>()
+        private val echoFilter = if (allowRedirect) null else CallEchoFilter()
         var record: AudioRecord? = null
         var track: AudioTrack? = null
         var openedAt = 0L
@@ -273,6 +274,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             var checkCaptureAt = 0L
             var silencedSince: Long? = null
             var lastTrialMode: Int? = null
+            var echoLogged = false
             val stats = AudioStats("Far-end audio", "captured")
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             try {
@@ -308,6 +310,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         }
                     }
                     if (receiverReady) {
+                        if (echoFilter?.suppress(uplinkGeneration, frame) == true && !echoLogged) {
+                            echoLogged = true
+                            log("Normal call: suppressed injected audio in the downlink")
+                        }
                         stats.add(frame)
                         AudioBridge.write(output, AudioBridge.PCM, frame)
                     }
@@ -359,6 +365,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         if (toneOffset >= signal.size) tone = null
                     }
                     check?.injected(SystemClock.elapsedRealtime(), UplinkCheck.rms(pcm))
+                    echoFilter?.remember(generation, pcm)
                     var offset = 0
                     while (running && receiverReady && generation == uplinkGeneration && offset < pcm.size) {
                         checkTelephonyOutput(sink)

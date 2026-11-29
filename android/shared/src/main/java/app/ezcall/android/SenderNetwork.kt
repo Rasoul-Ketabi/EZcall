@@ -1,7 +1,8 @@
 package app.ezcall.android
 
 internal enum class SenderNetwork(val field: String) {
-    HOTSPOT("hotspot"), MOBILE_DATA("mobile_data"), INTERNET("internet");
+    HOTSPOT("hotspot"), MOBILE_DATA("mobile_data"), INTERNET("internet"),
+    INTERNET_TOGGLE("internet_toggle");
 
     fun supports(enabled: Boolean) = enabled || this != INTERNET
 

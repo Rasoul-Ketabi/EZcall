@@ -35,4 +35,5 @@
     <string name="s_ui_guide_image_sharing">Ligne des alertes d’appel et son interrupteur</string>
     <string name="s_ui_guide_image_pairing">Bouton de lecture du code QR dans le récepteur</string>
     <string name="s_ui_guide_image_audio">Options de débogage sans fil et USB pour l’audio</string>
+    <string name="s_ui_audio_test">Test audio</string>
 </resources>
