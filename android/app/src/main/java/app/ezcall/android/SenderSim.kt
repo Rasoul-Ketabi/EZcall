@@ -23,8 +23,8 @@ internal class SenderSim(context: Context) {
         .getOrNull()?.let(SimRoutes::subscriptionID)
     private val accounts = if (subscriptions.isEmpty()) emptyMap() else runCatching {
         telecom.callCapablePhoneAccounts.mapNotNull { handle ->
-            if (telecom.getPhoneAccount(handle)?.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) != true) return@mapNotNull null
-            SimRoutes.subscriptionID(telephony.getSubscriptionId(handle))?.let { it to handle }
+            runCatching { telephony.getSubscriptionId(handle) }.getOrNull()
+                ?.let(SimRoutes::subscriptionID)?.let { it to handle }
         }.toMap()
     }.getOrDefault(emptyMap())
 
