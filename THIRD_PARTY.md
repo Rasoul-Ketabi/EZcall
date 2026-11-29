@@ -10,6 +10,11 @@ The MIT license covers original ezcall code. Dependencies retain their upstream 
 | ZXing core | Pairing QR | [ZXing](https://github.com/zxing/zxing/blob/master/LICENSE) |
 | LibADB Android | Optional on-device Wireless debugging setup | [LibADB 3.1.1 license and notices](https://github.com/MuntashirAkon/libadb-android/tree/3.1.1) |
 | Shizuku API | Optional call audio setup through Shizuku | [Shizuku API licenses and notices](https://github.com/RikkaApps/Shizuku-API) |
+| Shizuku app icon | Identifies Shizuku in its setup guide | [RikkaApps Shizuku artwork terms](https://github.com/RikkaApps/Shizuku#license) |
+| GitHub mark | Identifies GitHub APK downloads | [Primer Octicons](https://github.com/primer/octicons/blob/main/icons/mark-github-24.svg) · [GitHub brand guidelines](https://brand.github.com/foundations/logo) |
+| TestFlight app icon | Identifies the TestFlight installation link | [Apple App Store](https://apps.apple.com/us/app/testflight/id899247664) |
+| Android robot | Identifies the Android downloads | [Android brand guidelines](https://developer.android.com/distribute/marketing-tools/brand-guidelines) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| Apple mark | Identifies the iPhone downloads | [Apple website](https://www.apple.com/) |
 | Conscrypt | Android TLS provider | [Conscrypt notices](https://github.com/google/conscrypt/blob/master/NOTICE) |
 | Bouncy Castle | Cryptographic dependency on Android | [Bouncy Castle license](https://www.bouncycastle.org/about/license/) |
 
