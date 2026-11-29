@@ -1,16 +1,24 @@
 # ezcall
 
-[فارسی](README.fa.md) · [English website](https://ehsatn.github.io/EZcall/en.html) · [Releases](https://github.com/ehsatn/EZcall/releases)
+[English website](https://ehsatn.github.io/EZcall/en.html) · [Releases](https://github.com/ehsatn/EZcall/releases) · [فارسی](README.fa.md)
+
+[<img src="docs/assets/readme/en-sender.png" width="157" alt="Download Android Sender APK">][download-sender] [<img src="docs/assets/readme/en-receiver.png" width="157" alt="Download Android Receiver APK">][download-receiver] [<img src="docs/assets/readme/en-testflight.png" width="151" alt="Join TestFlight for iPhone">][join-testflight]
+
+[<img src="docs/assets/readme/en-support.png" width="161" alt="Financial support">](https://ehsatn.github.io/EZcall/en.html#support) [<img src="docs/assets/readme/en-star.png" width="146" alt="Star ezcall on GitHub">](https://github.com/ehsatn/EZcall#start-of-content)
 
 ezcall displays Android calls and SMS on an iPhone or a second Android phone and syncs a copy of Android contacts. The phones communicate over Bluetooth Low Energy. Linking and everyday use work without a server, account or Internet connection. Android runs a visible background relay that reconnects automatically after pairing. Support is optional and every relay feature is free.
+
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-sender-0.1.38-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-receiver-0.1.24-release.apk
+[join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## Downloads
 
 | Device | Release file | Requirements |
 | --- | --- | --- |
-| Android with the SIM | [Sender 0.1.38 · APK](https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-sender-0.1.38-release.apk) | Android 12+, telephony and BLE peripheral advertising |
-| Second Android phone | [Receiver 0.1.24 · APK](https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-receiver-0.1.24-release.apk) | Android 12+ and BLE |
-| iPhone | [Join EasyCall Relay on TestFlight](https://testflight.apple.com/join/gRnJCZ5E) | iOS 17+ and the TestFlight app |
+| Android with the SIM | [Sender 0.1.38 · APK][download-sender] | Android 12+, telephony and BLE peripheral advertising |
+| Second Android phone | [Receiver 0.1.24 · APK][download-receiver] | Android 12+ and BLE |
+| iPhone | [Join EasyCall Relay on TestFlight][join-testflight] | iOS 17+ and the TestFlight app |
 
 Open the APK on the phone that will perform that role and follow Android’s installer prompts. Each component has its own version. The release includes SHA-256 checksums. Sender 0.1.9 changed its Android application ID. If upgrading from 0.1.8, pair the new Sender and repeat optional call-audio setup. [Release notes and checksums](https://github.com/ehsatn/EZcall/releases/latest)
 

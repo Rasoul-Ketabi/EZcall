@@ -1,16 +1,28 @@
 # ایزی‌کال | ezcall
 
-[English](README.md) · [وب‌سایت فارسی](https://ehsatn.github.io/EZcall/) · [دانلود آخرین انتشار](https://github.com/ehsatn/EZcall/releases/latest)
+[وب‌سایت فارسی](https://ehsatn.github.io/EZcall/) · [دانلود آخرین انتشار](https://github.com/ehsatn/EZcall/releases/latest) · [English](README.md)
+
+<div dir="rtl" align="right">
+
+&#x200F;[<img src="docs/assets/readme/fa-sender.png" width="151" alt="دانلود فرستندهٔ اندروید">][download-sender] [<img src="docs/assets/readme/fa-receiver.png" width="151" alt="دانلود گیرندهٔ اندروید">][download-receiver] [<img src="docs/assets/readme/fa-testflight.png" width="151" alt="آیفون در تست‌فلایت">][join-testflight]
+
+&#x200F;[<img src="docs/assets/readme/fa-support.png" width="113" alt="حمایت مالی">](https://ehsatn.github.io/EZcall/#support) [<img src="docs/assets/readme/fa-star.png" width="172" alt="ستاره دادن به ایزی‌کال در گیت‌هاب">](https://github.com/ehsatn/EZcall#start-of-content)
+
+</div>
 
 با ایزی‌کال می‌توانید از آیفون یا گوشی اندرویدی دوم، با سیم‌کارت گوشی اندرویدی اول تماس بگیرید، به تماس‌ها پاسخ دهید و پیامک بفرستید. دو گوشی باید در برد بلوتوث یکدیگر باشند. گیرنده به سیم‌کارت، حساب کاربری یا اینترنت نیاز ندارد. تماس و پیامک از شبکهٔ اپراتورِ فرستنده عبور می‌کند.
+
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-sender-0.1.38-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-receiver-0.1.24-release.apk
+[join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## روی هر گوشی چه چیزی نصب کنم؟
 
 | دستگاه | فایل | پیش‌نیاز |
 | --- | --- | --- |
-| اندروید دارای سیم‌کارت | [فرستنده ۰٫۱٫۳۸ · APK](https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-sender-0.1.38-release.apk) | اندروید ۱۲ یا بالاتر، قابلیت تماس و پشتیبانی از اعلان حضور به‌عنوان دستگاه جانبی بلوتوث کم‌مصرف (BLE) |
-| گوشی اندرویدی دوم | [گیرنده ۰٫۱٫۲۴ · APK](https://github.com/ehsatn/EZcall/releases/download/android-2026-11-30/ezcall-receiver-0.1.24-release.apk) | اندروید ۱۲ یا بالاتر و BLE |
-| آیفون | [پیوستن به EasyCall Relay در TestFlight](https://testflight.apple.com/join/gRnJCZ5E) | iOS ۱۷ یا بالاتر و برنامهٔ TestFlight |
+| اندروید دارای سیم‌کارت | [فرستنده ۰٫۱٫۳۸ · APK][download-sender] | اندروید ۱۲ یا بالاتر، قابلیت تماس و پشتیبانی از اعلان حضور به‌عنوان دستگاه جانبی بلوتوث کم‌مصرف (BLE) |
+| گوشی اندرویدی دوم | [گیرنده ۰٫۱٫۲۴ · APK][download-receiver] | اندروید ۱۲ یا بالاتر و BLE |
+| آیفون | [پیوستن به EasyCall Relay در TestFlight][join-testflight] | iOS ۱۷ یا بالاتر و برنامهٔ TestFlight |
 
 در اندروید، APK مربوط به نقش گوشی را روی همان دستگاه باز کنید و مراحل نصب را انجام دهید. در صفحهٔ هر انتشار فایل SHA-256 برای بررسی صحت دانلود موجود است. شمارهٔ نسخهٔ سه برنامه مستقل است. اگر از فرستندهٔ ۰٫۱٫۸ به نسخهٔ جدید می‌روید، اندروید آن را به‌عنوان برنامه‌ای جدا نصب می‌کند. جفت‌سازی گیرنده و در صورت استفاده، راه‌اندازی صدای تماس را تکرار کنید. [یادداشت انتشار و هش فایل‌ها](https://github.com/ehsatn/EZcall/releases/latest)
 
