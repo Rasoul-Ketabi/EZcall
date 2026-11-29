@@ -379,7 +379,7 @@ struct ConversationView: View {
     private func retry() {
         guard let pending else { return }
         relay.discardOutgoingSMS(pending.id)
-        if relay.sendSMS(to: address, body: pending.body) == nil {
+        if relay.sendSMS(to: address, body: pending.body, sim: pending.sim) == nil {
             relay.notice = ezText("Android isn’t ready to send SMS. Check the connection and try again.")
         }
     }
@@ -579,6 +579,7 @@ private struct SMSComposer: View {
     @State private var text = ""
     @State private var requestID: String?
     @State private var problem: String?
+    @State private var sim: Int?
 
     init(relay: RelayController, address: String, isNewMessage: Bool, sent: @escaping () -> Void = {}) {
         self.relay = relay
@@ -589,7 +590,10 @@ private struct SMSComposer: View {
 
     private var waiting: Bool { relay.sendingSMS && requestID != nil && isNewMessage }
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var ready: Bool { relay.status == .connected && relay.canSendSMS }
+    private var ready: Bool {
+        relay.status == .connected && relay.canSendSMS &&
+            SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: false, selected: sim)
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -599,6 +603,10 @@ private struct SMSComposer: View {
                     .foregroundStyle(problem == nil ? Color.secondary : Color.red)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
+            }
+            if relay.canSendSMS {
+                SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: false, selected: $sim)
+                    .disabled(waiting)
             }
             field
         }
@@ -679,7 +687,8 @@ private struct SMSComposer: View {
             problem = ezText("This message is too long to send as SMS.")
             return
         }
-        guard let id = relay.sendSMS(to: recipient, body: text) else {
+        let line = sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: false)
+        guard let id = relay.sendSMS(to: recipient, body: text, sim: line) else {
             problem = ezText("Android isn’t ready to send SMS. Try again when connected.")
             return
         }

@@ -25,4 +25,13 @@
     <string name="ez_test_echo_played">Ses yankısının çalındığı algılandı</string>
     <string name="ez_test_auto_passed">Çift yönlü ses testi başarılı</string>
     <string name="ez_test_auto_incomplete">Ses testi tamamlanmadı</string>
+    <string name="ez_sim_default">Varsayılan SIM</string>
+    <string name="ez_sim_choose">SIM seçin</string>
+    <string name="ez_sim_unavailable">SIM kullanılamıyor</string>
+    <string name="ez_sim_slot">SIM %1$d</string>
+    <string name="ez_sim_current">SIM · %1$s</string>
+    <string name="ez_sim_system">Android varsayılanı</string>
+    <string name="ez_sms_checking">Gönderen telefonda SMS durumu kontrol ediliyor…</string>
+    <string name="ez_sms_older">Eski mesajlar</string>
+    <string name="ez_sms_newer">Yeni mesajlar</string>
 </resources>

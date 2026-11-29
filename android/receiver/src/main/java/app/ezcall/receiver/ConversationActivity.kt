@@ -42,11 +42,14 @@ internal class ConversationActivity : AppCompatActivity() {
     private lateinit var composer: TextInputEditText
     private lateinit var messageField: TextInputLayout
     private lateinit var send: MaterialButton
+    private lateinit var simPicker: SimPicker
     private lateinit var availability: TextView
     private lateinit var scroll: ScrollView
     private lateinit var bubbles: LinearLayout
     private lateinit var empty: LinearLayout
     private var lastRows: List<Pair<ReceivedSms, String?>>? = null
+    private var historyPage = 0
+    private var lastRange: Pair<Int, Int>? = null
     private var lastContacts: List<ReceivedContact>? = null
     private var lastClock24Hour: Boolean? = null
 
@@ -61,6 +64,7 @@ internal class ConversationActivity : AppCompatActivity() {
         }
         if (!state.paired) { finish(); return }
         address = savedInstanceState?.getString("address") ?: intent.getStringExtra("address")
+        historyPage = savedInstanceState?.getInt("historyPage") ?: 0
         contactName = savedInstanceState?.getString("contactName") ?: intent.getStringExtra("name")
         requestedMessage = if (savedInstanceState == null) intent.getStringExtra("messageID")
             else savedInstanceState.getString("messageID")
@@ -151,6 +155,10 @@ internal class ConversationActivity : AppCompatActivity() {
             setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
         }
         root.addView(availability, margins(-1, -2))
+        simPicker = SimPicker(this, calls = false, changed = ::updateSend).apply {
+            selected = savedInstanceState?.getInt("sim", -1)?.takeIf { it >= 0 }
+        }
+        root.addView(simPicker, margins(-1, -2))
         val stacked = resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 360
         val bar = LinearLayout(this).apply {
             gravity = Gravity.BOTTOM or Gravity.END
@@ -220,6 +228,8 @@ internal class ConversationActivity : AppCompatActivity() {
         outState.putString("draft", composer.text?.toString().orEmpty())
         outState.putString("messageID", requestedMessage)
         outState.putInt("historyScroll", scroll.scrollY)
+        outState.putInt("historyPage", historyPage)
+        simPicker.selected?.let { outState.putInt("sim", it) }
     }
 
     private inner class ContactNumber(val name: String, val number: String) {
@@ -232,8 +242,9 @@ internal class ConversationActivity : AppCompatActivity() {
         when {
             number == null -> recipientField.error = getString(R.string.r_enter_number)
             !Wire.validSmsBody(body) -> messageField.error = getString(R.string.r_validation_max)
-            ReceiverService.current?.sendSms(number, body) == true -> {
+            simPicker.canUse && ReceiverService.current?.sendSms(number, body, simPicker.request) == true -> {
                 address = number
+                historyPage = 0
                 composer.text?.clear()
                 render()
                 scroll.post { scroll.scrollTo(0, bubbles.height) }
@@ -243,8 +254,10 @@ internal class ConversationActivity : AppCompatActivity() {
     }
 
     private fun updateSend() {
+        simPicker.render(state.connected && state.canSendSms && !state.pendingSms)
         send.isEnabled = state.connected && state.canSendSms && !state.pendingSms && !composer.text.isNullOrBlank() &&
-            (address ?: recipient.text.toString()).isNotBlank() && (address == null || smsRecipient(address.orEmpty()) != null)
+            simPicker.canUse && (address ?: recipient.text.toString()).isNotBlank() &&
+            (address == null || smsRecipient(address.orEmpty()) != null)
     }
 
     private fun render() {
@@ -278,8 +291,13 @@ internal class ConversationActivity : AppCompatActivity() {
         if (reason != 0 && availability.text != getString(reason)) availability.setText(reason)
         updateSend()
         val key = target?.let { conversationKey(it, state.data.country) }
-        val rows = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
-            .asReversed().map { sms -> sms to state.attempts.find { it.sms.id == sms.id || it.syncedID == sms.id }?.detail }
+        val messages = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
+        val lastPage = (messages.size - 1).coerceAtLeast(0) / 100
+        val linkedRow = requestedMessage?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
+        historyPage = if (linkedRow >= 0) linkedRow / 100 else historyPage.coerceIn(0, lastPage)
+        val range = historyPage to lastPage
+        val rows = messages.drop(historyPage * 100).take(100).asReversed()
+            .map { sms -> sms to state.attempts.find { it.sms.id == sms.id || it.syncedID == sms.id }?.detail }
         empty.findViewById<TextView>(android.R.id.title).setText(
             if (target == null) R.string.r_compose_empty else R.string.r_conversation_empty)
         empty.findViewById<TextView>(android.R.id.summary).setText(
@@ -287,11 +305,13 @@ internal class ConversationActivity : AppCompatActivity() {
         empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         val clockContext = phoneClockContext()
         val use24HourClock = DateFormat.is24HourFormat(clockContext)
-        if (lastRows == rows && lastClock24Hour == use24HourClock) return
+        if (lastRows == rows && lastClock24Hour == use24HourClock && lastRange == range) return
         lastClock24Hour = use24HourClock
+        lastRange = range
         val atBottom = lastRows == null || !scroll.canScrollVertically(1)
         lastRows = rows
         bubbles.removeAllViews()
+        if (historyPage < lastPage) addHistoryButton(R.string.ez_sms_older, 1)
         var requestedRow: View? = null
         var previous = 0L
         for ((sms, detail) in rows) {
@@ -322,7 +342,7 @@ internal class ConversationActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(-2, -2))
             if (detail != null) box.addView(TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_ezcall_LabelSmall)
-                val normal = detail == "SMS sent." || detail == "Sending SMS…"
+                val normal = detail == "SMS sent." || detail == "Sending SMS…" || detail == SMS_CHECKING
                 setTextColor(tone(if (normal) M.attr.colorOnSurfaceVariant else androidx.appcompat.R.attr.colorError))
                 text = receiverNotice(detail)
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -330,10 +350,23 @@ internal class ConversationActivity : AppCompatActivity() {
             bubbles.addView(box)
             if (sms.id == requestedMessage) requestedRow = box
         }
+        if (historyPage > 0) addHistoryButton(R.string.ez_sms_newer, -1)
         if (requestedRow != null) {
             requestedMessage = null
             scroll.post { scroll.scrollTo(0, bubbles.top + requestedRow.top) }
         } else if (atBottom) scroll.post { scroll.scrollTo(0, bubbles.height) }
+    }
+
+    private fun addHistoryButton(title: Int, step: Int) {
+        bubbles.addView(MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
+            setText(title)
+            isAllCaps = false
+            setOnClickListener {
+                historyPage += step
+                render()
+                scroll.post { scroll.scrollTo(0, if (step == 1) bubbles.height else 0) }
+            }
+        })
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()

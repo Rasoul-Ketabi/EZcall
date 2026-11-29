@@ -879,6 +879,7 @@ private struct KeypadView: View {
     @State private var contactRevision = 0
     @State private var number = ""
     @State private var lastDialed = ""
+    @State private var sim: Int?
     @State private var tones = KeypadTones()
     @State private var showingMatches = false
     @State private var enteredPlus = false
@@ -900,6 +901,7 @@ private struct KeypadView: View {
                     Spacer(minLength: 16)
                     display
                     Spacer(minLength: 16)
+                    SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
                     Grid(horizontalSpacing: key * 0.36, verticalSpacing: key * 0.2) {
                         ForEach(0..<4, id: \.self) { row in
                             GridRow {
@@ -1129,7 +1131,7 @@ private struct KeypadView: View {
         }
         .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen)))
         .accessibilityLabel("Call")
-        .disabled(relay.phoneCall != nil)
+        .disabled(relay.phoneCall != nil || !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim))
     }
 
     private func deleteKey(size: CGFloat) -> some View {
@@ -1156,7 +1158,7 @@ private struct KeypadView: View {
             return
         }
         lastDialed = number
-        relay.dial(number)
+        relay.dial(number, sim: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true))
     }
 
     private func appendDigit(_ digit: String) {
@@ -1440,6 +1442,11 @@ private struct RelaySettings: View {
             Section {
                 EzcallLanguagePicker()
                 EzcallAppearancePicker()
+                if let report = relay.lastCallAudioReport {
+                    ShareLink(item: report) {
+                        Label("Share Last Call Audio Report", systemImage: "square.and.arrow.up")
+                    }
+                }
                 AppReviewLink()
             }
 

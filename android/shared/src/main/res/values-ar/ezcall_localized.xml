@@ -25,4 +25,13 @@
     <string name="ez_test_echo_played">تم رصد تشغيل الصوت المرتد</string>
     <string name="ez_test_auto_passed">نجح اختبار الصوت ثنائي الاتجاه</string>
     <string name="ez_test_auto_incomplete">لم يكتمل اختبار الصوت</string>
+    <string name="ez_sim_default">شريحة SIM الافتراضية</string>
+    <string name="ez_sim_choose">اختيار شريحة SIM</string>
+    <string name="ez_sim_unavailable">شريحة SIM غير متاحة</string>
+    <string name="ez_sim_slot">شريحة SIM %1$d</string>
+    <string name="ez_sim_current">شريحة SIM · %1$s</string>
+    <string name="ez_sim_system">الإعداد الافتراضي في Android</string>
+    <string name="ez_sms_checking">جارٍ التحقق من حالة الرسالة على الهاتف المُرسِل…</string>
+    <string name="ez_sms_older">الرسائل الأقدم</string>
+    <string name="ez_sms_newer">الرسائل الأحدث</string>
 </resources>

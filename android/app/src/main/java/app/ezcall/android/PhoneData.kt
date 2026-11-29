@@ -34,20 +34,6 @@ internal enum class Feature(val title: Int, val permissions: Array<String>) {
 internal fun Context.hasPermission(name: String): Boolean = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
 internal class PhoneData(private val context: Context) {
-    data class SmsCursor(val date: Long, val row: Long) {
-        fun encode() = "$date:$row"
-
-        companion object {
-            fun decode(value: String): SmsCursor {
-                val parts = value.split(':', limit = 2)
-                require(parts.size == 2)
-                return SmsCursor(parts[0].toLong(), parts[1].toLong()).also {
-                    require(it.date >= 0 && it.row >= 0)
-                }
-            }
-        }
-    }
-
     fun snapshot(id: String, since: SmsCursor? = null, contactsVersion: String? = null): List<JSONObject> {
         val begin = packet("sync_begin", id)
         val end = packet("sync_end", id)

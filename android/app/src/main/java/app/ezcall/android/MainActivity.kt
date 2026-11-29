@@ -733,6 +733,15 @@ class MainActivity : AppCompatActivity() {
             SenderNetworkControl.allow(this, it)
             RelayState.refreshSharing?.invoke()
         }), space(top = 6))
+        val sim = SenderSim(this)
+        if (sim.routes.lines.size > 1 || sim.configured != null ||
+            (!hasPermission(permission.READ_PHONE_STATE) &&
+                runCatching { getSystemService(android.telephony.TelephonyManager::class.java).supportedModemCount > 1 }.getOrDefault(false))) {
+            val detail = sim.routes.lines.firstOrNull { it.id == sim.configured }?.label
+                ?: getString(if (sim.configured == null) R.string.ez_sim_system else R.string.ez_sim_unavailable)
+            panel.addView(surfaceCard(settingsRow(R.drawable.ic_call, getString(R.string.ez_sim_default), detail,
+                enabled = !applying, action = ::chooseDefaultSim).view), space(top = 8))
+        }
         val needsPermission = sharingPermissions(inGuide).isNotEmpty() || setupChanges.isNotEmpty()
         if (needsPermission) panel.addView(body(getString(R.string.s_sharing_permissions_detail)), space(top = 12))
         if (sharingDenied) panel.addView(textButton(getString(R.string.ez_settings)) {
@@ -1916,6 +1925,24 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == SHARING_SETTINGS && sharingRequestFromGuide != null) applyNextSetupPermission()
     }
 
+    private fun chooseDefaultSim() {
+        if (!hasPermission(permission.READ_PHONE_STATE)) {
+            requestPermissions(arrayOf(permission.READ_PHONE_STATE), SIM_PERMISSION)
+            return
+        }
+        val sim = SenderSim(this)
+        val lines = sim.routes.lines
+        val choices = listOf(getString(R.string.ez_sim_system)) + lines.map(SimLine::label)
+        val selected = if (sim.configured == null) 0 else lines.indexOfFirst { it.id == sim.configured }.let { if (it < 0) -1 else it + 1 }
+        MaterialAlertDialogBuilder(this).setTitle(R.string.ez_sim_default)
+            .setSingleChoiceItems(choices.toTypedArray(), selected) { dialog, which ->
+                sim.setDefault(lines.getOrNull(which - 1)?.id)
+                dialog.dismiss()
+                renderSharing()
+                RelayState.refreshSharing?.invoke()
+            }.setNegativeButton(R.string.ez_cancel, null).show()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         when (requestCode) {
@@ -1932,6 +1959,7 @@ class MainActivity : AppCompatActivity() {
                 else appSettings(getString(R.string.s_wireless_allow_notice))
             }
             SHARE -> if (sharingRequestFromGuide != null) finishSharingRequest()
+            SIM_PERMISSION -> if (hasPermission(permission.READ_PHONE_STATE)) chooseDefaultSim()
         }
     }
 
@@ -2187,5 +2215,6 @@ class MainActivity : AppCompatActivity() {
         const val WIRELESS_NOTICE = 5
         const val SHIZUKU_AUDIO = 6
         const val SHARING_SETTINGS = 7
+        const val SIM_PERMISSION = 8
     }
 }

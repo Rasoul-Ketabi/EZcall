@@ -59,6 +59,8 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     "SMS sent." -> getString(R.string.r_sent)
     "Securing the Bluetooth link…" -> getString(R.string.r_securing)
     "Sending SMS…" -> getString(R.string.r_sending)
+    SMS_CHECKING -> getString(R.string.ez_sms_checking)
+    "Choose an available SIM on the sending phone." -> getString(R.string.ez_sim_unavailable)
     "Some or all of the SMS could not be sent. Check Android before retrying." -> getString(R.string.r_sms_some_unsent)
     "Sync could not finish. Try again." -> getString(R.string.r_sync_peer_failed)
     "Sync failed. Try again." -> getString(R.string.r_sync_failed)

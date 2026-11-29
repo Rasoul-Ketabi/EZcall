@@ -45,7 +45,7 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Android | `capabilities` | `control`, `dial` (booleans), `audio` (`none`, `listen` or `two_way`). Optional booleans `texts`, `contacts`, and `send_sms` report Android grants. Optional `incremental_sync` advertises cursor-based sync. Optional `active_call_id` is the current relayed call ID, or an empty string when there is none. |
 | Receiver | `call_answer` | `id` of a ringing call |
 | Receiver | `call_end` | `id` of a ringing, active or requested call |
-| Receiver | `call_dial` | `id` (new UUID), `address` |
+| Receiver | `call_dial` | `id` (new UUID), `address`, optional `sim` (a callable subscription ID in `sim_routes`) |
 | Receiver | `call_dtmf` | Active call `id`, `digit` (one of `0`–`9`, `*`, `#`). Send only if `audio_start` advertised `dtmf: true`. |
 | Receiver | `call_resume` | `id` of the interrupted active call, `audio` (`"1"` if the audio session is retained) |
 | Android | `call_resumed` | `id`, `audio` (whether the retained audio stream resumed) |
@@ -55,8 +55,10 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Android | `call_error` | `id`, `message` |
 | Android | `audio_start` | `id`, `key` (Base64, 32 bytes), `uplink` (boolean), optional `audio_pairs` and `dtmf` (booleans). Simulated calls can include `test_echo_sequence: 4096`. |
 | Android | `audio_stop` | `id`, optional `message` |
-| Receiver | `sms_send` | `id` (new UUID), `address`, `body` |
+| Receiver | `sms_send` | `id` (new UUID), `address`, `body`, optional `sim` (an active subscription ID in `sim_routes`) |
 | Android | `sms_result` | `id`, `sent` (boolean), optional `message` |
+| Receiver | `sms_status` | Original `sms_send` `id`, when capabilities include `sms_status: true` |
+| Android | `sms_status` | Original `id`, `state` (`pending` or `unknown`). A known final outcome is returned as `sms_result`. |
 | Android | `unpair` | `id` (new UUID). Sent only to a peer that advertised `unpair: "1"` in its authenticated `ready`. |
 | Receiver | `unpair_ack` | Matching `id`, sent after removing the saved pairing and clearing its synced data. |
 
@@ -89,5 +91,9 @@ Without a cursor, snapshots contain up to 100 recent SMS and 5,000 contacts for 
 When Android advertises `incremental_sync`, the receiver can add `smsCursor` to `sync`. Send `"0:0"` to start. Android pages through inbox and sent SMS in ascending order by provider timestamp and row ID, with up to 100 SMS per page. `sync_end` returns the cursor for the next request and sets `moreSMS: true` when another page is ready. A receiver commits the page and its cursor together and merges live events by SMS ID.
 
 The receiver may also send its last `contactsVersion`. Android returns a contacts snapshot and the new version in `sync_end` when the shared contacts change. A new version with no contacts means the current contact list is empty. Omission of the version leaves previously synced contacts intact unless sharing has been revoked. Interrupted pages do not advance the receiver's cursor.
+
+For an interrupted SMS send, query the original UUID after reconnecting. The sender keeps recent outcomes for the life of its relay service and can still return the final result of a pending send. A status request never submits an SMS. If the sender returns `unknown`, show that confirmation is unavailable and have the user check the sender before manually retrying.
+
+An optional `sim_routes` object in `sender_status` reports `lines` with `id`, `label`, and `calls`, optional system defaults `call_default` and `sms_default`, and optional `configured` for the owner's EasyCall default. Receivers can display the applicable default and select an active line for an individual action. Omit `sim` to use the sender's configured line or Android default. A requested SIM that is inactive or cannot perform the action is rejected so the operation cannot switch to another line.
 
 Fixed values for interoperability tests are in [protocol-v1.json](../tests/protocol-v1.json), including audio packets in both directions. Its predictable QR secret and audio key are for tests only.

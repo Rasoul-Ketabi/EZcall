@@ -583,6 +583,7 @@ internal class RelayService : Service() {
             .put("audio", (callAudio?.status ?: CallAudio.Status.NONE).wire)
             .put("texts", texts)
             .put("incremental_sync", true)
+            .put("sms_status", true)
             .put("contacts", contacts)
             .put("send_sms", Feature.SEND_SMS.active(this)))
     }
@@ -598,6 +599,10 @@ internal class RelayService : Service() {
         val packet = JSONObject().put("type", "sender_status")
             .put("battery", SenderNetwork.batteryPercent(battery)).put("network_allowed", allowed)
             .put(SenderNetwork.CELLULAR_SIGNAL_FIELD, SenderNetwork.cellularSignalLevel(signal))
+        if (Feature.SEND_SMS.active(this) || Feature.CONTROL.active(this)) {
+            val routes = SenderSim(this).routes
+            if (routes.lines.isNotEmpty() || routes.configured != null) packet.put("sim_routes", routes.packet())
+        }
         if (allowed) for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
         val serialized = packet.toString()
         if (serialized != lastSenderStatus && transport?.send(packet) == true) lastSenderStatus = serialized
@@ -678,8 +683,9 @@ internal class RelayService : Service() {
         watchingData = false
         handler.removeCallbacks(notifyDataChanged)
     }
-    private data class OutgoingSms(val id: String, val generation: Int, var remaining: Int, var failed: Boolean = false)
+    private data class OutgoingSms(val id: String, var remaining: Int, var failed: Boolean = false)
     private var outgoingSms: OutgoingSms? = null
+    private val smsResults = SmsSendReceipts()
     private var smsReceiverRegistered = false
     private val smsSent = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -688,9 +694,7 @@ internal class RelayService : Service() {
             if (resultCode != Activity.RESULT_OK) sending.failed = true
             if (--sending.remaining == 0) {
                 outgoingSms = null
-                if (sending.generation == activeGeneration) {
-                    sendSmsResult(sending.id, if (sending.failed) "Some or all of the SMS could not be sent. Check Android before retrying." else null)
-                }
+                completeSms(sending.id, if (sending.failed) "Some or all of the SMS could not be sent. Check Android before retrying." else null)
             }
         }
     }
@@ -754,7 +758,9 @@ internal class RelayService : Service() {
             }
             "sync" -> {
                 if (message.optBoolean("watch")) watchData()
-                val since = (message.opt("smsCursor") as? String)?.let(PhoneData.SmsCursor::decode)
+                val since = if (message.has("smsCursor")) {
+                    (message.opt("smsCursor") as? String)?.let(SmsCursor::decode) ?: return sendSyncError(id)
+                } else null
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
                 sync(id, since, contactsVersion)
             }
@@ -800,8 +806,9 @@ internal class RelayService : Service() {
                     callAudio?.sendDtmf(callId, digit)
                 }
             }
-            "call_dial" -> dial(id.lowercase(), message.opt("address") as? String ?: "")
-            "sms_send" -> sendSms(id, message.opt("address") as? String, message.opt("body") as? String)
+            "call_dial" -> dial(id.lowercase(), message.opt("address") as? String ?: "", message.opt("sim"))
+            "sms_send" -> sendSms(id, message.opt("address") as? String, message.opt("body") as? String, message.opt("sim"))
+            "sms_status" -> sendSmsStatus(id)
             else -> error("Unsupported request")
         }
     }
@@ -894,7 +901,7 @@ internal class RelayService : Service() {
         if (simulation) RelayState.testStage(if (audio) TestCallReport.Stage.AUDIO else TestCallReport.Stage.NO_AUDIO)
     }
 
-    private fun dial(id: String, address: String) {
+    private fun dial(id: String, address: String, requestedSim: Any?) {
         val number = dialable(address)
         val waiting = pendingDial?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
         when {
@@ -902,11 +909,19 @@ internal class RelayService : Service() {
             call != null || waiting != null -> sendCallError(id, "Finish the current call on Android first.")
             !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.")
             else -> {
+                val extras = runCatching {
+                    val sender = SenderSim(this)
+                    Bundle().apply {
+                        sender.resolve(requestedSim, calls = true)?.let {
+                            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, checkNotNull(sender.callAccount(it)))
+                        }
+                    }
+                }.getOrElse { return sendCallError(id, SIM_UNAVAILABLE) }
                 // Telecom and the audio component can finish setting up after the BLE request returns.
                 callSetupWakeLock.acquire(DIAL_TIMEOUT_MS)
                 pendingDial = Dial(id, number, SystemClock.elapsedRealtime() + DIAL_TIMEOUT_MS)
                 val placed = runCatching {
-                    getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
+                    getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), extras)
                 }.isSuccess
                 if (!placed) {
                     pendingDial = null
@@ -924,24 +939,28 @@ internal class RelayService : Service() {
         transport?.send(PhoneData.packet("call_error", id).put("message", message))
     }
 
-    private fun sendSms(id: String, address: String?, body: String?) {
+    private fun sendSms(id: String, address: String?, body: String?, requestedSim: Any?) {
+        if (id == outgoingSms?.id || smsResults[id] != null) return sendSmsStatus(id)
         val number = address?.let(::smsAddress)
         val text = body?.takeIf(Wire::validSmsBody)
         when {
             !Feature.SEND_SMS.active(this) ->
-                sendSmsResult(id, "Allow Send SMS from the receiving phone in ezcall on Android.")
+                completeSms(id, "Allow Send SMS from the receiving phone in ezcall on Android.")
             number == null || text == null ->
-                sendSmsResult(id, "Enter a phone number and a shorter message.")
+                completeSms(id, "Enter a phone number and a shorter message.")
             outgoingSms != null ->
-                sendSmsResult(id, "Wait for Android to finish sending the previous SMS.")
+                completeSms(id, "Wait for Android to finish sending the previous SMS.")
             else -> {
-                val manager = getSystemService(SmsManager::class.java)
+                val manager = runCatching {
+                    val default = getSystemService(SmsManager::class.java)
+                    SenderSim(this).resolve(requestedSim, calls = false)?.let(default::createForSubscriptionId) ?: default
+                }.getOrElse { return completeSms(id, SIM_UNAVAILABLE) }
                 val parts = runCatching { manager.divideMessage(text) }.getOrNull()
                 if (parts == null || parts.size !in 1..8) {
-                    sendSmsResult(id, "This SMS is too long to send.")
+                    completeSms(id, "This SMS is too long to send.")
                     return
                 }
-                val sending = OutgoingSms(id, activeGeneration, parts.size)
+                val sending = OutgoingSms(id, parts.size)
                 val callbacks = ArrayList(parts.indices.map { part ->
                     val intent = Intent(ACTION_SMS_SENT).setPackage(packageName)
                         .setData(Uri.parse("xcall-sms://sent/$id/$part"))
@@ -955,19 +974,28 @@ internal class RelayService : Service() {
                 if (!sent) {
                     outgoingSms = null
                     callbacks.forEach(PendingIntent::cancel)
-                    sendSmsResult(id, "Android could not send the SMS. Check the SIM and permissions.")
+                    completeSms(id, "Android could not send the SMS. Check the SIM and permissions.")
                     return
                 }
                 handler.postDelayed({
                     if (outgoingSms !== sending) return@postDelayed
                     outgoingSms = null
                     callbacks.forEach(PendingIntent::cancel)
-                    if (sending.generation == activeGeneration) {
-                        sendSmsResult(id, "Android could not confirm the SMS. Check Android before retrying.")
-                    }
+                    completeSms(id, "Android could not confirm the SMS. Check Android before retrying.")
                 }, 30_000)
             }
         }
+    }
+
+    private fun completeSms(id: String, error: String?) {
+        smsResults.record(id, error)
+        if (RelayState.current.connected && forgetID == null) sendSmsResult(id, error)
+    }
+
+    private fun sendSmsStatus(id: String) {
+        smsResults[id]?.let { return sendSmsResult(id, it.error) }
+        transport?.send(PhoneData.packet("sms_status", id)
+            .put("state", if (id == outgoingSms?.id) "pending" else "unknown"))
     }
 
     private fun sendSmsResult(id: String, error: String?) {
@@ -1009,7 +1037,7 @@ internal class RelayService : Service() {
         if (callSetupWakeLock.isHeld) callSetupWakeLock.release()
     }
 
-    private fun sync(id: String, since: PhoneData.SmsCursor?, contactsVersion: String?) {
+    private fun sync(id: String, since: SmsCursor?, contactsVersion: String?) {
         if (busySync) {
             sendSyncError(id)
             return
@@ -1412,6 +1440,7 @@ internal class RelayService : Service() {
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
         private const val ACTION_HANDSET_AUDIO = "app.ezcall.android.HANDSET_AUDIO"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is on the sending phone."
+        private const val SIM_UNAVAILABLE = "Choose an available SIM on the sending phone."
         private const val INITIAL_RETRY_MS = 1_000L
         private const val DIAL_TIMEOUT_MS = 15_000L
         private const val AUDIO_SETUP_TIMEOUT_MS = 30_000L

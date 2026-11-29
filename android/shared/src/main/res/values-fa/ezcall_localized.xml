@@ -25,4 +25,13 @@
     <string name="ez_test_echo_played">پخش صدای برگشتی تشخیص داده شد</string>
     <string name="ez_test_auto_passed">تست صدای دوطرفه موفق بود</string>
     <string name="ez_test_auto_incomplete">تست صدا کامل نشد</string>
+    <string name="ez_sim_default">سیم‌کارت پیش‌فرض</string>
+    <string name="ez_sim_choose">انتخاب سیم‌کارت</string>
+    <string name="ez_sim_unavailable">سیم‌کارت در دسترس نیست</string>
+    <string name="ez_sim_slot">سیم‌کارت %1$d</string>
+    <string name="ez_sim_current">سیم‌کارت · %1$s</string>
+    <string name="ez_sim_system">پیش‌فرض اندروید</string>
+    <string name="ez_sms_checking">در حال بررسی وضعیت پیامک روی گوشی فرستنده…</string>
+    <string name="ez_sms_older">پیام‌های قدیمی‌تر</string>
+    <string name="ez_sms_newer">پیام‌های جدیدتر</string>
 </resources>

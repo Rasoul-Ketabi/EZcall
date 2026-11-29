@@ -1,5 +1,6 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.SmsCursor
 import android.content.Context
 import android.telephony.PhoneNumberUtils
 import android.util.AtomicFile
@@ -35,6 +36,8 @@ internal fun conversationKey(address: String, country: String = ""): String {
 }
 
 internal data class SmsAttempt(val sms: ReceivedSms, val detail: String, val syncedID: String? = null)
+internal const val SMS_CHECKING = "Checking SMS status on the sending phone…"
+internal const val SMS_UNCONFIRMED = "No SMS confirmation received. Check the sending phone before retrying."
 
 internal fun reconcileAttempts(attempts: List<SmsAttempt>, before: List<ReceivedSms>, after: List<ReceivedSms>,
                               country: String = ""): List<SmsAttempt> {
@@ -43,7 +46,7 @@ internal fun reconcileAttempts(attempts: List<SmsAttempt>, before: List<Received
     val added = after.filter { it.direction == "out" && it.id !in known }.sortedBy { it.date }.toMutableList()
     return attempts.map { attempt ->
         val awaitingCopy = attempt.detail == "Sending SMS…" || attempt.detail == "SMS sent." ||
-            attempt.detail == "No SMS confirmation received. Check the sending phone before retrying."
+            attempt.detail == SMS_CHECKING || attempt.detail == SMS_UNCONFIRMED
         val match = if (attempt.syncedID == null && awaitingCopy) added.firstOrNull {
             conversationKey(it.address, country) == conversationKey(attempt.sms.address, country) && it.body == attempt.sms.body
         } else null
@@ -54,15 +57,23 @@ internal fun reconcileAttempts(attempts: List<SmsAttempt>, before: List<Received
     }
 }
 
-internal fun mergeSms(latest: Collection<ReceivedSms>, earlier: Collection<ReceivedSms>) =
-    (latest + earlier).distinctBy { it.id }.sortedByDescending { it.date }.take(100)
+internal fun mergeSms(latest: Collection<ReceivedSms>, earlier: Collection<ReceivedSms>, keepHistory: Boolean = false): List<ReceivedSms> {
+    val messages = (latest + earlier).distinctBy { it.id }.sortedByDescending { it.date }
+    return if (keepHistory) messages else messages.take(100)
+}
 
 internal data class ReceiverData(
     val calls: List<ReceivedCall> = emptyList(),
     val messages: List<ReceivedSms> = emptyList(),
     val contacts: List<ReceivedContact> = emptyList(),
-    val country: String = ""
+    val country: String = "",
+    val smsCursor: SmsCursor? = null,
+    val contactsVersion: String? = null
 ) {
+    fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
+        messages = mergeSms(messages, this.messages, keepHistory = cursor != null), smsCursor = cursor
+    )
+
     private val contactNames by lazy {
         buildMap {
             for (contact in contacts) if (contact.name.isNotBlank()) {
@@ -110,14 +121,17 @@ internal class ReceiverVault(context: Context) {
         val value = JSONObject(file.readFully().toString(Charsets.UTF_8))
         ReceiverData(
             value.getJSONArray("calls").read(100) { it.call(saved = true) },
-            value.getJSONArray("messages").read(100, JSONObject::sms),
-            value.getJSONArray("contacts").read(5_000, JSONObject::contact), value.optString("country")
+            value.getJSONArray("messages").let { it.read(it.length(), JSONObject::sms) },
+            value.getJSONArray("contacts").read(5_000, JSONObject::contact), value.optString("country"),
+            (value.opt("smsCursor") as? String)?.let(SmsCursor::decode), value.opt("contactsVersion") as? String
         )
     }.getOrDefault(ReceiverData())
 
     fun save(data: ReceiverData) {
         val value = JSONObject()
             .put("country", data.country)
+            .put("smsCursor", data.smsCursor?.encode())
+            .put("contactsVersion", data.contactsVersion)
             .put("calls", JSONArray(data.calls.map {
                 JSONObject().put("id", it.id).put("address", it.address)
                     .put("date", it.date).put("state", "ended")

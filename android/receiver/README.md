@@ -4,7 +4,7 @@ Install the receiver on the Android phone that will display calls and messages. 
 
 1. In ezcall on the sending phone, enable the sharing categories you want and open its pairing QR.
 2. In **ezcall Receiver**, choose **Scan QR code** to capture the code with the system camera or **Choose QR image** to read a saved image. Allow **Nearby devices** when prompted. Delete any saved QR image after pairing.
-3. When the link connects, open **Settings → Connection and sync → Test connection**. The receiver syncs the latest 100 SMS and up to 5,000 contacts. With sender 0.1.8 or later, changes on the sending phone also refresh the receiver while connected. **Sync now** is available for a manual refresh. Under **Alerts**, allow notifications for background call and SMS alerts. SMS alerts show the sender and message. Hiding sensitive notification content in Android settings hides both on the lock screen.
+3. When the link connects, open **Settings → Connection and sync → Test connection**. With a compatible sender, the receiver imports SMS history in pages and resumes at the last saved page after reconnecting. Older senders provide the latest 100 SMS. The receiver also syncs up to 5,000 contacts. **Sync now** is available for a manual refresh. Under **Alerts**, allow notifications for background call and SMS alerts. SMS alerts show the sender and message. Hiding sensitive notification content in Android settings hides both on the lock screen.
 4. Enable **Call alerts** and **Call control** on the sender. On the receiver, open **Settings → Calls in the Phone app** and enable **ezcall Receiver** in Android’s calling accounts. The Phone app can now ring, answer and decline relayed calls. When dialing in the Phone app, select the ezcall account to use the sending phone. If the account is unavailable, the receiver uses its own incoming call screen. On Android 14 or later, **Allow calls on the lock screen** grants full-screen access for this fallback. Both paths follow the phone’s sound settings.
 5. For call audio, complete the sender’s [audio setup](../README.md#call-audio). Grant microphone access when answering or dialing so both directions can move together. The call audio stays on the sender when two-way audio is unavailable.
 6. Keep Bluetooth on. The visible Android service reconnects when both phones are nearby. While connected, the link notification shows the sending phone's cellular signal when available. After a system Force Stop, reopen the receiver. To remove the pairing and synced data, open **Settings → Forget sending phone**. On the sender, **Forget receiving phone** opens a fresh QR for the next pairing.
@@ -12,6 +12,8 @@ Install the receiver on the Android phone that will display calls and messages. 
 Choose **Settings → App preferences → Language** to switch among English, Persian, Arabic, Spanish, French, Turkish and Italian. The setting applies to this app.
 
 Open **Messages** and tap a conversation to see its history and reply. For a new conversation, tap **New SMS** and enter a number or choose a synced contact. Enable SMS sending on the sender to send from its SIM. Android’s Phone app maintains its own call history for calls handled through the ezcall calling account.
+
+The keypad and message composer show the sending SIM when available. Tap the SIM label to select a different line for that call or message. If Bluetooth drops during an SMS send, the receiver checks the original send's status when it reconnects to a compatible sender.
 
 Build with JDK 21 and Android SDK 36 from the `android` directory.
 

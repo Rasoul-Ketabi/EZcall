@@ -25,4 +25,13 @@
     <string name="ez_test_echo_played">Returned voice playback detected</string>
     <string name="ez_test_auto_passed">Two-way audio test passed</string>
     <string name="ez_test_auto_incomplete">Audio test incomplete</string>
+    <string name="ez_sim_default">Default SIM</string>
+    <string name="ez_sim_choose">Choose SIM</string>
+    <string name="ez_sim_unavailable">SIM unavailable</string>
+    <string name="ez_sim_slot">SIM %1$d</string>
+    <string name="ez_sim_current">SIM · %1$s</string>
+    <string name="ez_sim_system">Android default</string>
+    <string name="ez_sms_checking">Checking SMS status on the sending phone…</string>
+    <string name="ez_sms_older">Older messages</string>
+    <string name="ez_sms_newer">Newer messages</string>
 </resources>
