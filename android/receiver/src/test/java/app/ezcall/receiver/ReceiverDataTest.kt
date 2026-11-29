@@ -1,6 +1,9 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.SenderNetwork
+import app.ezcall.android.SimLine
+import app.ezcall.android.SimRoutes
+import app.ezcall.android.SmsCursor
 import app.ezcall.android.Wire
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +11,33 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverDataTest {
+    @Test fun incrementalPagesRetainOlderHistoryAndKeepTheLastCompleteCursor() {
+        val cached = (101..200).map { ReceivedSms("$it", "1234567", "recent", it.toLong(), "in") }
+        val older = (1..100).map { ReceivedSms("$it", "1234567", "older", it.toLong(), "in") }
+        val first = ReceiverData(messages = cached).mergeSmsPage(older, SmsCursor(100, 100))
+        assertEquals(200, first.messages.size)
+        assertEquals("100:100", first.smsCursor?.encode())
+        assertEquals(SmsCursor(100, 100), SmsCursor.decode("100:100"))
+        assertTrue(checkNotNull(SmsCursor.decode("100:101")) > checkNotNull(first.smsCursor))
+        assertEquals(null, SmsCursor.decode("100:-1"))
+        val updated = cached.last().copy(body = "updated")
+        val next = first.mergeSmsPage(listOf(updated), SmsCursor(200, 200))
+        assertEquals(200, next.messages.size)
+        assertEquals(updated, next.messages.first())
+        assertEquals("200:200", next.smsCursor?.encode())
+    }
+
+    @Test fun preferredSimOverridesTheSystemDefaultsAndDataOnlyLinesArentOfferedForCalls() {
+        val work = SimLine(1, "Work", true)
+        val personal = SimLine(2, "Personal", false)
+        val system = SimRoutes(listOf(work, personal), callDefault = 1, smsDefault = 2, configured = null)
+        assertEquals(listOf(work), system.available(calls = true))
+        assertEquals(listOf(work, personal), system.available(calls = false))
+        assertEquals(2, system.default(calls = false))
+        assertEquals(1, system.copy(configured = 1).default(calls = false))
+        assertEquals(null, SimRoutes.subscriptionID("1"))
+    }
+
     @Test fun senderSignalAcceptsZeroThroughFourAndHidesMissingOrInvalidLevels() {
         assertEquals(0, SenderNetwork.cellularSignalLevel(0))
         assertEquals(4, SenderNetwork.cellularSignalLevel(4))

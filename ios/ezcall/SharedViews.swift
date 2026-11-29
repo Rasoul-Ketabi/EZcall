@@ -1,4 +1,40 @@
 import SwiftUI
+
+struct SimLinePicker: View {
+    let routes: RelayController.SimRoutes?
+    let calls: Bool
+    @Binding var selected: Int?
+
+    static func canUse(_ routes: RelayController.SimRoutes?, calls: Bool, selected: Int?) -> Bool {
+        if let id = selected ?? routes?.defaultLine(calls: calls) {
+            return routes?.available(calls: calls).contains(where: { $0.id == id }) == true
+        }
+        return (routes?.available(calls: calls).count ?? 0) < 2
+    }
+
+    var body: some View {
+        if routes != nil || selected != nil {
+            let lines = routes?.available(calls: calls) ?? []
+            let id = selected ?? routes?.defaultLine(calls: calls)
+            let label = lines.first { $0.id == id }?.label ?? (id != nil ? ezText("SIM unavailable")
+                : Self.canUse(routes, calls: calls, selected: selected) ? ezText("Android default") : ezText("Choose SIM"))
+            Menu {
+                Picker("Choose SIM", selection: $selected) {
+                    Text("Default SIM").tag(nil as Int?)
+                    ForEach(lines) { Text($0.label).tag(Optional($0.id)) }
+                }
+            } label: {
+                Label(label, systemImage: "simcard")
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .frame(minHeight: 44)
+            }
+            .disabled(lines.isEmpty)
+            .accessibilityLabel(Text("Choose SIM"))
+            .accessibilityValue(Text(label))
+        }
+    }
+}
 import UIKit
 
 /// Date labels in the style of Phone and Messages.

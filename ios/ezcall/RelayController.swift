@@ -50,13 +50,42 @@ final class RelayController: NSObject, ObservableObject {
 
     private enum Handshake: Equatable { case idle, serverHello, ready, authenticated }
 
+    struct SimRoutes: Decodable {
+        struct Line: Decodable, Identifiable {
+            let id: Int
+            let label: String
+            let calls: Bool
+        }
+
+        let lines: [Line]
+        let call_default: Int?
+        let sms_default: Int?
+        let configured: Int?
+
+        func available(calls: Bool) -> [Line] { lines.filter { !calls || $0.calls } }
+        func defaultLine(calls: Bool) -> Int? {
+            if let id = configured ?? (calls ? call_default : sms_default) { return id }
+            let choices = available(calls: calls)
+            return choices.count == 1 ? choices.first?.id : nil
+        }
+    }
+
     struct SenderStatus: Decodable {
         let battery: Int?
         let network_allowed: Bool
         private let internet_toggle: Bool?
+        let sim_routes: SimRoutes?
 
         var batteryPercent: Int? { battery.flatMap { (0...100).contains($0) ? $0 : nil } }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
+    }
+
+    private struct OutgoingRequest: Encodable {
+        let type: String
+        let id: String
+        let address: String
+        var body: String? = nil
+        let sim: Int?
     }
 
     private struct NetworkChange: Encodable {
@@ -194,6 +223,7 @@ final class RelayController: NSObject, ObservableObject {
         let address: String
         let body: String
         let date: Date
+        let sim: Int?
     }
 
     private var pairing: PairingRecord?
@@ -226,7 +256,7 @@ final class RelayController: NSObject, ObservableObject {
     private var initialized = false
     private var vaultRead = false
     private lazy var calls = CallBridge()
-    private var outgoingDial: (id: UUID, sent: Bool)?
+    private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var outgoingCallIDs = Set<UUID>()
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
     private var audioChannel: CBCharacteristic?
@@ -236,6 +266,10 @@ final class RelayController: NSObject, ObservableObject {
     private var audioStreamID = UUID()
     private var callAudio: CallAudio?
     private var audioCallID: UUID?
+    private static let callAudioReportKey = "ezcall.lastCallAudioReport"
+    private var audioReportCallID: UUID?
+    private var audioReport: CallAudioReport?
+    @Published private(set) var lastCallAudioReport = UserDefaults.standard.string(forKey: RelayController.callAudioReportKey)
     @Published private(set) var muted = false
     private var canResumeCall = false
     private var supportsAudioRedirect = false
@@ -422,7 +456,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     /// Places a call on Android's SIM through the iOS call interface.
-    func dial(_ number: String) {
+    func dial(_ number: String, sim: Int? = nil) {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, phoneCall == nil else { return }
         guard status == .connected, canDial else {
@@ -434,7 +468,7 @@ final class RelayController: NSObject, ObservableObject {
         guard !needsPermission || UIApplication.shared.applicationState == .active else { return }
         let id = UUID()
         outgoingCallIDs.insert(id)
-        prepareOutgoingDial(id, number: trimmed)
+        prepareOutgoingDial(id, number: trimmed, sim: sim)
         if needsPermission {
             requestMicrophone { [weak self] in self?.requestOutgoingCall(id, number: trimmed) }
         } else {
@@ -442,8 +476,8 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    private func prepareOutgoingDial(_ id: UUID, number: String) {
-        outgoingDial = (id, false)
+    private func prepareOutgoingDial(_ id: UUID, number: String, sim: Int? = nil) {
+        outgoingDial = (id, false, sim)
         feedback = nil
         phoneCall = PhoneCall(id: id, address: number)
     }
@@ -490,15 +524,15 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    func sendSMS(to address: String, body: String, completion: ((Bool, String) -> Void)? = nil) -> String? {
+    func sendSMS(to address: String, body: String, sim: Int? = nil, completion: ((Bool, String) -> Void)? = nil) -> String? {
         guard status == .connected, canSendSMS, smsRequest == nil else { return nil }
         let id = UUID().uuidString.lowercased()
         smsStatus = nil
         smsRequest = id
         smsCompletion = completion
-        outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date())
+        outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date(), sim: sim)
         sendingSMS = true
-        send(["type": "sms_send", "id": id, "address": address, "body": body])
+        send(OutgoingRequest(type: "sms_send", id: id, address: address, body: body, sim: sim))
         if smsRequest != nil {
             smsDeadline = after(35) { relay in
                 relay.finishSMS(id, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
@@ -587,7 +621,7 @@ final class RelayController: NSObject, ObservableObject {
             failOutgoingDial(id, message: "Connect to your Android to make calls.")
             return false
         }
-        send(["type": "call_dial", "id": id.uuidString.lowercased(), "address": number])
+        send(OutgoingRequest(type: "call_dial", id: id.uuidString.lowercased(), address: number, sim: outgoingDial?.sim))
         guard handshake == .authenticated else { return false }
         outgoingDial?.sent = true
         logger.info("Sent outgoing dial to Android: \(id.uuidString, privacy: .public)")
@@ -655,6 +689,7 @@ final class RelayController: NSObject, ObservableObject {
     func callMuted(_ muted: Bool) {
         self.muted = muted
         callAudio?.muted = muted
+        audioReport?.add("Microphone muted=\(muted)")
         if muted { pendingAudioWrites.removeAll(keepingCapacity: true) }
     }
 
@@ -664,9 +699,11 @@ final class RelayController: NSObject, ObservableObject {
             do {
                 try callAudio.start()
                 callAudioActive = true
+                audioReport?.add("CallKit audio active; microphone=\(callAudio.uplink)")
                 if callAudio.uplink { notifyPhoneAudio(ready: true) }
             } catch {
                 callAudioActive = false
+                audioReport?.add("CallKit audio engine failed to start")
                 notifyPhoneAudio(ready: false)
                 logger.error("Call audio engine failed: \(error.localizedDescription, privacy: .public)")
                 feedback = "Couldn’t start call audio on this iPhone. Use your Android for audio."
@@ -674,6 +711,8 @@ final class RelayController: NSObject, ObservableObject {
         } else {
             callAudio.stop()
             callAudioActive = false
+            audioReport?.bluetoothWritable()
+            audioReport?.add("CallKit audio paused")
             pendingAudioWrites.removeAll(keepingCapacity: true)
             notifyPhoneAudio(ready: false)
         }
@@ -929,6 +968,10 @@ final class RelayController: NSObject, ObservableObject {
         if let recoveryDeadline { return ContinuousClock.now < recoveryDeadline }
         recoveryDeadline = ContinuousClock.now.advanced(by: .seconds(18))
         callReconnecting = true
+        if audioCallID == id {
+            audioReport?.bluetoothWritable()
+            audioReport?.add("Bluetooth disconnected; recovering the call")
+        }
         callAudio?.stop()
         callAudioActive = false
         calls.setReconnecting(id, name: name(for: address), reconnecting: true)
@@ -1378,20 +1421,52 @@ final class RelayController: NSObject, ObservableObject {
         let payloadLimit = min(AudioSeal.maxPayload, maxWrite - AudioSeal.overhead)
         let uplink = start.uplink && audioChannel != nil && payloadLimit > 0 &&
             AVAudioApplication.shared.recordPermission == .granted
+        if activeCall?.simulated == true {
+            audioReportCallID = nil
+            audioReport = nil
+        } else {
+            if audioReportCallID != id {
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+                audioReportCallID = id
+                audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
+            }
+            audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes pairedPackets=\(start.audio_pairs == true)")
+        }
         do {
+            let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
+            if audioReport != nil {
+                microphoneEvent = { [weak self] detail, at in
+                    DispatchQueue.main.async {
+                        guard let self, self.audioStreamID == streamID else { return }
+                        self.audioReport?.add(detail, at: at)
+                    }
+                }
+            } else {
+                microphoneEvent = nil
+            }
             let audio = try CallAudio(key: key, uplink: uplink, payloadLimit: payloadLimit,
                                       pairFrames: start.audio_pairs == true, senderDtmf: start.dtmf == true,
                                       routeChanged: { [weak self] in
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.calls.audioActive else { return }
+                    self.audioReport?.add("AVAudioEngine route changed")
                     self.callAudioSession(false)
                     self.callAudioSession(true)
                 }
-            }) { [weak self] packet in
+            }, microphoneEvent: microphoneEvent) { [weak self] packet in
                 let deadline = ContinuousClock.now.advanced(by: .milliseconds(160))
                 DispatchQueue.main.async {
-                    guard let self, self.audioStreamID == streamID, ContinuousClock.now < deadline else { return }
-                    if self.pendingAudioWrites.count == 6 { self.pendingAudioWrites.removeFirst() }
+                    guard let self, self.audioStreamID == streamID else { return }
+                    self.audioReport?.encoded += 1
+                    guard ContinuousClock.now < deadline else {
+                        self.audioReport?.expired += 1
+                        return
+                    }
+                    if self.pendingAudioWrites.count == 6 {
+                        self.pendingAudioWrites.removeFirst()
+                        self.audioReport?.overflow += 1
+                    }
                     self.pendingAudioWrites.append((packet, deadline))
                     self.flushAudioWrite()
                 }
@@ -1405,13 +1480,14 @@ final class RelayController: NSObject, ObservableObject {
                 feedback = "Android couldn’t use the iPhone microphone for this call. Speak into Android."
             }
         } catch {
+            audioReport?.add("Could not create the call audio engine")
             logger.error("Call audio couldn't start")
             feedback = "Couldn’t start call audio on this iPhone."
         }
     }
 
     private func stopAudio() {
-        let wasStreaming = audioCallID != nil
+        let stoppedCall = audioCallID
         callAudio?.stop()
         callAudio = nil
         audioCallID = nil
@@ -1421,7 +1497,13 @@ final class RelayController: NSObject, ObservableObject {
         audioWriteTimer?.cancel()
         audioWriteTimer = nil
         nextAudioWriteAt = .now
-        if wasStreaming {
+        if let stoppedCall {
+            if audioReportCallID == stoppedCall, audioReport != nil {
+                audioReport?.bluetoothWritable()
+                audioReport?.add("Receiver closed the audio stream")
+                lastCallAudioReport = audioReport?.text
+                UserDefaults.standard.set(lastCallAudioReport, forKey: Self.callAudioReportKey)
+            }
             armSyncDeadline()
             if needsSync, UIApplication.shared.applicationState == .active { checkForUpdates() }
         }
@@ -1436,11 +1518,25 @@ final class RelayController: NSObject, ObservableObject {
         }
         let now = ContinuousClock.now
         let maxBytes = peripheral.maximumWriteValueLength(for: .withoutResponse)
-        pendingAudioWrites.removeAll { $0.expires <= now || $0.packet.count > maxBytes }
-        guard !pendingAudioWrites.isEmpty, peripheral.canSendWriteWithoutResponse else { return }
+        var expired = 0
+        var oversized = 0
+        pendingAudioWrites.removeAll { entry in
+            if entry.expires <= now { expired += 1; return true }
+            if entry.packet.count > maxBytes { oversized += 1; return true }
+            return false
+        }
+        if expired > 0 { audioReport?.expired += expired }
+        if oversized > 0 { audioReport?.oversized += oversized }
+        guard !pendingAudioWrites.isEmpty else { return }
+        guard peripheral.canSendWriteWithoutResponse else {
+            audioReport?.bluetoothBlocked(at: now)
+            return
+        }
+        audioReport?.bluetoothWritable(at: now)
         // A microphone tap may deliver several 20 ms frames at once. Space them out before the sender's audio queue.
         if now >= nextAudioWriteAt {
             peripheral.writeValue(pendingAudioWrites.removeFirst().packet, for: audioChannel, type: .withoutResponse)
+            audioReport?.submitted += 1
             nextAudioWriteAt = max(nextAudioWriteAt + .milliseconds(20), now + .milliseconds(10))
         }
         if !pendingAudioWrites.isEmpty, audioWriteTimer == nil {
@@ -1870,6 +1966,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
 
     func peripheralIsReady(toSendWriteWithoutResponse candidate: CBPeripheral) {
         guard candidate === peripheral else { return }
+        audioReport?.bluetoothWritable()
         flushAudioWrite()
     }
 

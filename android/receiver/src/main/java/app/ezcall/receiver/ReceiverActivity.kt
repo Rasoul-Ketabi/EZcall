@@ -1649,15 +1649,17 @@ open class ReceiverActivity : AppCompatActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         lateinit var updateActions: () -> Unit
+        val simPicker = SimPicker(this, calls = true) { updateActions() }
         val call = button(getString(R.string.r_call), R.drawable.ic_call) {
             val number = receiverDialNumber(input.text.toString()) ?: return@button
+            val sim = simPicker.request
             failure = null
             submitting = true
             updateActions()
             microphone { allowed ->
                 if (dialog.isShowing) {
                     submitting = false
-                    request = ReceiverService.current?.dial(number, allowed)
+                    request = ReceiverService.current?.dial(number, allowed, sim)
                     if (request == null) failure = getString(R.string.r_dial_failed)
                     else request?.let { startActivity(receiverCallScreen(it, number, contact?.takeIf { input.text.toString() == initial })) }
                     updateActions()
@@ -1691,11 +1693,13 @@ open class ReceiverActivity : AppCompatActivity() {
             dialStatus.setTextColor(color(if (reason == 0 && failure != null) androidx.appcompat.R.attr.colorError
                 else MaterialR.attr.colorOnSurfaceVariant))
             dialStatus.updateText(status)
-            call.isEnabled = reason == 0 && valid
+            simPicker.render(reason == 0)
+            call.isEnabled = reason == 0 && valid && simPicker.canUse
         }
         input.doAfterTextChanged { failure = null; updateActions() }
         updateActions()
         pad.addView(dialStatus, fullWidth(top = 4))
+        pad.addView(simPicker, fullWidth(top = 4))
         pad.addView(call, fullWidth(top = 8))
         dialog.setContentView(ScrollView(this).apply { addView(pad) })
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
