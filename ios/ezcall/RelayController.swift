@@ -1065,7 +1065,7 @@ final class RelayController: NSObject, ObservableObject {
         pendingNetworkID = id
         networkPending = true
         networkFailed = false
-        networkDeadline = after(32) { $0.finishNetwork(false) }
+        networkDeadline = after(35) { $0.finishNetwork(false) }
         send(NetworkChange(id: id))
     }
 
@@ -1178,10 +1178,10 @@ final class RelayController: NSObject, ObservableObject {
             let elapsed = (ProcessInfo.processInfo.systemUptime - ping.started) * 1_000
             finishTest(ezText("Round-trip verified · %lld ms", Int64(max(1, Int(elapsed.rounded())))))
         case "sender_status":
-            senderStatus = try decoder.decode(SenderStatus.self, from: payload)
+            if let update = try? decoder.decode(SenderStatus.self, from: payload) { senderStatus = update }
         case "network_result":
             guard let pendingNetworkID, pendingNetworkID == header.id else { return }
-            finishNetwork(try decoder.decode(NetworkResult.self, from: payload).ok)
+            finishNetwork((try? decoder.decode(NetworkResult.self, from: payload))?.ok == true)
         case "sms":
             let message = try decoder.decode(RelaySMS.self, from: payload)
             guard valid(message) else { throw WireError.malformed }

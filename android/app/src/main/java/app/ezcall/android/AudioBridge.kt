@@ -7,14 +7,12 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.pow
 import kotlin.math.sin
 
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 20
+    const val VERSION = 23
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
     const val FRAME_BYTES = Opus.FRAME_BYTES
@@ -56,10 +54,6 @@ internal object AudioBridge {
     const val MODE_REDIRECT = 1
     const val MODE_IN_CALL = 2
     const val MAX_TEXT = 8_000
-    const val UPLINK_GAIN_DB = 6
-    const val DOWNLINK_GAIN_DB = 3
-    val uplinkGain = 10.0.pow(UPLINK_GAIN_DB / 20.0)
-    val downlinkGain = 10.0.pow(DOWNLINK_GAIN_DB / 20.0)
 
     private const val SERVER_LABEL = "xcall-audio/v1/server"
     private const val CLIENT_LABEL = "xcall-audio/v1/client"
@@ -76,17 +70,6 @@ internal object AudioBridge {
         val id = buffer.int
         val mode = buffer.get().toInt()
         return if (mode == MODE_REDIRECT || mode == MODE_IN_CALL) id to mode else null
-    }
-
-    fun boostVoice(pcm: ByteArray, gain: Double) {
-        val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        var peak = 0
-        for (i in 0 until samples.limit()) peak = maxOf(peak, abs(samples[i].toInt()))
-        if (peak == 0) return
-        // Back off the boost for loud frames, preserving headroom and any already-loud signal.
-        val applied = minOf(gain, maxOf(1.0, 30_000.0 / peak))
-        if (applied == 1.0) return
-        for (i in 0 until samples.limit()) samples.put(i, (samples[i] * applied).toInt().toShort())
     }
 
     private fun dtmfEnvelope(sample: Int) =

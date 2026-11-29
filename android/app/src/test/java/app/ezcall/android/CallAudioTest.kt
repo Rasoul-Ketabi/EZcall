@@ -71,21 +71,6 @@ class CallAudioTest {
         assertNull(AudioBridge.readTrial(byteArrayOf(AudioBridge.MODE_IN_CALL.toByte())))
     }
 
-    @Test fun voiceBoostAmplifiesQuietFramesAndRespectsPcmHeadroom() {
-        fun boost(gain: Double, vararg input: Int): List<Int> {
-            val pcm = ByteArray(input.size * 2)
-            val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            input.forEachIndexed { i, value -> samples.put(i, value.toShort()) }
-            AudioBridge.boostVoice(pcm, gain)
-            return input.indices.map { samples[it].toInt() }
-        }
-        assertEquals(listOf(0, 1_995, -1_995), boost(AudioBridge.uplinkGain, 0, 1_000, -1_000))
-        assertEquals(listOf(1_412, -1_412), boost(AudioBridge.downlinkGain, 1_000, -1_000))
-        assertEquals(listOf(30_000, -15_000), boost(AudioBridge.uplinkGain, 20_000, -10_000))
-        assertEquals(listOf(32_767, -32_768), boost(AudioBridge.uplinkGain, 32_767, -32_768))
-        assertEquals(listOf(0, 0), boost(AudioBridge.uplinkGain, 0, 0))
-    }
-
     @Test fun onlyCarriedLinksCanReuseSavedMtu() {
         assertEquals(23, initialLinkMtu(negotiated = null, saved = 517, carried = false))
         assertEquals(517, initialLinkMtu(negotiated = null, saved = 517, carried = true))

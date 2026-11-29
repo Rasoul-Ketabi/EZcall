@@ -1,9 +1,11 @@
 package app.ezcall.android
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.telephony.SubscriptionManager
@@ -20,6 +22,7 @@ import java.util.function.Supplier
 internal object SenderNetworkControl {
     // The previous opt-in covered hotspot and mobile data, without permission to turn off Wi-Fi.
     private const val NETWORK_PERMISSION = "internet_control_enabled"
+    private const val HOTSPOT_START_MS = 16_000L
 
     fun allowed(context: Context) = preferences(context).getBoolean(NETWORK_PERMISSION, false)
 
@@ -58,23 +61,44 @@ internal object SenderNetworkControl {
 
     /** This uses the same authenticated local component as call audio. */
     fun request(context: Context, payload: ByteArray, authorized: () -> Boolean): JSONObject? = runCatching {
+        val change = if (payload.isEmpty()) null else SenderNetwork.decode(payload) ?: return null
         val link = CallAudio.Setup.open(context) ?: return null
         link.socket.use {
             if (!link.networkControl || !authorized()) return null
             it.soTimeout = when {
-                payload.isEmpty() -> 3_000
-                SenderNetwork.decode(payload)?.first == SenderNetwork.INTERNET -> 25_000
+                change == null -> 3_000
+                change.first == SenderNetwork.INTERNET -> 30_000
+                change.first == SenderNetwork.HOTSPOT && change.second -> 19_000
                 else -> 12_000
             }
-            AudioBridge.write(link.output, AudioBridge.NETWORK, payload)
-            val (type, response) = AudioBridge.read(link.input)
-            check(type == AudioBridge.NETWORK)
-            JSONObject(Wire.decode(response))
+            // Keep the multi-step change running if the screen goes to sleep before Android confirms it.
+            val wakeLock = change?.let {
+                context.getSystemService(PowerManager::class.java)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${context.packageName}:network-change")
+            }
+            try {
+                wakeLock?.acquire(it.soTimeout.toLong())
+                AudioBridge.write(link.output, AudioBridge.NETWORK, payload)
+                val (type, response) = AudioBridge.read(link.input)
+                check(type == AudioBridge.NETWORK)
+                JSONObject(Wire.decode(response))
+            } finally {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            }
         }
     }.getOrNull()
 
+    private var lastNetworkState: String? = null
+
+    @Synchronized
+    private fun logNetworkState(state: String, log: (String) -> Unit) {
+        if (state == lastNetworkState) return
+        lastNetworkState = state
+        log("Network state: $state")
+    }
+
     @SuppressLint("MissingPermission")
-    fun respond(context: Context, payload: ByteArray): ByteArray {
+    fun respond(context: Context, payload: ByteArray, log: (String) -> Unit): ByteArray {
         val change = if (payload.isEmpty()) null else requireNotNull(SenderNetwork.decode(payload))
         val wifi = runCatching { context.getSystemService(WifiManager::class.java) }.getOrNull()
         val tethering = if (Process.myUid() == 0 || context.hasPermission("android.permission.TETHER_PRIVILEGED")) {
@@ -96,15 +120,18 @@ internal object SenderNetworkControl {
             else -> null
         }
 
+        fun hotspotState(): Int? = runCatching {
+            if (tethering == null || wifi == null) null
+            else WifiManager::class.java.getMethod("getWifiApState").invoke(wifi) as? Int
+        }.getOrNull()
+
         fun state(setting: SenderNetwork): Boolean? = runCatching {
             when (setting) {
-                SenderNetwork.HOTSPOT -> if (tethering != null && wifi != null) {
-                    when (WifiManager::class.java.getMethod("getWifiApState").invoke(wifi)) {
-                        11, 14 -> false // WIFI_AP_STATE_DISABLED or WIFI_AP_STATE_FAILED
-                        13 -> true // WIFI_AP_STATE_ENABLED
-                        else -> null
-                    }
-                } else null
+                SenderNetwork.HOTSPOT -> when (hotspotState()) {
+                    11, 14 -> false // WIFI_AP_STATE_DISABLED or WIFI_AP_STATE_FAILED
+                    13 -> true // WIFI_AP_STATE_ENABLED
+                    else -> null
+                }
                 SenderNetwork.MOBILE_DATA -> if (canChangeData) {
                     telephony?.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER)
                 } else null
@@ -121,7 +148,14 @@ internal object SenderNetworkControl {
             val before = state(setting) ?: return false
             if (before == enabled) return true
             when (setting) {
-                SenderNetwork.HOTSPOT -> setHotspot(checkNotNull(tethering), checkNotNull(wifi), enabled)
+                SenderNetwork.HOTSPOT -> {
+                    val manager = checkNotNull(tethering)
+                    if (enabled) {
+                        val result = startHotspot(manager, checkNotNull(wifi))
+                        return waitForHotspotStart(result) { state(setting) == true }
+                    }
+                    manager.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(manager, 0)
+                }
                 SenderNetwork.MOBILE_DATA -> checkNotNull(telephony)
                     .setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, enabled)
                 SenderNetwork.INTERNET -> return set(SenderNetwork.MOBILE_DATA, true) &&
@@ -134,20 +168,49 @@ internal object SenderNetworkControl {
         val reply = JSONObject()
         if (change != null) {
             val (setting, enabled) = change
+            val locked = runCatching { context.getSystemService(KeyguardManager::class.java).isDeviceLocked }.getOrNull()
+            val interactive = runCatching { context.getSystemService(PowerManager::class.java).isInteractive }.getOrNull()
+            log("Network change: ${setting.field}=$enabled locked=$locked interactive=$interactive")
             val ok = runCatching { set(setting, enabled) }.onFailure { error ->
                 val cause = error.cause ?: error
                 Log.w("EzcallNetwork", "${setting.field} change failed: ${cause.javaClass.simpleName}: ${cause.message.orEmpty()}")
+                log("Network change failed: ${setting.field}, ${cause.javaClass.simpleName}")
             }.getOrDefault(false)
             reply.put("ok", ok)
+            log("Network change: ${setting.field}=$enabled confirmed=$ok")
         }
         for (setting in SenderNetwork.entries) reply.put(setting.field, state(setting))
+        val wifiOn = runCatching { wifiEnabled() }.getOrNull()
+        logNetworkState("wifi=$wifiOn mobile_data=${reply.opt(SenderNetwork.MOBILE_DATA.field)} " +
+            "hotspot_state=${hotspotState()}", log)
         return reply.toString().toByteArray()
     }
 
-    private fun waitForState(matches: () -> Boolean): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + 5_000
-        while (!matches() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
-        return matches()
+    internal fun waitForHotspotStart(
+        result: CompletableFuture<Int>,
+        now: () -> Long = SystemClock::elapsedRealtime,
+        pause: (Long) -> Unit = Thread::sleep,
+        enabled: () -> Boolean
+    ): Boolean = waitForState(HOTSPOT_START_MS, now, pause) {
+        // Some builds report the start callback late. An explicit rejection still ends the wait.
+        val code = result.getNow(0)
+        check(code == 0) { "Tethering was rejected (code $code)" }
+        enabled()
+    }
+
+    private fun waitForState(
+        timeoutMs: Long = 5_000,
+        now: () -> Long = SystemClock::elapsedRealtime,
+        pause: (Long) -> Unit = Thread::sleep,
+        matches: () -> Boolean
+    ): Boolean {
+        val deadline = now() + timeoutMs
+        while (!matches()) {
+            val remaining = deadline - now()
+            if (remaining <= 0) return false
+            pause(minOf(remaining, 100))
+        }
+        return true
     }
 
     private fun disableWifi(): Boolean {
@@ -161,12 +224,8 @@ internal object SenderNetworkControl {
         }
     }
 
-    private fun setHotspot(manager: Any, wifi: WifiManager, enabled: Boolean) {
+    private fun startHotspot(manager: Any, wifi: WifiManager): CompletableFuture<Int> {
         val type = Int::class.javaPrimitiveType
-        if (!enabled) {
-            manager.javaClass.getMethod("stopTethering", type).invoke(manager, 0)
-            return
-        }
         val request = Class.forName("android.net.TetheringManager\$TetheringRequest")
         val builderType = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
         val builder = builderType.getConstructor(type).newInstance(0) // TETHERING_WIFI
@@ -187,7 +246,6 @@ internal object SenderNetworkControl {
         }
         manager.javaClass.getMethod("startTethering", request, Executor::class.java, callbackType)
             .invoke(manager, builderType.getMethod("build").invoke(builder), Executor { it.run() }, callback)
-        val result = started.get(5, TimeUnit.SECONDS)
-        check(result == 0) { "Tethering was rejected (code $result)" }
+        return started
     }
 }

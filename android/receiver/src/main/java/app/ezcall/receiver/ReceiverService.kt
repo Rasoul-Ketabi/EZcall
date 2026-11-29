@@ -275,7 +275,7 @@ internal class ReceiverService : Service() {
             pendingNetworkID = request
             state.networkPending = true
             state.networkFailed = false
-            handler.postDelayed({ if (pendingNetworkID == request) finishNetwork(false) }, 32_000)
+            handler.postDelayed({ if (pendingNetworkID == request) finishNetwork(false) }, 35_000)
         } else state.networkFailed = true
         state.changed()
     }

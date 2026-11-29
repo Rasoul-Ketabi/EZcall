@@ -92,7 +92,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     AudioBridge.DIAGNOSE -> AudioBridge.write(output, AudioBridge.DIAGNOSTICS, diagnostics())
                     AudioBridge.NETWORK -> {
-                        val result = runCatching { SenderNetworkControl.respond(AudioProcessContext.context, payload) }
+                        val result = runCatching { SenderNetworkControl.respond(AudioProcessContext.context, payload, ::log) }
                         AudioBridge.write(output, AudioBridge.NETWORK, result.getOrElse { "{}".toByteArray() })
                     }
                     AudioBridge.SHUTDOWN -> {
@@ -309,7 +309,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     if (receiverReady) {
                         stats.add(frame)
-                        AudioBridge.boostVoice(frame, AudioBridge.downlinkGain)
                         AudioBridge.write(output, AudioBridge.PCM, frame)
                     }
                 }
@@ -349,12 +348,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     // The blocking track write paces the stream even while Bluetooth supplies no PCM.
                     val received = uplink.poll()
                     stats.add(received)
-                    if (received != null) {
-                        if (firstFrame) {
-                            firstFrame = false
-                            log("First Receiver PCM arrived ${SystemClock.elapsedRealtime() - readyAt}ms after relay activation")
-                        }
-                        AudioBridge.boostVoice(received, AudioBridge.uplinkGain)
+                    if (received != null && firstFrame) {
+                        firstFrame = false
+                        log("First Receiver PCM arrived ${SystemClock.elapsedRealtime() - readyAt}ms after relay activation")
                     }
                     val pcm = voice.frame(received)
                     if (signal != null) {
@@ -792,12 +788,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             }
         val soc = "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL} (${Build.HARDWARE})"
         val header = buildString {
-            appendLine("Component: uid=${Process.myUid()} sdk=${Build.VERSION.SDK_INT} android=${Build.VERSION.RELEASE}")
+            appendLine("Component: uid=${Process.myUid()} sdk=${Build.VERSION.SDK_INT} android=${Build.VERSION.RELEASE} bridge=${AudioBridge.VERSION}")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE}) soc=$soc")
             appendLine("Build: ${Build.FINGERPRINT}")
             appendLine("Interceptable: ${canIntercept()} mode=${runCatching { manager?.mode }.getOrNull()} telephony $telephony")
             appendLine("Redirect: active=${handset.isRedirected()} allowed=${synchronized(this@CallAudioServer) { media?.allowRedirect }}")
-            appendLine("Voice boost: up to ${AudioBridge.UPLINK_GAIN_DB}dB uplink, ${AudioBridge.DOWNLINK_GAIN_DB}dB downlink")
             appendLine("Last uplink check: $lastCheck")
             appendLine("Log:")
         }
