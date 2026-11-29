@@ -10,6 +10,9 @@ internal enum class SenderNetwork(val field: String) {
         byteArrayOf((ordinal * 2 + if (enabled) 2 else 1).toByte())
 
     companion object {
+        const val CELLULAR_SIGNAL_FIELD = "cellular_signal"
+        const val MAX_SIGNAL_LEVEL = 4
+
         fun fromField(field: String?) = entries.firstOrNull { it.field == field }
 
         fun decode(payload: ByteArray): Pair<SenderNetwork, Boolean>? {
@@ -21,5 +24,7 @@ internal enum class SenderNetwork(val field: String) {
         }
 
         fun batteryPercent(level: Int) = level.takeIf { it in 0..100 }
+
+        fun cellularSignalLevel(level: Any?) = (level as? Int)?.takeIf { it in 0..MAX_SIGNAL_LEVEL }
     }
 }

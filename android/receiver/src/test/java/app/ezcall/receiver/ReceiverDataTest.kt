@@ -1,5 +1,6 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.SenderNetwork
 import app.ezcall.android.Wire
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -7,6 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverDataTest {
+    @Test fun senderSignalAcceptsZeroThroughFourAndHidesMissingOrInvalidLevels() {
+        assertEquals(0, SenderNetwork.cellularSignalLevel(0))
+        assertEquals(4, SenderNetwork.cellularSignalLevel(4))
+        for (invalid in listOf(null, -1, 5, "3", 3.5)) {
+            assertEquals(null, SenderNetwork.cellularSignalLevel(invalid))
+        }
+    }
+
     @Test fun dialerValidatesInternationalInputAndPreservesLocalShortCodes() {
         assertEquals(null, receiverDialNumber("+1 202 55"))
         assertEquals(null, receiverDialNumber("123phone"))

@@ -20,6 +20,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
+
 /**
  * Relay side of live call audio. The privileged component captures the far end of the SIM call and injects the
  * receiving phone microphone into it. This class encodes and decodes Opus and seals each packet for the BLE audio channel.
@@ -288,7 +290,7 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         private fun su() = listOf("/system/bin/su", "/system/xbin/su").firstOrNull { File(it).canExecute() }
 
-        fun offersRoot() = Build.VERSION.SDK_INT >= 33 && su() != null
+        fun offersRoot() = supportsPstnCallAudio() && su() != null
 
         fun disable(context: Context) {
             prefs(context).edit().putBoolean("enabled", false).apply()

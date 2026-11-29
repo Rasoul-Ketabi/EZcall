@@ -144,4 +144,5 @@
     <string name="r_audio_test_instructions">Escucha los pitidos y luego habla para oír tu voz.</string>
     <string name="r_audio_test_heard">Oí los pitidos</string>
     <string name="r_audio_test_confirmed">Audio confirmado</string>
+    <string name="r_sender_cellular_signal">Señal del teléfono emisor: %1$d/%2$d barras</string>
 </resources>

@@ -144,4 +144,5 @@
     <string name="r_audio_test_instructions">Listen for the beeps, then speak to hear your voice back.</string>
     <string name="r_audio_test_heard">I heard the beeps</string>
     <string name="r_audio_test_confirmed">Playback confirmed</string>
+    <string name="r_sender_cellular_signal">Sender signal: %1$d/%2$d bars</string>
 </resources>

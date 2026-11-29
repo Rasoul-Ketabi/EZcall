@@ -785,7 +785,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     }
 
     // Android 13 system APIs route call audio through the HAL's telephony RX and TX devices when the phone has them.
-    private fun canIntercept(): Boolean = Build.VERSION.SDK_INT >= 33 && runCatching {
+    private fun canIntercept(): Boolean = supportsPstnCallAudio() && runCatching {
         AudioManager::class.java.getMethod("isPstnCallAudioInterceptable").invoke(audio) == true
     }.getOrDefault(false)
 

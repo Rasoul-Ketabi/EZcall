@@ -141,6 +141,8 @@ class MainActivity : AppCompatActivity() {
         AUDIO(R.string.s_setup_audio, R.string.s_ui_guide_optional_audio, R.string.s_ui_guide_help_audio),
         CALL_TEST(R.string.s_real_audio_title, R.string.s_guide_audio_test_intro, R.string.s_real_audio_instructions);
 
+        val needsPstnAudio get() = this == AUDIO || this == CALL_TEST
+
         companion object {
             fun afterSharing(paired: Boolean) = if (paired) AUDIO else LINK
 
@@ -431,7 +433,8 @@ class MainActivity : AppCompatActivity() {
                 reportPanel = stack().also { content.addView(it, space(top = 12)) }
             }
             Detail.AUDIO_SETUP -> {
-                screenHeading(R.string.s_ui_audio_setup_methods, R.string.s_ui_audio_methods_intro)
+                if (supportsPstnCallAudio()) screenHeading(R.string.s_ui_audio_setup_methods, R.string.s_ui_audio_methods_intro)
+                else screenHeading(R.string.s_ui_ready_methods)
                 audioPanel = stack().also { content.addView(it, space(top = 12)) }
             }
             null -> when (page) {
@@ -872,8 +875,9 @@ class MainActivity : AppCompatActivity() {
             addView(headerButton(R.drawable.ic_sender_help, helpLabel) { showGuideHelp(current) },
                 LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(2) })
         }, space(top = 16))
-        content.addView(if (current == Step.SHARING) body(getString(current.detail))
-            else secondaryText(getString(current.detail)), space(top = 6))
+        val description = getString(if (current.needsPstnAudio && !supportsPstnCallAudio())
+            R.string.s_audio_requires_android_13 else current.detail)
+        content.addView(if (current == Step.SHARING) body(description) else secondaryText(description), space(top = 6))
         when (current) {
             Step.SHARING -> sharingPanel = stack().also { content.addView(it, space(top = 16)) }
             Step.LINK -> connectionPanel = stack().also { content.addView(it, space(top = 20)) }
@@ -916,7 +920,11 @@ class MainActivity : AppCompatActivity() {
                     val close = headerButton(R.drawable.ic_sender_close, getString(R.string.ez_close), dialog::dismiss)
                     addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
                 }, space(top = 6))
-                val help = if (step == Step.CALL_TEST) realAudioTestInstructions() else getString(step.help)
+                val help = when {
+                    step.needsPstnAudio && !supportsPstnCallAudio() -> getString(R.string.s_audio_requires_android_13)
+                    step == Step.CALL_TEST -> realAudioTestInstructions()
+                    else -> getString(step.help)
+                }
                 addView(body(help), space(top = 12))
                 addView(actionButton(getString(R.string.s_ui_help_done), dialog::dismiss), space(top = 32))
             })
@@ -1062,11 +1070,14 @@ class MainActivity : AppCompatActivity() {
             } else statusRow(R.drawable.ic_headset, title, description)
             addView(simulation.view, space())
             addView(divider(), space())
-            addView(settingsRow(R.drawable.ic_call, getString(R.string.s_real_audio_title),
-                getString(R.string.s_real_audio_third_phone)) {
-                dialog.dismiss()
-                openRealAudioTest()
-            }.view, space())
+            val realCall = getString(R.string.s_real_audio_title)
+            val realTest = if (supportsPstnCallAudio()) {
+                settingsRow(R.drawable.ic_call, realCall, getString(R.string.s_real_audio_third_phone)) {
+                    dialog.dismiss()
+                    openRealAudioTest()
+                }
+            } else statusRow(R.drawable.ic_call, realCall, getString(R.string.s_audio_requires_android_13))
+            addView(realTest.view, space())
         }
     }
 
@@ -1167,6 +1178,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun audioTitle(): String = when {
         audioBusy -> getString(R.string.s_starting_audio)
+        !supportsPstnCallAudio() -> getString(R.string.s_ui_audio_unavailable)
         liveAudio() == CallAudio.Status.TWO_WAY -> getString(R.string.s_two_way)
         liveAudio() == CallAudio.Status.LISTEN -> getString(R.string.s_listen_only)
         CallAudio.Setup.enabled(this) && RelayState.current.running -> getString(R.string.s_audio_stopped)
@@ -1196,6 +1208,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderAudio() {
         renderGuideAudio()
         val panel = audioPanel ?: return
+        val supportsPstn = supportsPstnCallAudio()
         val paired = WirelessPairing.isPaired(this)
         val configured = CallAudio.Setup.enabled(this)
         val active = liveAudio()
@@ -1209,6 +1222,7 @@ class MainActivity : AppCompatActivity() {
         val info = when {
             display.busy && startingRoot -> if (display.rootGranted) R.string.s_audio_root_starting else R.string.s_audio_root_request
             display.busy -> R.string.s_audio_keep_wireless
+            !supportsPstn -> R.string.s_audio_requires_android_13
             display.active == CallAudio.Status.TWO_WAY && display.uplinkConfirmed ->
                 R.string.s_uplink_reached_info
             display.active == CallAudio.Status.TWO_WAY -> R.string.s_audio_two_way_info
@@ -1222,8 +1236,8 @@ class MainActivity : AppCompatActivity() {
         }
         panel.removeAllViews()
         val methods = detail == Detail.AUDIO_SETUP
-        val ready = display.active != null && !display.busy && display.error == null
-        audioIntro?.visibility = if (ready) View.GONE else View.VISIBLE
+        val ready = supportsPstn && display.active != null && !display.busy && display.error == null
+        audioIntro?.visibility = if (ready || !supportsPstn) View.GONE else View.VISIBLE
         audioMethodsLink?.apply {
             removeAllViews()
             visibility = if (ready) View.VISIBLE else View.GONE
@@ -1268,16 +1282,19 @@ class MainActivity : AppCompatActivity() {
             addView(body(getString(display.error ?: info)).apply {
                 if (display.error != null) setTextColor(color(androidx.appcompat.R.attr.colorError))
             }, space(top = 4))
-            if (!methods && !ready) addView(actionButton(getString(R.string.s_ui_audio_setup_methods), ::openAudioSetup), space(top = 12))
+            if (!methods && !ready) {
+                val label = if (supportsPstn) R.string.s_ui_audio_setup_methods else R.string.s_ui_ready_methods
+                addView(actionButton(getString(label), ::openAudioSetup), space(top = 12))
+            }
         }
-        if (!methods || display.active != null || display.busy || display.error != null) {
+        if (!methods || !supportsPstn || display.active != null || display.busy || display.error != null) {
             panel.addView(surfaceCard(state, accent = ready).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, space())
         }
         if (!methods) {
             if (display.configured) {
-                addAudioMode(panel, display)
+                if (supportsPstn) addAudioMode(panel, display)
                 addAudioReport(panel, display)
             }
             return
@@ -1330,6 +1347,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderGuideAudio() {
         if (detail != Detail.GUIDE) return
+        if (step?.needsPstnAudio == true && !supportsPstnCallAudio()) {
+            setGuideAction(R.string.s_ui_finish_guide, action = ::finishGuide)
+            return
+        }
         if (step == Step.AUDIO) {
             if (liveAudio() == CallAudio.Status.TWO_WAY) {
                 setGuideAction(R.string.s_real_audio_title) { moveTo(Step.CALL_TEST) }
