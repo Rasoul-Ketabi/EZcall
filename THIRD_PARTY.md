@@ -5,6 +5,7 @@ The MIT license covers original ezcall code. Dependencies retain their upstream 
 | Component | Use | Upstream terms |
 | --- | --- | --- |
 | Vazirmatn | Persian typeface on Android and the website | [Bundled SIL Open Font License and copyright](docs/assets/Vazirmatn-OFL.txt) |
+| DM Sans | Latin typeface on the website | [Bundled SIL Open Font License and copyright](docs/assets/DM-Sans-OFL.txt) |
 | Gradle Wrapper | Android builds | [Gradle license](https://github.com/gradle/gradle/blob/master/LICENSE) |
 | Material Components for Android | Android user interface | [Material Components](https://github.com/material-components/material-components-android/blob/master/LICENSE) |
 | ZXing core | Pairing QR | [ZXing](https://github.com/zxing/zxing/blob/master/LICENSE) |
