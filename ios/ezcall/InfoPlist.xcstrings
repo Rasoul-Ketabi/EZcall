@@ -7,43 +7,43 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show matching iPhone contacts as you enter a number on the EasyCall keypad."
+            "value": "Show matching iPhone contacts on the keypad and find people you ask Siri to call."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "هنگام وارد کردن شماره در صفحه‌کلید ایزی‌کال، مخاطبین منطبق آیفون را نمایش می‌دهد."
+            "value": "مخاطبان منطبق آیفون را در شماره‌گیر نشان دهید و افرادی را پیدا کنید که از Siri می‌خواهید با آن‌ها تماس بگیرد."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "عرض جهات اتصال iPhone المطابقة عند إدخال رقم على لوحة أرقام EasyCall."
+            "value": "اعرض جهات اتصال iPhone المطابقة في لوحة الأرقام، واعثر على الأشخاص الذين تطلب من Siri الاتصال بهم."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra los contactos del iPhone que coinciden al introducir un número en el teclado de EasyCall."
+            "value": "Muestra contactos coincidentes del iPhone en el teclado y encuentra a las personas a las que le pides a Siri que llame."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche les contacts iPhone correspondants lorsque vous saisissez un numéro sur le clavier d’EasyCall."
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "EasyCall tuş takımına numara girerken eşleşen iPhone kişilerini gösterir."
+            "value": "Affichez les contacts iPhone correspondants sur le clavier et retrouvez les personnes que vous demandez à Siri d’appeler."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra i contatti iPhone corrispondenti mentre digiti un numero sul tastierino di EasyCall."
+            "value": "Mostra i contatti iPhone corrispondenti nel tastierino e trova le persone che chiedi a Siri di chiamare."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuş takımında eşleşen iPhone kişilerini gösterin ve Siri’den aramasını istediğiniz kişileri bulun."
           }
         }
       }
@@ -60,7 +60,7 @@
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "به گوشی اندرویدی وصل شوید تا تماس‌ها، پیامک‌ها و مخاطبینی را که به اشتراک می‌گذارید دریافت کنید."
+            "value": "به گوشی اندرویدی وصل شوید تا تماس‌ها، پیامک‌ها و مخاطبانی را که به اشتراک می‌گذارید دریافت کنید."
           }
         },
         "ar": {
@@ -185,6 +185,53 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parla durante le chiamate che ricevi o effettui tramite il tuo Android."
+          }
+        }
+      }
+    },
+    "NSSiriUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let Siri place calls through the SIM in your paired Android phone."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به Siri اجازه دهید با سیم‌کارت گوشی اندرویدیِ جفت‌شده تماس بگیرد."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح لـ Siri بإجراء المكالمات عبر شريحة SIM في هاتف أندرويد المقترن."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite que Siri haga llamadas con la SIM del teléfono Android vinculado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez Siri à passer des appels via la carte SIM du téléphone Android associé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consenti a Siri di effettuare chiamate tramite la SIM del telefono Android abbinato."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri’nin eşleştirilmiş Android telefonunuzun SIM kartı üzerinden arama yapmasına izin verin."
           }
         }
       }

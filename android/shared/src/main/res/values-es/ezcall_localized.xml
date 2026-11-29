@@ -3,7 +3,7 @@
     <string name="ez_settings">Ajustes</string>
     <string name="ez_pair_phones">Vincula tus teléfonos</string>
     <string name="ez_cancel_pairing">Cancelar vinculación</string>
-    <string name="ez_test_passed">Se ha pasado el test de conexión.</string>
+    <string name="ez_test_passed">La prueba de conexión fue correcta.</string>
     <string name="ez_cancel">Cancelar</string>
     <string name="ez_forget">Desvincular</string>
     <string name="ez_close">Cerrar</string>

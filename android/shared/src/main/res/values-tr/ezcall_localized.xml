@@ -3,7 +3,7 @@
     <string name="ez_settings">Ayarlar</string>
     <string name="ez_pair_phones">Telefonlarını eşleştir</string>
     <string name="ez_cancel_pairing">Eşleştirmeyi iptal et</string>
-    <string name="ez_test_passed">Bağlantı testi geçti.</string>
+    <string name="ez_test_passed">Bağlantı testi başarılı.</string>
     <string name="ez_cancel">İptal</string>
     <string name="ez_forget">Eşleştirmeyi kaldır</string>
     <string name="ez_close">Kapat</string>

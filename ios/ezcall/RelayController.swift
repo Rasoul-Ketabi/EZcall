@@ -920,7 +920,8 @@ final class RelayController: NSObject, ObservableObject {
         if let outgoing = sentOutgoingCall {
             (id, address) = (outgoing.id, outgoing.address)
         } else if let call = activeCall, let callID = UUID(uuidString: call.id), calls.has(callID),
-                  call.state == .active || (call.state == .ringing && call.simulated != true && (callControl || callReconnecting)) {
+                  call.state == .active || call.state == .dialing ||
+                    (call.state == .ringing && call.simulated != true && (callControl || callReconnecting)) {
             (id, address) = (callID, call.address)
         } else {
             return false
@@ -964,7 +965,8 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func requestCallRecovery() {
-        guard !resumeRequested, let recoveryDeadline, let call = activeCall, call.state == .active,
+        guard !resumeRequested, let recoveryDeadline, let call = activeCall,
+              call.state == .active || call.state == .dialing,
               let id = UUID(uuidString: call.id), sentOutgoingCall.map({ $0.id == id }) ?? true else { return }
         if sentOutgoingCall?.id == id, !calls.has(id) {
             finishCallRecovery()
@@ -1128,7 +1130,7 @@ final class RelayController: NSObject, ObservableObject {
                 cancelPairing()
                 feedback = "Couldn’t save the link securely. Unlock this iPhone and try again."
             } else {
-                send(["type": "ready", "unpair": "1", "audio_pairs": "1"])
+                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1"])
             }
             return
         }
@@ -1147,7 +1149,7 @@ final class RelayController: NSObject, ObservableObject {
             namedSuffixes.removeAll()
             outgoingSMS = nil
         }
-        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1"])
+        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1"])
     }
 
     private func completeHandshake() {
@@ -1237,7 +1239,7 @@ final class RelayController: NSObject, ObservableObject {
                 }
             }
             route(call, isNew: isNew)
-            if matchesOutgoing, callReconnecting, call.state == .active { requestCallRecovery() }
+            if matchesOutgoing, callReconnecting, call.state == .active || call.state == .dialing { requestCallRecovery() }
         case "capabilities":
             let capabilities = try decoder.decode(Capabilities.self, from: payload)
             callControl = capabilities.control
@@ -1348,6 +1350,9 @@ final class RelayController: NSObject, ObservableObject {
             } else if isNew {
                 alert(ezText("Incoming call on Android"), id: notificationID("call", call.id))
             }
+        case .dialing:
+            guard let id, sentOutgoingCall?.id == id else { return }
+            dialDeadlines.removeValue(forKey: id)?.invalidate()
         case .active:
             guard let id else { return }
             dialDeadlines.removeValue(forKey: id)?.invalidate()

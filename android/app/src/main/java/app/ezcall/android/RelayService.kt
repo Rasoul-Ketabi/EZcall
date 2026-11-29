@@ -150,16 +150,19 @@ internal class RelayService : Service() {
     private var recoveringCall: CallRecovery? = null
     private var answeringCall: String? = null
     private var pendingDial: Dial? = null
+    private var outgoingAnswerMonitor: Thread? = null
 
-    internal data class Call(val id: String, val address: String, val date: Long, val state: String, val fromReceiver: Boolean = false) {
+    internal data class Call(val id: String, val address: String, val date: Long, val state: String,
+                             val fromReceiver: Boolean = false, val awaitingAnswer: Boolean = false) {
         fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?, retriedId: String?) =
             state == "active" && id == failedId && id == relayedId && id != handsetId && id != retriedId
 
         fun withCallerSharing(enabled: Boolean) =
             if (enabled || fromReceiver || address.isEmpty()) this else copy(address = "")
 
-        fun packet(simulated: Boolean = false) = PhoneData.packet("call", id).put("address", address)
-            .put("date", date).put("state", state).put("simulated", simulated)
+        fun packet(simulated: Boolean = false, callProgress: Boolean = false) = PhoneData.packet("call", id).put("address", address)
+            .put("date", date).put("state", if (callProgress && awaitingAnswer && state == "active") "dialing" else state)
+            .put("simulated", simulated)
             .apply {
                 if (simulated) {
                     put("test_audio_confirmation", true)
@@ -189,6 +192,7 @@ internal class RelayService : Service() {
                         handsetAudioCall == callId || recoveringCall != null || restartAudioAfterStop) return@post
                     transport?.setAudioActive(true)
                     releaseCallSetupWakeLock()
+                    Log.i("EzcallRelay", "Cellular audio streams opened; offering audio to Receiver")
                     audioPublished = transport?.send(PhoneData.packet("audio_start", callId)
                         .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", uplink).put("dtmf", uplink)
                         .apply { if (pairFrames) put("audio_pairs", true) }) == true
@@ -516,7 +520,7 @@ internal class RelayService : Service() {
             publishSenderStatus()
             refreshNetwork()
             if (Feature.CALLS.active(this)) call?.takeUnless { it.id == handsetAudioCall }
-                ?.let { transport?.send(it.withCallerSharing(Feature.CALLER.active(this)).packet()) }
+                ?.let { publishCall(it.withCallerSharing(Feature.CALLER.active(this))) }
         }
         return true
     }
@@ -699,11 +703,12 @@ internal class RelayService : Service() {
         val visible = current?.withCallerSharing(Feature.CALLER.active(this))
         call = visible
         if (!Feature.CALLS.active(this)) {
+            stopOutgoingAnswerMonitor()
             cancelAnonymousRing()
             if (call != null) sendCall("ended", "")
             call = null
         } else if (visible != null && visible !== current && visible.id != handsetAudioCall) {
-            transport?.send(visible.packet())
+            publishCall(visible)
         }
         if (!Feature.CALLS.active(this) || !Feature.CONTROL.active(this)) {
             if (recoveringCall?.id == relayedCall) recoveringCall = null
@@ -774,6 +779,7 @@ internal class RelayService : Service() {
             }
             "audio_ready", "audio_paused" -> {
                 if (call?.id == id && relayedCall == id && audioCall == id && audioPublished && handsetAudioCall != id) {
+                    Log.i("EzcallRelay", if (type == "audio_ready") "Receiver audio ready" else "Receiver audio paused")
                     callAudio?.setReceiverReady(type == "audio_ready" && recoveringCall == null)
                 }
             }
@@ -1032,6 +1038,7 @@ internal class RelayService : Service() {
     @Suppress("DEPRECATION")
     private fun handleCall(intent: Intent) {
         if (!Feature.CALLS.active(this)) {
+            stopOutgoingAnswerMonitor()
             call = null
             return
         }
@@ -1055,6 +1062,7 @@ internal class RelayService : Service() {
                 }
             }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
+                if (call?.state != "active") Log.i("EzcallRelay", "Cellular OFFHOOK")
                 stopSimulation(TestCallReport.Stage.PHONE_BUSY)
                 cancelAnonymousRing()
                 val dial = pendingDial?.takeIf { call == null && SystemClock.elapsedRealtime() < it.deadline }
@@ -1065,7 +1073,9 @@ internal class RelayService : Service() {
                 }
                 if (dial != null) {
                     relayedCall = dial.id
-                    sendCall("active", dial.address, dial.id)
+                    val monitorAnswer = transport?.supportsCallProgress() == true && CallAudio.Setup.enabled(this)
+                    sendCall("active", dial.address, dial.id, awaitingAnswer = monitorAnswer)
+                    if (monitorAnswer) monitorOutgoingAnswer(dial.id)
                 } else {
                     sendCall("active", number)
                 }
@@ -1074,6 +1084,7 @@ internal class RelayService : Service() {
             }
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (call != null) Log.i("EzcallRelay", "Cellular call returned to idle")
+                stopOutgoingAnswerMonitor()
                 cancelAnonymousRing()
                 answeringCall = null
                 stopAudio()
@@ -1094,16 +1105,44 @@ internal class RelayService : Service() {
         anonymousRing = null
     }
 
-    private fun sendCall(state: String, address: String, id: String? = null) {
+    private fun monitorOutgoingAnswer(id: String) {
+        stopOutgoingAnswerMonitor()
+        val offhookAt = SystemClock.elapsedRealtime()
+        outgoingAnswerMonitor = kotlin.concurrent.thread(name = "ezcall-cellular-answer", isDaemon = true) {
+            val answered = CallAudio.Setup.awaitCellularAnswer(this)
+            if (Thread.currentThread().isInterrupted) return@thread
+            handler.post {
+                if (stopped || call?.id != id || call?.awaitingAnswer != true) return@post
+                outgoingAnswerMonitor = null
+                if (answered) {
+                    Log.i("EzcallRelay", "Cellular answer confirmed ${SystemClock.elapsedRealtime() - offhookAt}ms after OFFHOOK")
+                    sendCall("active", "", awaitingAnswer = false)
+                } else Log.w("EzcallRelay", "Precise cellular answer state unavailable")
+            }
+        }
+    }
+
+    private fun stopOutgoingAnswerMonitor() {
+        outgoingAnswerMonitor?.interrupt()
+        outgoingAnswerMonitor = null
+    }
+
+    private fun sendCall(state: String, address: String, id: String? = null, awaitingAnswer: Boolean? = null) {
         val previous = call
         val number = address.ifBlank { previous?.address.orEmpty() }
         val update = Call(previous?.id ?: id ?: UUID.randomUUID().toString(), number,
-            previous?.date ?: System.currentTimeMillis(), state, previous?.fromReceiver ?: (id != null))
+            previous?.date ?: System.currentTimeMillis(), state, previous?.fromReceiver ?: (id != null),
+            awaitingAnswer ?: (previous?.awaitingAnswer == true && state == "active"))
             .withCallerSharing(Feature.CALLER.active(this))
         if (update == previous) return
         call = update
-        if (update.id != handsetAudioCall) transport?.send(update.packet())
+        if (update.id != handsetAudioCall) publishCall(update)
         startVisible(RelayState.current.connected)
+    }
+
+    private fun publishCall(update: Call) {
+        val channel = transport ?: return
+        channel.send(update.packet(callProgress = channel.supportsCallProgress()))
     }
 
     private fun startAudioTest(): Boolean {
@@ -1336,6 +1375,7 @@ internal class RelayService : Service() {
 
     override fun onDestroy() {
         stopped = true
+        stopOutgoingAnswerMonitor()
         showCallAudioOverlay(null)
         RelayState.cancelPairing = null
         RelayState.forget = null

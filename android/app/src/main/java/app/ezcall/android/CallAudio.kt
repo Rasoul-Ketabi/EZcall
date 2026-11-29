@@ -484,6 +484,40 @@ internal class CallAudio(private val context: Context, private val events: Event
             }
         }
 
+        fun awaitCellularAnswer(context: Context): Boolean {
+            try {
+                var opened: Link? = null
+                repeat(8) {
+                    if (opened == null && !Thread.currentThread().isInterrupted) {
+                        opened = open(context)
+                        if (opened == null) Thread.sleep(250)
+                    }
+                }
+                val current = opened ?: return false
+                return current.socket.use { socket ->
+                    socket.soTimeout = 2_000
+                    var unavailableReads = 0
+                    while (!Thread.currentThread().isInterrupted) {
+                        AudioBridge.write(current.output, AudioBridge.CALL_PROGRESS)
+                        val (type, payload) = AudioBridge.read(current.input)
+                        if (type != AudioBridge.CALL_PROGRESS) return@use false
+                        when (payload.singleOrNull()?.toInt()) {
+                            CellularCallProgress.ANSWERED.wire -> return@use true
+                            CellularCallProgress.WAITING.wire -> unavailableReads = 0
+                            else -> if (++unavailableReads == 4) return@use false
+                        }
+                        Thread.sleep(250)
+                    }
+                    false
+                }
+            } catch (_: IOException) {
+                return false
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
+        }
+
         @Synchronized
         private fun credentials(context: Context): Pair<Int, ByteArray> {
             val preferences = prefs(context)

@@ -1,17 +1,19 @@
 import AppIntents
+import Contacts
 import Foundation
+import Intents
 
 struct EzcallSiriShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: CallThroughAndroidIntent(),
-            phrases: ["Make a call with \(.applicationName)"],
+            phrases: ["Android call in \(.applicationName)", "Make a call with \(.applicationName)"],
             shortTitle: "Call Through Android",
             systemImageName: "phone.fill"
         )
         AppShortcut(
             intent: SendAndroidSMSIntent(),
-            phrases: ["Send a text with \(.applicationName)", "Send an SMS with \(.applicationName)"],
+            phrases: ["Android SMS in \(.applicationName)", "Send a text with \(.applicationName)", "Send an SMS with \(.applicationName)"],
             shortTitle: "Send Android SMS",
             systemImageName: "message.fill"
         )
@@ -38,7 +40,7 @@ struct CallThroughAndroidIntent: AppIntent {
         }
         let relay = try await connectedSiriRelay()
         guard relay.canDial else {
-            return .result(dialog: "Turn on Call control in EasyCall on Android.")
+            return .result(dialog: "Allow call control in ezcall on Android.")
         }
         guard relay.activeCall == nil, relay.phoneCall == nil else {
             return .result(dialog: "Finish your current call first.")
@@ -78,7 +80,7 @@ struct SendAndroidSMSIntent: AppIntent {
         }
         let relay = try await connectedSiriRelay()
         guard relay.canSendSMS else {
-            return .result(dialog: "Turn on Send SMS from the receiving phone in EasyCall on Android.")
+            return .result(dialog: "Turn on Send SMS in ezcall on the sending phone.")
         }
         try Task.checkCancellation()
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, String)?, Never>) in
@@ -90,18 +92,97 @@ struct SendAndroidSMSIntent: AppIntent {
         guard let (sent, detail) = result else {
             return .result(dialog: "EasyCall is already sending an SMS. Try again when it finishes.")
         }
-        return sent ? .result(dialog: "SMS sent from Android.") : .result(dialog: "\(detail)")
+        return sent
+            ? .result(dialog: "SMS sent from Android.")
+            : .result(dialog: IntentDialog(LocalizedStringResource(String.LocalizationValue(detail))))
     }
 }
 
 private func siriPhoneNumber(_ person: IntentPerson, minimumDigits: Int) -> String? {
     guard let handle = person.handle, case let .phoneNumber(raw) = handle.value else { return nil }
+    return siriPhoneNumber(raw, minimumDigits: minimumDigits)
+}
+
+private func siriPhoneNumber(_ raw: String, minimumDigits: Int = 1) -> String? {
     let formatting = CharacterSet(charactersIn: "-().").union(.whitespaces)
     let number = raw.components(separatedBy: formatting).joined()
     let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
     guard (minimumDigits...15).contains(digits.count),
           digits.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) else { return nil }
     return number
+}
+
+final class SiriCallHandler: NSObject, INStartCallIntentHandling {
+    func resolveContacts(for intent: INStartCallIntent,
+                         with completion: @escaping @Sendable ([INStartCallContactResolutionResult]) -> Void) {
+        let contacts = intent.contacts ?? []
+        guard !contacts.isEmpty else {
+            completion([intent.callRecordToCallBack == nil ? .needsValue() : .notRequired()])
+            return
+        }
+        guard contacts.count == 1, let person = contacts.first else {
+            completion(contacts.map { _ in .unsupported() })
+            return
+        }
+
+        let siriMatches = person.siriMatches ?? []
+        let people = siriMatches.isEmpty ? [person] : siriMatches
+        var seen = Set<String>()
+        let matches = people.flatMap(callablePeople).filter {
+            guard let number = phoneNumber($0) else { return false }
+            return seen.insert(number).inserted
+        }
+        switch matches.count {
+        case 0: completion([.unsupported()])
+        case 1: completion([.success(with: matches[0])])
+        default: completion([.disambiguation(with: matches)])
+        }
+    }
+
+    func resolveCallCapability(for intent: INStartCallIntent,
+                               with completion: @escaping @Sendable (INStartCallCallCapabilityResolutionResult) -> Void) {
+        completion(intent.callCapability == .videoCall ? .unsupported() : .success(with: .audioCall))
+    }
+
+    func handle(intent: INStartCallIntent, completion: @escaping @Sendable (INStartCallIntentResponse) -> Void) {
+        guard intent.callCapability != .videoCall, intent.destinationType != .voicemail,
+              intent.destinationType != .emergency else {
+            completion(.init(code: .failure, userActivity: nil))
+            return
+        }
+        let contacts = intent.contacts?.isEmpty == false ? intent.contacts : intent.callRecordToCallBack?.participants
+        guard let contacts, contacts.count == 1, let person = contacts.first, phoneNumber(person) != nil else {
+            completion(.init(code: .failureContactNotSupportedByApp, userActivity: nil))
+            return
+        }
+        // Siri supplies the intent in the user activity handled by EzcallApp.
+        completion(.init(code: .continueInApp, userActivity: nil))
+    }
+
+    private func phoneNumber(_ person: INPerson) -> String? {
+        guard let handle = person.personHandle, handle.type == .phoneNumber, let value = handle.value else { return nil }
+        return siriPhoneNumber(value)
+    }
+
+    private func callablePeople(_ person: INPerson) -> [INPerson] {
+        if phoneNumber(person) != nil { return [person] }
+        let status = CNContactStore.authorizationStatus(for: .contacts)
+        if status != .authorized {
+            guard #available(iOS 18, *), status == .limited else { return [] }
+        }
+        guard let identifier = person.contactIdentifier,
+              let contact = try? CNContactStore().unifiedContact(
+                  withIdentifier: identifier, keysToFetch: [CNContactPhoneNumbersKey as NSString]
+              ) else { return [] }
+        return contact.phoneNumbers.compactMap { entry in
+            guard let number = siriPhoneNumber(entry.value.stringValue) else { return nil }
+            let label = entry.label.map { CNLabeledValue<CNPhoneNumber>.localizedString(forLabel: $0) }
+            let displayName = label.map { "\(person.displayName) · \($0)" } ?? "\(person.displayName) · \(number)"
+            return INPerson(personHandle: INPersonHandle(value: number, type: .phoneNumber),
+                            nameComponents: person.nameComponents, displayName: displayName, image: nil,
+                            contactIdentifier: identifier, customIdentifier: nil)
+        }
+    }
 }
 
 private struct SiriRelayError: Error, CustomLocalizedStringResourceConvertible {

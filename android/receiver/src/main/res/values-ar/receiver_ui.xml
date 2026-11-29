@@ -1,7 +1,7 @@
 <resources>
-    <string name="r_setup_sender">١. افتح رمز QR على الهاتف المُرسِل</string>
+    <string name="r_setup_sender">على الهاتف المُرسِل</string>
     <string name="r_setup_sender_detail">في EasyCall على هاتف Android الذي يحمل شريحة SIM، اختر بدء الاقتران.</string>
-    <string name="r_setup_receiver">٢. اقرأ رمز QR هنا</string>
+    <string name="r_setup_receiver">امسح رمز QR هنا</string>
     <string name="r_setup_receiver_detail">استخدم الكاميرا أو اختر صورة الرمز. اسمح بالوصول إلى الأجهزة القريبة عندما يطلب Android ذلك.</string>
     <string name="r_setup_optional">إعداد اختياري</string>
     <string name="r_setup_optional_detail">اختر طريقة تلقي التنبيهات ومكان رنين المكالمات وما إذا كنت تريد استخدام ميكروفون هذا الهاتف.</string>

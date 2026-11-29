@@ -2,8 +2,8 @@
     <string name="r_audio_codec_failed">Android couldn’t start the Opus codec. Continue on the sending phone.</string>
     <string name="r_audio_setup_needed">Set up call audio in ezcall on the sending phone.</string>
     <string name="r_phone_account">Calls in the Phone app</string>
-    <string name="r_phone_account_detail">Enable the ezcall Receiver calling account</string>
-    <string name="r_phone_account_help">Open the Phone app’s calling account settings and enable ezcall Receiver if listed.</string>
+    <string name="r_phone_account_detail">Enable the EasyCall Receiver calling account</string>
+    <string name="r_phone_account_help">Open the Phone app’s calling account settings and enable EasyCall Receiver if listed.</string>
     <string name="r_recipient">To · Name or phone number</string>
     <string name="r_read_only_sender">This sender cannot receive SMS replies.</string>
     <string name="r_you_message">You · %1$s</string>
@@ -133,7 +133,7 @@
     <string name="r_finish_other_call">Finish the current call on Android first.</string>
     <string name="r_dial_failed">Android couldn\'t place the call.</string>
     <string name="r_sms_some_unsent">Some or all of the SMS could not be sent. Check Android before retrying.</string>
-    <string name="r_sms_needs_permission">Allow Send SMS from the receiving phone in ezcall on Android.</string>
+    <string name="r_sms_needs_permission">Turn on Send SMS in ezcall on the sending phone.</string>
     <string name="r_sms_shorter">Enter a phone number and a shorter message.</string>
     <string name="r_sms_previous">Wait for Android to finish sending the previous SMS.</string>
     <string name="r_sms_too_long">This SMS is too long to send.</string>

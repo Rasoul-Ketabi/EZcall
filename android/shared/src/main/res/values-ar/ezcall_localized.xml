@@ -3,7 +3,7 @@
     <string name="ez_settings">الإعدادات</string>
     <string name="ez_pair_phones">اقرن الهاتفين</string>
     <string name="ez_cancel_pairing">إلغاء الاقتران</string>
-    <string name="ez_test_passed">اختبار الاتصال قد اجتاز</string>
+    <string name="ez_test_passed">نجح اختبار الاتصال.</string>
     <string name="ez_cancel">إلغاء</string>
     <string name="ez_forget">إزالة الاقتران</string>
     <string name="ez_close">إغلاق</string>

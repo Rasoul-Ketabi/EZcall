@@ -36,9 +36,19 @@
     <key>NSCameraUsageDescription</key>
     <string>Scan the pairing code on your Android.</string>
     <key>NSContactsUsageDescription</key>
-    <string>Show matching iPhone contacts as you enter a number on the EasyCall keypad.</string>
+    <string>Show matching iPhone contacts on the keypad and find people you ask Siri to call.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Talk on calls that you answer or place through your Android.</string>
+    <key>NSSiriUsageDescription</key>
+    <string>Let Siri place calls through the SIM in your paired Android phone.</string>
+    <key>INIntentsSupported</key>
+    <array>
+        <string>INStartCallIntent</string>
+    </array>
+    <key>INIntentsRestrictedWhileLocked</key>
+    <array>
+        <string>INStartCallIntent</string>
+    </array>
     <key>NSUserActivityTypes</key>
     <array>
         <string>INStartCallIntent</string>
@@ -47,7 +57,7 @@
     <key>UIApplicationSceneManifest</key>
     <dict>
         <key>UIApplicationSupportsMultipleScenes</key>
-        <false/>
+        <true/>
     </dict>
     <key>UIBackgroundModes</key>
     <array>

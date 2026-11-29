@@ -3,10 +3,20 @@ import UIKit
 
 /// Date labels in the style of Phone and Messages.
 enum RelayDates {
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    static func time(_ date: Date) -> String { clock.string(from: date) }
+
     /// Recents and conversation rows: 10:42, Yesterday, Tuesday, 11/20/26.
     static func list(_ date: Date, now: Date = .now) -> String {
         let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return date.formatted(.dateTime.hour().minute().locale(EzcallLanguage.current.locale)) }
+        if calendar.isDateInToday(date) { return time(date) }
         if calendar.isDateInYesterday(date) { return ezText("Yesterday") }
         if withinWeek(date, now: now) { return date.formatted(.dateTime.weekday(.wide).locale(EzcallLanguage.current.locale)) }
         return date.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(EzcallLanguage.current.locale))
@@ -76,6 +86,7 @@ struct ContactCard: View {
     let numbers: [String]
     var calls: [RelayCall] = []
     var showsMessage = true
+    @Environment(\.colorScheme) private var colorScheme
     @State private var conversation: String?
 
     init(relay: RelayController, name: String?, numbers: [String], calls: [RelayCall] = [], showsMessage: Bool = true) {
@@ -87,6 +98,9 @@ struct ContactCard: View {
     }
 
     private var title: String { name ?? numbers.first ?? ezText("No Name") }
+    private var rowBackground: Color {
+        colorScheme == .dark ? .white.opacity(0.10) : Color(uiColor: .secondarySystemGroupedBackground)
+    }
 
     var body: some View {
         List {
@@ -122,7 +136,7 @@ struct ContactCard: View {
                     Text("Call History")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
-                        .listRowBackground(Color.white.opacity(0.10))
+                        .listRowBackground(rowBackground)
                     ForEach(calls) { call in
                         HStack(spacing: 12) {
                             Text(Self.label(call.state))
@@ -131,7 +145,7 @@ struct ContactCard: View {
                         }
                         .font(.subheadline)
                         .accessibilityElement(children: .combine)
-                        .listRowBackground(Color.white.opacity(0.10))
+                        .listRowBackground(rowBackground)
                     }
                 }
             }
@@ -151,7 +165,7 @@ struct ContactCard: View {
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .listRowBackground(Color.white.opacity(0.10))
+                        .listRowBackground(rowBackground)
                         .accessibilityLabel(ezText("Call %@", number))
                         .contextMenu {
                             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = number }
@@ -168,13 +182,14 @@ struct ContactCard: View {
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background {
-            LinearGradient(colors: [Color(red: 0.40, green: 0.43, blue: 0.52),
-                                    Color(red: 0.24, green: 0.19, blue: 0.37),
-                                    Color(red: 0.09, green: 0.07, blue: 0.16)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            let colors: [Color] = colorScheme == .dark
+                ? [Color(red: 0.40, green: 0.43, blue: 0.52),
+                   Color(red: 0.24, green: 0.19, blue: 0.37),
+                   Color(red: 0.09, green: 0.07, blue: 0.16)]
+                : [.indigo.opacity(0.16), Color(uiColor: .systemGroupedBackground)]
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
                 .ignoresSafeArea()
         }
-        .environment(\.colorScheme, .dark)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $conversation) { address in
             ConversationView(relay: relay, address: address)
@@ -184,6 +199,7 @@ struct ContactCard: View {
     static func label(_ state: RelayCall.State) -> String {
         switch state {
         case .ringing: ezText("Ringing")
+        case .dialing: ezText("Connecting…")
         case .active: ezText("On Call")
         case .ended: ezText("Call")
         }
@@ -193,10 +209,10 @@ struct ContactCard: View {
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage).font(.title2)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .frame(width: 58, height: 58)
                 .background(.thinMaterial, in: Circle())
-                .overlay { Circle().strokeBorder(.white.opacity(0.22), lineWidth: 1) }
+                .overlay { Circle().strokeBorder(Color.primary.opacity(0.22), lineWidth: 1) }
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(title)

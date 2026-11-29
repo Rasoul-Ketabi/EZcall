@@ -115,6 +115,7 @@ internal class Peripheral(
         @Volatile var closing = false
         var canForget = false
         var audioPairs = false
+        var callProgress = false
         val urgent = ArrayDeque<ControlFrame>()
         val normal = ArrayDeque<ControlFrame>()
         val audio = ArrayDeque<PendingAudio>()
@@ -396,6 +397,8 @@ internal class Peripheral(
 
     fun supportsAudioPairs() = peer?.audioPairs == true
 
+    fun supportsCallProgress() = peer?.callProgress == true
+
     fun audioPayloadLimit() = peer?.mtu?.let { (minOf(it - 3, 512) - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
 
     fun sendForget(message: JSONObject): Boolean {
@@ -504,6 +507,7 @@ internal class Peripheral(
         if (!connection.ready) {
             connection.canForget = message.optString("unpair") == "1"
             connection.audioPairs = message.optString("audio_pairs") == "1"
+            connection.callProgress = message.optString("call_progress") == "1"
             val next = session.next.takeIf { message.optString("rekey") == "1" }
             require(message.optString("type") == "ready" && onReady(next))
             connection.ready = true

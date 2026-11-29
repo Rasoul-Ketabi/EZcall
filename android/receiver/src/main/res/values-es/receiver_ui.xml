@@ -1,7 +1,7 @@
 <resources>
-    <string name="r_setup_sender">1. Abre el código QR en el teléfono emisor</string>
+    <string name="r_setup_sender">En el teléfono emisor</string>
     <string name="r_setup_sender_detail">En EasyCall, en el teléfono Android con tu SIM, elige Iniciar vinculación.</string>
-    <string name="r_setup_receiver">2. Lee el código QR aquí</string>
+    <string name="r_setup_receiver">Escanea el código QR aquí</string>
     <string name="r_setup_receiver_detail">Usa la cámara o elige una imagen del código. Permite el acceso a dispositivos cercanos cuando Android lo solicite.</string>
     <string name="r_setup_optional">Configuración opcional</string>
     <string name="r_setup_optional_detail">Elige cómo recibir avisos, dónde suenan las llamadas y si quieres usar el micrófono de este teléfono.</string>

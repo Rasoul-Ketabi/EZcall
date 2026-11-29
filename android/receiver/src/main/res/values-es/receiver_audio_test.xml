@@ -38,8 +38,8 @@
     <string name="r_pair_invalid_code">Código QR no reconocido</string>
     <string name="r_pair_scan_sender">Escanea el código QR que muestra el emisor de ezcall.</string>
     <string name="r_pair_scan_again">Escanear de nuevo</string>
-    <string name="r_pair_timed_out">Tiempo de emparejamiento agotado</string>
-    <string name="r_pair_back">Volver al emparejamiento</string>
+    <string name="r_pair_timed_out">Se agotó el tiempo de vinculación</string>
+    <string name="r_pair_back">Volver a la vinculación</string>
     <string name="r_connection_lost">Se perdió la conexión</string>
     <string name="r_connection_reconnecting">Reconectando…</string>
     <string name="r_connection_stay_near">Mantente cerca del teléfono emisor.</string>

@@ -297,7 +297,7 @@ struct ConversationView: View {
     }
 
     private func separator(_ date: Date, first: Bool) -> some View {
-        let time = date.formatted(.dateTime.hour().minute().locale(EzcallLanguage.current.locale))
+        let time = RelayDates.time(date)
         return VStack(spacing: 2) {
             if first { Text("Text Message · SMS") }
             Text("\(Text(RelayDates.day(date)).fontWeight(.semibold)) \(time)")
@@ -621,7 +621,7 @@ private struct SMSComposer: View {
     private var hint: String? {
         if let problem { return problem }
         if relay.status != .connected { return ezText("Waiting for your Android to connect") }
-        if !relay.canSendSMS { return ezText("Turn on Send SMS from the receiving phone in ezcall on Android.") }
+        if !relay.canSendSMS { return ezText("Turn on Send SMS in ezcall on the sending phone.") }
         return nil
     }
 

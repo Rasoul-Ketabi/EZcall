@@ -1,7 +1,7 @@
 <resources>
-    <string name="r_setup_sender">1. Apri il codice QR sul telefono mittente</string>
+    <string name="r_setup_sender">Sul telefono trasmittente</string>
     <string name="r_setup_sender_detail">In EasyCall, sul telefono Android con la tua SIM, scegli Avvia abbinamento.</string>
-    <string name="r_setup_receiver">2. Leggi qui il codice QR</string>
+    <string name="r_setup_receiver">Scansiona qui il codice QR</string>
     <string name="r_setup_receiver_detail">Usa la fotocamera o scegli un’immagine del codice. Consenti l’accesso ai dispositivi nelle vicinanze quando Android lo chiede.</string>
     <string name="r_setup_optional">Configurazione facoltativa</string>
     <string name="r_setup_optional_detail">Scegli come ricevere gli avvisi, dove squillano le chiamate e se usare il microfono di questo telefono.</string>

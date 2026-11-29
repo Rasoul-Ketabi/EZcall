@@ -1,3 +1,4 @@
+import AppIntents
 import AVFoundation
 import BackgroundTasks
 import Contacts
@@ -23,6 +24,7 @@ struct EzcallApp: App {
     @State private var messagePath: [MessageDestination] = []
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
+    @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
     @Environment(\.scenePhase) private var scenePhase
 
     private struct PendingRedial: Equatable {
@@ -77,6 +79,7 @@ struct EzcallApp: App {
                 }
                 .environment(\.locale, language.locale)
                 .environment(\.layoutDirection, language.direction)
+                .preferredColorScheme(appearance.colorScheme)
         }
         .backgroundTask(.appRefresh(Self.refreshID)) {
             await relay.refreshInBackground()
@@ -164,18 +167,19 @@ struct EzcallApp: App {
                 Button("OK", role: .cancel) {}
             }
         } else if !relay.isPaired {
-            NavigationStack { PairView(relay: relay).toolbar { languageMenu } }
+            NavigationStack { PairView(relay: relay).toolbar { settingsMenu } }
         } else {
-            NavigationStack { SetupPermissionsView(relay: relay) { setupComplete = true }.toolbar { languageMenu } }
+            NavigationStack { SetupPermissionsView(relay: relay) { setupComplete = true }.toolbar { settingsMenu } }
         }
     }
 
-    @ToolbarContentBuilder private var languageMenu: some ToolbarContent {
+    @ToolbarContentBuilder private var settingsMenu: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 EzcallLanguagePicker()
+                EzcallAppearancePicker()
             } label: {
-                Label("Language", systemImage: "globe")
+                Label("Settings", systemImage: "gearshape")
             }
         }
         ToolbarItem(placement: .topBarLeading) {
@@ -365,6 +369,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        EzcallSiriShortcuts.updateAppShortcutParameters()
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "relay-sms", actions: [], intentIdentifiers: [],
@@ -376,6 +381,11 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         NotificationCenter.default.addObserver(self, selector: #selector(revealScene(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
         return true
+    }
+
+    func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
+        guard intent is INStartCallIntent else { return nil }
+        return SiriCallHandler()
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -1391,9 +1401,16 @@ private struct RelaySettings: View {
                 default:
                     Button("Allow Microphone") { relay.requestMicrophone() }
                 }
-                Button("iPhone Contacts for Keypad") {
+                Button("iPhone Contacts") {
                     if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
                         Task { _ = try? await CNContactStore().requestAccess(for: .contacts) }
+                    } else {
+                        openSettings()
+                    }
+                }
+                Button("Siri Calling") {
+                    if INPreferences.siriAuthorizationStatus() == .notDetermined {
+                        INPreferences.requestSiriAuthorization { _ in }
                     } else {
                         openSettings()
                     }
@@ -1422,6 +1439,7 @@ private struct RelaySettings: View {
 
             Section {
                 EzcallLanguagePicker()
+                EzcallAppearancePicker()
                 AppReviewLink()
             }
 

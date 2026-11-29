@@ -40,6 +40,7 @@ internal class BleReceiver(
     private val testLog: () -> AudioTestLog?
 ) {
     private data class Frame(val bytes: ByteArray, val diagnostic: String?, val queuedAt: Long)
+    private data class MicrophonePacket(val bytes: ByteArray, val expiresAt: Long)
     private var active = false
     private var scanner: BluetoothLeScanner? = null
     private var scan: ScanCallback? = null
@@ -55,7 +56,7 @@ internal class BleReceiver(
     private var maxWrite = 20
     private var maxAudioWrite = 20
     private val frames = ArrayDeque<Frame>()
-    private val microphonePackets = ArrayDeque<ByteArray>()
+    private val microphonePackets = ArrayDeque<MicrophonePacket>()
     private var frameOffset = 0
     private var writing: BluetoothGattCharacteristic? = null
     private var writeStarted = 0L
@@ -100,14 +101,14 @@ internal class BleReceiver(
         }
     }
 
-    fun sendAudio(packet: ByteArray): Boolean {
+    fun sendAudio(packet: ByteArray, expiresAt: Long): Boolean {
         if (!ready || audioRx == null || packet.size > maxAudioWrite) return false
         // Keep up to 60 ms of speech across bursts of GATT write callbacks.
         if (microphonePackets.size == 3) {
             microphonePackets.removeFirst()
             testLog()?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED)
         }
-        microphonePackets.addLast(packet)
+        microphonePackets.addLast(MicrophonePacket(packet, expiresAt))
         if (writing == null && frames.isEmpty()) writeNextMicrophonePacket()
         return ready
     }
@@ -143,7 +144,17 @@ internal class BleReceiver(
     fun audioPayloadLimit() = maxAudioWrite - Wire.AudioSeal.OVERHEAD
 
     private fun writeNextMicrophonePacket() {
-        val packet = microphonePackets.removeFirstOrNull() ?: return
+        val now = SystemClock.elapsedRealtime()
+        var expired = 0
+        while (microphonePackets.firstOrNull()?.let { now >= it.expiresAt } == true) {
+            microphonePackets.removeFirst()
+            expired++
+        }
+        if (expired > 0) {
+            testLog()?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, expired)
+            Log.d("EzcallReceiver", "Dropped $expired expired microphone packet(s) before Bluetooth write")
+        }
+        val packet = microphonePackets.removeFirstOrNull()?.bytes ?: return
         val target = audioRx ?: return
         val gatt = peer ?: return
         val log = testLog()
@@ -271,6 +282,9 @@ internal class BleReceiver(
                 val elapsed = callbackAt - writeStarted
                 val handlerDelay = SystemClock.elapsedRealtime() - callbackAt
                 val log = testLog()
+                if (characteristic.uuid == Wire.audioIn && (elapsed >= 100 || handlerDelay >= 80 || status != BluetoothGatt.GATT_SUCCESS)) {
+                    Log.d("EzcallReceiver", "Microphone BLE callback: status=$status gatt=${elapsed}ms handler=${handlerDelay}ms")
+                }
                 if (characteristic.uuid == Wire.receive) {
                     val frame = frames.first()
                     frame.diagnostic?.let {
@@ -395,8 +409,8 @@ internal class BleReceiver(
                 secret = used
                 candidate = keys.next
             }
-            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1"}"""
-                else """{"type":"ready","unpair":"1","audio_pairs":"1"}"""
+            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1"}"""
+                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1"}"""
             enqueue(keys.seal(ready.toByteArray()))
             return
         }

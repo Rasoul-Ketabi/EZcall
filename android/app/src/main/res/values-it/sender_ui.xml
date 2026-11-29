@@ -21,7 +21,7 @@
     <string name="s_audio_usb_copy">Copia comando</string>
     <string name="s_audio_usb_failed">La configurazione USB non ha avviato l’audio delle chiamate. Controlla la richiesta di debug USB ed esegui di nuovo il comando da una nuova finestra di configurazione.</string>
     <string name="s_ui_messages_group">Messaggi</string>
-    <string name="s_ui_sharing_tab">Condividi</string>
+    <string name="s_ui_sharing_tab">Condivisione</string>
     <string name="s_ui_guide_sharing">Puoi modificare queste scelte in Condivisione. Android potrebbe chiedere un’autorizzazione.</string>
     <string name="s_ui_guide_pairing">Sull’altro telefono, apri ezcall Receiver su Android o ezcall su iPhone e scansiona il codice.</string>
     <string name="s_ui_guide_optional_audio">Usa altoparlante e microfono dell’altro telefono durante le chiamate.</string>

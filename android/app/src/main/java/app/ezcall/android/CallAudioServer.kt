@@ -91,6 +91,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         if (digit != null && digit in AudioBridge.DTMF_DIGITS) owner?.queueDtmf(digit)
                     }
                     AudioBridge.DIAGNOSE -> AudioBridge.write(output, AudioBridge.DIAGNOSTICS, diagnostics())
+                    AudioBridge.CALL_PROGRESS -> {
+                        require(payload.isEmpty())
+                        val progress = CellularCallProgress.read()
+                        AudioBridge.write(output, AudioBridge.CALL_PROGRESS, byteArrayOf(progress.wire.toByte()))
+                    }
                     AudioBridge.NETWORK -> {
                         val result = runCatching { SenderNetworkControl.respond(AudioProcessContext.context, payload, ::log) }
                         AudioBridge.write(output, AudioBridge.NETWORK, result.getOrElse { "{}".toByteArray() })
@@ -352,13 +357,13 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     val signal = tone
                     // The blocking track write paces the stream even while Bluetooth supplies no PCM.
-                    val received = uplink.poll()
+                    val received = voice.poll(uplink)
                     stats.add(received)
                     if (received != null && firstFrame) {
                         firstFrame = false
-                        log("First Receiver PCM arrived ${SystemClock.elapsedRealtime() - readyAt}ms after relay activation")
+                        log("First Receiver PCM ready for injection ${SystemClock.elapsedRealtime() - readyAt}ms after relay activation")
                     }
-                    val pcm = voice.frame(received)
+                    val pcm = voice.frame(received, boost = !handset.isRedirected())
                     if (signal != null) {
                         AudioBridge.mixDtmf(pcm, signal, toneOffset)
                         toneOffset += pcm.size

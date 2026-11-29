@@ -14,11 +14,12 @@ struct RelaySMS: Codable, Identifiable, Hashable {
 
 struct RelayCall: Codable, Identifiable, Hashable {
     enum State: String, Codable, Hashable {
-        case ringing, active, ended
+        case ringing, dialing, active, ended
 
         var label: String {
             switch self {
             case .ringing: "Incoming"
+            case .dialing: "Dialing"
             case .active: "In progress"
             case .ended: "Ended"
             }

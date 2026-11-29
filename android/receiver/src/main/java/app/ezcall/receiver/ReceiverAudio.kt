@@ -7,6 +7,8 @@ import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Process
+import android.os.SystemClock
+import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.Opus
 import app.ezcall.android.PcmLevel
@@ -182,12 +184,18 @@ internal class ReceiverAudio(
                 var recording = false
                 var filled = 0
                 var framesUntilCheck = 0
+                var lastFrameAt = SystemClock.elapsedRealtime()
                 while (running) {
                     val length = source.read(buffer, filled, buffer.size - filled, AudioRecord.READ_BLOCKING)
                     if (length <= 0) onTestDetail?.invoke("AudioRecord read failed: code=$length")
                     check(length > 0) { "Microphone read failed ($length)" }
                     filled += length
                     if (!running || filled != buffer.size) continue
+                    val frameAt = SystemClock.elapsedRealtime()
+                    if (recording && frameAt - lastFrameAt >= 150) {
+                        Log.d("EzcallReceiver", "Microphone capture gap: ${frameAt - lastFrameAt}ms")
+                    }
+                    lastFrameAt = frameAt
                     if (framesUntilCheck == 0) {
                         val silenced = source.activeRecordingConfiguration?.isClientSilenced == true
                         if (silenced) onTestDetail?.invoke("AudioRecord was silenced by Android")

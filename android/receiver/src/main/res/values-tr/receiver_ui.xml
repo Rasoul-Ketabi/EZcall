@@ -1,7 +1,7 @@
 <resources>
-    <string name="r_setup_sender">1. Gönderen telefonda QR kodunu açın</string>
+    <string name="r_setup_sender">Gönderen telefonda</string>
     <string name="r_setup_sender_detail">SIM kartınızın takılı olduğu Android telefonda EasyCall’ı açıp Eşleştirmeyi başlat’a dokunun.</string>
-    <string name="r_setup_receiver">2. QR kodunu burada okutun</string>
+    <string name="r_setup_receiver">QR kodunu burada tarayın</string>
     <string name="r_setup_receiver_detail">Kamerayı kullanın veya bir QR görseli seçin. Android istediğinde Yakındaki cihazlar iznini verin.</string>
     <string name="r_setup_optional">İsteğe bağlı kurulum</string>
     <string name="r_setup_optional_detail">Bildirimleri nasıl alacağınızı, aramaların nerede çalacağını ve bu telefonun mikrofonunu kullanıp kullanmayacağınızı seçin.</string>

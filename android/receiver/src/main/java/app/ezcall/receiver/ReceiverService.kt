@@ -79,7 +79,8 @@ internal fun AudioTestLog.audioChecks() = listOf(
 
 internal class CallAction(val id: String, val command: String, val startedAt: Long) {
     fun accepts(callID: String, state: String) = id == callID &&
-        (state == "ended" || (command != "call_end" && state == "active"))
+        (state == "ended" || (command != "call_end" && state == "active") ||
+            (command == "call_dial" && state == "dialing"))
 }
 
 internal class ReceiverService : Service() {
@@ -516,7 +517,7 @@ internal class ReceiverService : Service() {
         val action = pendingCall?.takeIf { it.id == call.id }?.command
         val kind = when {
             call.state == "ringing" -> CallKind.INCOMING
-            action == "call_dial" -> CallKind.OUTGOING
+            call.state == "dialing" || action == "call_dial" -> CallKind.OUTGOING
             call.state == "ended" && previous?.id == call.id && previous.state == "ringing" && action != "call_end" -> CallKind.MISSED
             else -> existing?.kind
         }
@@ -525,11 +526,11 @@ internal class ReceiverService : Service() {
             testLog(call.id)?.let { link?.describeTestLink(it) }
         }
         recovery?.let {
-            if (it.id == call.id) it.confirmedActive = call.state == "active"
+            if (it.id == call.id) it.confirmedActive = call.state == "active" || call.state == "dialing"
             else if (call.state != "ended") finishRecovery()
         }
         when (call.state) {
-            "ringing", "active" -> state.inCall = call
+            "ringing", "dialing", "active" -> state.inCall = call
             "ended" -> if (previous?.id == call.id) state.inCall = null
         }
         val completedAction = pendingCall?.takeIf { it.accepts(call.id, call.state) }
@@ -565,7 +566,9 @@ internal class ReceiverService : Service() {
         }
         else updateData(state.data.copy(calls = (listOf(call.copy(kind = kind)) + state.data.calls.filterNot { it.id == call.id })
             .sortedByDescending { it.date }.take(100)))
-        if (completedAction != null) show(if (call.state == "ended") "Call ended." else "Call connected.")
+        if (completedAction != null && call.state != "dialing") {
+            show(if (call.state == "ended") "Call ended." else "Call connected.")
+        }
     }
 
     private fun receiveSms(sms: ReceivedSms) {
@@ -665,6 +668,8 @@ internal class ReceiverService : Service() {
 
     private fun startAudio(id: String, message: JSONObject) {
         if (state.inCall?.id != id && pendingCallID != id) return
+        val offerReceivedAt = SystemClock.elapsedRealtime()
+        Log.i("EzcallReceiver", "Call audio offer received")
         testStep(ReceiverTestStep.AUDIO_START, id)
         val keyBytes = runCatching { java.util.Base64.getDecoder().decode(message.getString("key")) }.getOrNull()
         if (keyBytes?.size != 32) {
@@ -715,6 +720,7 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (seal === cipher) {
                     playbackReady = true
+                    Log.i("EzcallReceiver", "Call audio playback ready ${SystemClock.elapsedRealtime() - offerReceivedAt}ms after offer")
                     testStep(ReceiverTestStep.PLAYBACK_READY, id)
                     updateAudioReadiness()
                 }
@@ -756,7 +762,7 @@ internal class ReceiverService : Service() {
                 }
                 val queued = runCatching {
                     val packet = cipher.seal(bytes)
-                    val sent = link?.sendAudio(packet) == true
+                    val sent = link?.sendAudio(packet, expires) == true
                     if (sent) log?.track(AudioTestMetric.UPLINK_QUEUED, Wire.AudioSeal.sequence(packet))
                     sent
                 }.onFailure { error -> log?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
@@ -862,7 +868,8 @@ internal class ReceiverService : Service() {
     private fun disconnected() {
         testStep(ReceiverTestStep.LINK_LOST)
         val hadPendingSms = pendingSmsID != null
-        if (recovery == null && state.connected && resumeSupported && !leaving && !closing && audioID != null && state.inCall?.state == "active") {
+        if (recovery == null && state.connected && resumeSupported && !leaving && !closing && audioID != null &&
+            (state.inCall?.state == "active" || state.inCall?.state == "dialing")) {
             val interrupted = Recovery(checkNotNull(audioID), SystemClock.elapsedRealtime() + 18_000)
             recovery = interrupted
             handler.postDelayed({

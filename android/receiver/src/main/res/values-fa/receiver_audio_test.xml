@@ -11,7 +11,7 @@
     <string name="r_audio_test_check_audio">در حال بررسی صدای تماس</string>
     <string name="r_audio_test_check_voice">در حال بررسی صدای شما</string>
     <string name="r_audio_test_voice_detail">به صحبت ادامه دهید تا ezcall صدای شما را در مسیر برگشت بررسی کند.</string>
-    <string name="r_audio_test_levels">سطح زندهٔ صدا</string>
+    <string name="r_audio_test_levels">سطح صدا در لحظه</string>
     <string name="r_audio_test_checks">بررسی صدا</string>
     <string name="r_audio_test_tone">پخش بوق آزمایشی</string>
     <string name="r_audio_test_mic">سیگنال میکروفون</string>

@@ -3,7 +3,7 @@
     <string name="ez_settings">Réglages</string>
     <string name="ez_pair_phones">Jumelez vos téléphones</string>
     <string name="ez_cancel_pairing">Annuler le jumelage</string>
-    <string name="ez_test_passed">Le test de connexion est passé.</string>
+    <string name="ez_test_passed">Le test de connexion a réussi.</string>
     <string name="ez_cancel">Annuler</string>
     <string name="ez_forget">Dissocier</string>
     <string name="ez_close">Fermer</string>

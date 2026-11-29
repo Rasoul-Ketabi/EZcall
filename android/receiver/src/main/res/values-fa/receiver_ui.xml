@@ -1,7 +1,7 @@
 <resources>
     <string name="r_setup_sender">در گوشی فرستنده</string>
     <string name="r_setup_sender_detail">فرستندهٔ ezcall را باز کنید و کد QR جفت‌سازی را نشان دهید.</string>
-    <string name="r_setup_receiver">۲. کد QR را در این گوشی بخوانید</string>
+    <string name="r_setup_receiver">کد QR را اینجا اسکن کنید</string>
     <string name="r_setup_receiver_detail">با دوربین کد را بخوانید یا تصویر آن را انتخاب کنید. وقتی اندروید پرسید، دسترسی به دستگاه‌های نزدیک را مجاز کنید.</string>
     <string name="r_setup_optional">راه‌اندازی اختیاری</string>
     <string name="r_setup_optional_detail">روش دریافت اعلان، محل زنگ خوردن تماس‌ها و دسترسی به میکروفون این گوشی را انتخاب کنید.</string>
