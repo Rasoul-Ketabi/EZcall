@@ -99,6 +99,7 @@ internal class ReceiverService : Service() {
     private var audioID: String? = null
     private var pairedAudio = false
     private var audioModeRequested = false
+    private var senderSignal: Int? = null
     private var pendingSmsID: String? = null
     private var pendingNetworkID: String? = null
     private var pendingCall: CallAction? = null
@@ -453,6 +454,11 @@ internal class ReceiverService : Service() {
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
                     message.opt(SenderNetwork.INTERNET_TOGGLE.field) as? Boolean
                 } else null
+                val signal = SenderNetwork.cellularSignalLevel(message.opt(SenderNetwork.CELLULAR_SIGNAL_FIELD))
+                if (senderSignal != signal) {
+                    senderSignal = signal
+                    alerts.notify(LINK_ALERT, linkNotification())
+                }
                 state.changed()
             }
             "network_result" -> if (pendingNetworkID != null && id == pendingNetworkID) {
@@ -887,6 +893,7 @@ internal class ReceiverService : Service() {
         state.canDial = false
         state.canSendSms = false
         state.senderBattery = null
+        senderSignal = null
         state.senderNetworkAllowed = null
         state.senderInternet = null
         if (state.networkPending) state.networkFailed = true
@@ -956,18 +963,28 @@ internal class ReceiverService : Service() {
         state.changed()
     }
 
-    private fun updateForeground() {
-        val notification = Notification.Builder(this, "link")
+    private fun linkNotification(): Notification {
+        val localized = ezcallContext()
+        val signal = senderSignal.takeIf { state.connected }
+        val detail = if (signal != null) {
+            localized.getString(R.string.r_sender_cellular_signal, signal, SenderNetwork.MAX_SIGNAL_LEVEL)
+        } else localized.getString(if (state.connected) R.string.r_bt_connected else R.string.r_wait_sender)
+        return Notification.Builder(this, "link")
             .setSmallIcon(R.drawable.ic_ezcall_notification)
-            .setContentTitle(ezcallContext().getString(R.string.r_receiver_name))
-            .setContentText(ezcallContext().getString(if (state.connected) R.string.r_bt_connected else R.string.r_wait_sender))
+            .setContentTitle(localized.getString(R.string.r_receiver_name))
+            .setContentText(detail)
+            .apply { if (signal != null) setProgress(SenderNetwork.MAX_SIGNAL_LEVEL, signal, false) }
             .setContentIntent(open())
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .build()
+    }
+
+    private fun updateForeground() {
         val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
             (if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-        startForeground(LINK_ALERT, notification, types)
+        startForeground(LINK_ALERT, linkNotification(), types)
     }
 
     fun ringFallback(callID: String) {

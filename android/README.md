@@ -68,7 +68,7 @@ Shizuku starts the same local call audio component as the USB and Wireless debug
 
 ## Call audio
 
-1. Enable **Call alerts**, then **Call control** to answer, decline, end and place calls from the receiving phone. Android asks for the phone and answer-calls permissions.
+1. Enable **Call alerts**, then **Call control** to answer, decline, end and place calls from the receiving phone. Android asks for the phone and answer-calls permissions. On Android 12 and 12L you can use these controls while speaking and listening on the Sender. Two-way relayed SIM audio requires Android 13 or later and support from the sending phone's audio hardware. Shizuku and the other setup methods use the same audio route.
 2. In **Settings → Call audio**, choose direct root, Shizuku, USB, or Wireless debugging. ezcall starts a local audio component and reports what this phone allows.
 3. **Two-way audio ready** means the receiver can take over both directions. **Audio stays on this phone** means the sender can still relay call controls while the conversation stays on the sender.
 4. Answer or place a call on the receiving phone. Calls answered on Android keep their audio on Android.

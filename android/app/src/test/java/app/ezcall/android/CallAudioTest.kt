@@ -21,6 +21,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun cellularAudioRelayRequiresAtLeastAndroid13OnTheSender() {
+        assertFalse(supportsPstnCallAudio(31))
+        assertFalse(supportsPstnCallAudio(32))
+        assertTrue(supportsPstnCallAudio(33))
+    }
+
     @Test fun automaticModeKeepsNormalOnlyWhenItAloneHasPositiveEvidence() {
         assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = false))
         assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = true))

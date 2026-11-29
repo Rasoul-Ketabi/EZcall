@@ -118,7 +118,10 @@ internal class RelayService : Service() {
     private var lastSenderStatus: String? = null
     private var networkBusy = false
     private var networkCommand: String? = null
-    private val networkPoll = Runnable { refreshNetwork() }
+    private val statusPoll = Runnable {
+        publishSenderStatus()
+        refreshNetwork()
+    }
     private var busySync = false
     private var registered = false
     private var failure: String? = null
@@ -436,7 +439,8 @@ internal class RelayService : Service() {
     private fun callAudioControl(connected: Boolean) = call?.takeIf {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
             (it.state == "active" && audioCall == it.id ||
-                it.state == "ringing" && CallAudio.Setup.enabled(this) && transport?.audioReady() == true)
+                it.state == "ringing" && supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
+                    transport?.audioReady() == true)
     }
 
     private fun callAudioText(id: Int) = ezcallContext().getString(id)
@@ -537,7 +541,7 @@ internal class RelayService : Service() {
     private fun resetLink() {
         stopWatchingData()
         activeGeneration++
-        handler.removeCallbacks(networkPoll)
+        handler.removeCallbacks(statusPoll)
         networkStatus = null
         networkBusy = false
         networkCommand = null
@@ -590,21 +594,24 @@ internal class RelayService : Service() {
         if (!RelayState.current.connected || forgetID != null || stopped) return
         val allowed = SenderNetworkControl.allowed(this)
         val battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val signal = runCatching { getSystemService(TelephonyManager::class.java)?.signalStrength?.level }.getOrNull()
         val packet = JSONObject().put("type", "sender_status")
             .put("battery", SenderNetwork.batteryPercent(battery)).put("network_allowed", allowed)
+            .put(SenderNetwork.CELLULAR_SIGNAL_FIELD, SenderNetwork.cellularSignalLevel(signal))
         if (allowed) for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
         val serialized = packet.toString()
         if (serialized != lastSenderStatus && transport?.send(packet) == true) lastSenderStatus = serialized
     }
 
     private fun refreshNetwork(requestID: String? = null, payload: ByteArray = byteArrayOf()) {
-        handler.removeCallbacks(networkPoll)
-        if (stopped || forgetID != null || !RelayState.current.connected || !SenderNetworkControl.allowed(this)) {
+        handler.removeCallbacks(statusPoll)
+        val connected = !stopped && forgetID == null && RelayState.current.connected
+        if (connected) handler.postDelayed(statusPoll, 15_000)
+        if (!connected || !SenderNetworkControl.allowed(this)) {
             networkStatus = null
             if (requestID != null) sendNetworkResult(requestID, false)
             return
         }
-        handler.postDelayed(networkPoll, 15_000)
         if (requestID == null && networkBusy) return
         if (requestID != null) {
             if (networkCommand != null) {
@@ -971,7 +978,7 @@ internal class RelayService : Service() {
 
     private fun startAudio(id: String) {
         val audio = callAudio ?: return
-        if (handsetAudioCall == id) {
+        if (!supportsPstnCallAudio() || handsetAudioCall == id) {
             transport?.send(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
             return
         }
@@ -1350,7 +1357,7 @@ internal class RelayService : Service() {
         val id = UUID.randomUUID().toString()
         forgetID = id
         SenderNetworkControl.allow(this, false)
-        handler.removeCallbacks(networkPoll)
+        handler.removeCallbacks(statusPoll)
         if (transport?.sendForget(PhoneData.packet("unpair", id)) != true) {
             finishForget(confirmed = false)
         } else {
