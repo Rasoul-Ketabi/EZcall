@@ -17,7 +17,8 @@
 <title>ezcall | Android calls and SMS on a second phone</title>
 <link href="assets/ezcall-app-icon.svg" rel="icon" sizes="any" type="image/svg+xml"/>
 <link href="assets/ezcall-app-icon.png?v=vector" rel="apple-touch-icon"/>
-<link href="site.css" rel="stylesheet"/>
+<link href="site.css?v=20261129" rel="stylesheet"/>
+<script src="landing.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -30,6 +31,7 @@
 <a href="#features">Features</a>
 <a href="#how">Setup</a>
 <a href="#download">Download</a>
+<a href="#support">Support</a>
 <a href="#faq">FAQ</a>
 </nav>
 <a class="header-action" href="index.html" hreflang="fa" lang="fa">فارسی</a>
@@ -43,8 +45,8 @@
 <h1 id="title">Your Android calls and texts <span>on a second phone</span></h1>
 <p class="hero-description">Answer calls, send texts and look up contacts on a nearby iPhone or Android phone using the SIM in your sending phone.</p>
 <div class="actions">
-<a class="button primary" href="#download">Download</a>
-<a class="button secondary" href="#how">Pair your phones</a>
+<a class="button primary" href="#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Download</a>
+<a class="button secondary" href="#how"><svg class="icon forward-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>Pair your phones</a>
 </div>
 </div>
 <figure class="hero-art">
@@ -60,12 +62,12 @@
 <stop offset="1" stop-color="#98b6ff"></stop>
 </linearGradient>
 </defs>
-<path class="route-outer" d="M0 155C136 155 149 60 289 60H511C651 60 664 155 800 155" vector-effect="non-scaling-stroke"></path>
+<path class="route-outer" d="M0 155C136 155 149 44 289 44H511C651 44 664 155 800 155" vector-effect="non-scaling-stroke"></path>
 <path class="route-inner" d="M0 200C158 200 140 180 281 180H519C660 180 642 200 800 200" vector-effect="non-scaling-stroke"></path>
 <path class="route-outer" d="M0 245C136 245 149 340 289 340H511C651 340 664 245 800 245" vector-effect="non-scaling-stroke"></path>
 </svg>
 <img alt="Maryam calling the Android sender on SIM 1" class="hero-phone hero-phone-android" fetchpriority="high" height="1080" src="assets/ezcall-hero-android-maryam.webp" width="720"/>
-<span aria-hidden="true" class="hero-relay"><img alt="" height="24" src="assets/bluetooth.svg?v=ezcall-blue" width="24"/></span>
+<span aria-hidden="true" class="hero-relay"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>
 <img alt="The same call from Maryam on an iPhone without a SIM" class="hero-phone hero-phone-iphone" fetchpriority="high" height="1080" src="assets/ezcall-hero-iphone-maryam.webp" width="720"/>
 </div>
 <figcaption>
@@ -76,34 +78,41 @@
 </div>
 </section>
 <section aria-labelledby="features-title" class="features wrap" id="features">
-<h2 id="features-title">What can you share?</h2>
+<h2 id="features-title">What can ezcall do?</h2>
 <div class="feature-grid">
 <article class="feature-card feature-call">
 <div>
-<h3>Calls</h3>
+<h3><svg class="icon feature-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>Calls</h3>
 <p>See incoming calls on the second phone. Enable call control on the Sender to answer, decline or dial through the Android SIM.</p>
 </div>
 <img alt="" height="500" loading="lazy" src="assets/ezcall-feature-call.webp" width="500"/>
 </article>
 <article class="feature-card feature-message">
 <div>
-<h3>Text messages</h3>
+<h3><svg class="icon feature-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg>Text messages</h3>
 <p>Read incoming SMS and sync the latest 100 messages. Enable SMS sending on the Sender to reply or start a conversation using its SIM.</p>
 </div>
 <img alt="" height="500" loading="lazy" src="assets/ezcall-feature-message.webp" width="500"/>
 </article>
 <article class="feature-card feature-contacts">
 <div>
-<h3>Contacts</h3>
+<h3><svg class="icon feature-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#contact-book"/></svg>Contacts</h3>
 <p>With your permission, ezcall copies names and phone numbers from the Sender into the receiving app.</p>
 </div>
 <img alt="" height="500" loading="lazy" src="assets/ezcall-feature-contacts.webp" width="500"/>
+</article>
+<article class="feature-card feature-internet">
+<div>
+<h3><svg class="icon feature-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg>Mobile data and hotspot</h3>
+<p>From your second phone, turn the Android Sender’s mobile data and hotspot on or off together. Enable Allow Remote Network Control on the Sender and start the <a href="#audio-guides">call audio component</a>.</p>
+</div>
+<img alt="" height="500" loading="lazy" src="assets/ezcall-feature-internet.webp" width="500"/>
 </article>
 </div>
 </section>
 <section aria-labelledby="privacy-title" class="privacy wrap">
 <div class="privacy-panel">
-<span aria-hidden="true" class="privacy-icon"><img alt="" height="28" src="assets/bluetooth.svg?v=ezcall-blue" width="28"/></span>
+<span aria-hidden="true" class="privacy-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>
 <div>
 <h2 id="privacy-title">A direct, encrypted connection</h2>
 <p>The paired phones exchange data over end-to-end encrypted Bluetooth. No relay server handles your calls, messages or contacts.</p>
@@ -114,138 +123,235 @@
 <h2 id="how-title">Pair your phones</h2>
 <ol class="steps" role="list">
 <li>
-<div aria-hidden="true" class="step-art">
-<span class="step-index">1</span>
-<span class="install-preview"><img alt="" height="28" src="assets/ezcall-app-icon.svg" width="28"/></span>
-</div>
+<img class="step-art" src="assets/ezcall-setup-install.webp" width="900" height="600" alt="" loading="lazy">
 <div><h3>Install the apps</h3><p>Install Sender on the Android phone with the SIM. On the second phone, install Receiver for Android 12+ or use ezcall for iPhone with iOS 17+.</p></div>
 </li>
 <li>
-<div aria-hidden="true" class="step-art">
-<span class="step-index">2</span>
-<span class="pair-preview">
-<span class="pair-device"></span>
-<img alt="" height="24" src="assets/bluetooth.svg?v=ezcall-blue" width="24"/>
-<span class="pair-device"></span>
-</span>
-</div>
+<img class="step-art" src="assets/ezcall-setup-pair.webp" width="900" height="600" alt="" loading="lazy">
 <div><h3>Scan the pairing QR</h3><p>Enable Bluetooth on both phones. Tap <b>Start pairing</b> on the Sender. On the receiver, choose <b>Scan QR</b> (Android) or <b>Scan QR code</b> (iPhone). Keep both apps open.</p></div>
 </li>
 <li>
-<div aria-hidden="true" class="step-art">
-<span class="step-index">3</span>
-<span class="notification-preview">
-<img alt="" height="28" src="assets/ezcall-app-icon.svg" width="28"/>
-<span class="notification-lines"></span>
-</span>
-</div>
+<img class="step-art" src="assets/ezcall-setup-test.webp" width="900" height="600" alt="" loading="lazy">
 <div><h3>Test the connection</h3><p>Tap <b>Test connection</b> on the receiver. Choose which call, SMS and contact features to share on the Sender and grant their individual permissions.</p></div>
 </li>
 </ol>
-<details class="wireless-guide" id="wireless-debugging">
-<summary><span>Set up Wireless debugging<small>Optional · On the sending Android phone</small></span></summary>
-<div class="wireless-content">
-<p>For call audio on the receiver, pair ezcall with the debugging service on the sending Android phone itself. The two phones still pair by QR and exchange data over Bluetooth.</p>
-<ol>
-<li>Connect the Sender to Wi-Fi and turn on Developer options. On most phones, open About phone and tap Build number seven times.</li>
-<li>In ezcall, tap <b>Pair with Wireless debugging</b>. Allow notifications if prompted.</li>
-<li>Open <b>Developer options → Wireless debugging</b>, enable it and select <b>Pair device with pairing code</b>. Keep the code dialog open.</li>
-<li>In the notification shade, tap <b>Enter code</b> on the ezcall notification and enter the six digits. If port discovery fails, enter the code and port from the same dialog in the form <code>123456:37811</code>.</li>
-</ol>
-<p>Under <b>Call audio on the receiving phone</b>, tap <b>Set up call audio</b>. The app reports whether the handset supports two-way or listen-only audio. To revoke authorization, remove ezcall from <b>Paired devices</b> in Wireless debugging.</p>
-<a href="https://developer.android.com/studio/debug/dev-options">Android developer options guide</a>
-</div>
-</details>
+<section class="audio-guides" id="audio-guides" aria-labelledby="audio-guides-title">
+  <div class="guide-intro">
+    <h3 id="audio-guides-title">Set up call audio</h3>
+    <p>To hear calls on the receiver, choose one of these methods on the sending Android phone. The phones pair by QR and relay audio over Bluetooth.</p>
+  </div>
+  <div class="guide-cards">
+    <a class="guide-card guide-card-wifi" href="#wireless-debugging">
+      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg></span>
+      <span class="guide-card-copy"><strong>Wireless debugging</strong><small>Use Wi-Fi on the sending Android phone</small></span>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+    </a>
+    <a class="guide-card guide-card-shizuku" href="#shizuku">
+      <span class="guide-icon"><img class="guide-app-icon" src="assets/shizuku-icon.png" width="144" height="144" alt=""></span>
+      <span class="guide-card-copy"><strong>Shizuku</strong><small>Use Shizuku on the Sender</small></span>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+    </a>
+    <a class="guide-card guide-card-usb" href="#usb-debugging">
+      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#cable"/></svg></span>
+      <span class="guide-card-copy"><strong>USB debugging</strong><small>Use a data cable and a computer</small></span>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+    </a>
+  </div>
+  <div class="guide-content">
+    <article class="guide-panel" id="wireless-debugging" aria-labelledby="wireless-debugging-title">
+      <h4 id="wireless-debugging-title">Wireless debugging</h4>
+      <div class="guide-layout">
+        <figure class="guide-figure guide-figure-wifi">
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="wireless-screen-title" aria-describedby="wireless-screen-desc"><title id="wireless-screen-title">Find the pairing code and open the ezcall notification</title><desc id="wireless-screen-desc">Android highlights Pair device with pairing code. The callouts show a sample code and the Enter code action in the ezcall notification.</desc><use href="assets/guide-art.svg#wireless-screen"/></svg>
+          <figcaption>Find the pairing code and open the ezcall notification</figcaption>
+        </figure>
+        <ol class="guide-steps">
+          <li><strong>Prepare the Sender</strong><p>Connect to Wi-Fi. On most Android phones, tap <b>Build number</b> seven times under <b>About phone</b> to enable Developer options. In ezcall, go to <b>Settings → Call audio → Audio setup methods → Wireless debugging</b>. In the prompt, tap <b>Open Developer options</b> and allow notifications if asked.</p></li>
+          <li><strong>Get a pairing code</strong><p>In <b>Developer options</b>, turn on <b>Wireless debugging</b> and tap <b>Pair device with pairing code</b>. Keep the code window open.</p></li>
+          <li><strong>Enter the code and start call audio</strong><p>Pull down notifications, tap <b>Enter code</b> in the ezcall notification and enter the six digits. If the port is missing, enter the code and port from the same window, for example <code>123456:37811</code>. Return to ezcall and tap <b>Set up call audio</b>.</p></li>
+        </ol>
+      </div>
+      <p class="guide-note">After setup, ezcall shows whether the phone supports two-way or listen-only call audio. To revoke ezcall’s authorization, remove it from <b>Paired devices</b> under Wireless debugging.</p>
+      <a class="guide-source" href="https://developer.android.com/studio/debug/dev-options">Android developer options guide</a>
+    </article>
+    <article class="guide-panel" id="shizuku" aria-labelledby="shizuku-title">
+      <h4 id="shizuku-title">Shizuku</h4>
+      <div class="guide-layout">
+        <figure class="guide-figure guide-figure-shizuku">
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="shizuku-screen-title" aria-describedby="shizuku-screen-desc"><title id="shizuku-screen-title">Start Shizuku and authorize ezcall</title><desc id="shizuku-screen-desc">The Shizuku screen shows Pairing and Start. The callouts show the ezcall setup action and the Shizuku permission prompt.</desc><use href="assets/guide-art.svg#shizuku-screen"/><image href="assets/shizuku-icon.png" x="36" y="45" width="27" height="27"/></svg>
+          <figcaption>Start Shizuku and authorize ezcall</figcaption>
+        </figure>
+        <ol class="guide-steps">
+          <li><strong>Install and start Shizuku</strong><p>Install Shizuku 13 or later on the Sender. For wireless startup, enable Wireless debugging, tap <b>Pairing</b> in Shizuku and enter the Android pairing code in Shizuku’s notification. Return to Shizuku and tap <b>Start</b>.</p></li>
+          <li><strong>Authorize ezcall</strong><p>Open <b>Settings → Call audio → Audio setup methods → Set up with Shizuku</b> in ezcall, then allow ezcall in the Shizuku prompt.</p></li>
+          <li><strong>After rebooting the Sender</strong><p>Start Shizuku again after rebooting. If call audio has stopped, tap <b>Restart with Shizuku</b> in ezcall.</p></li>
+        </ol>
+      </div>
+      <p class="guide-note">After setup, ezcall shows whether the phone supports two-way or listen-only call audio. If you denied the prompt, allow ezcall under <b>Authorized applications</b> in Shizuku.</p>
+      <a class="guide-source" href="https://shizuku.rikka.app/guide/setup/">Official Shizuku setup guide</a>
+    </article>
+    <article class="guide-panel" id="usb-debugging" aria-labelledby="usb-debugging-title">
+      <h4 id="usb-debugging-title">USB debugging</h4>
+      <div class="guide-layout">
+        <figure class="guide-figure guide-figure-usb">
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="usb-screen-title" aria-describedby="usb-screen-desc"><title id="usb-screen-title">Approve USB debugging and copy the ezcall command</title><desc id="usb-screen-desc">The phone shows the USB debugging approval prompt. The ezcall callout shows the Copy command action.</desc><use href="assets/guide-art.svg#usb-screen"/></svg>
+          <figcaption>Approve USB debugging and copy the ezcall command</figcaption>
+        </figure>
+        <ol class="guide-steps">
+          <li><strong>Connect the cable and approve the computer</strong><p>Enable <b>USB debugging</b> in Developer options. Connect the Sender to your computer with a data cable and approve the debugging request on the phone.</p></li>
+          <li><strong>Run the command on your computer</strong><p>In ezcall, open <b>Settings → Call audio → Audio setup methods → USB</b>. Keep the setup dialog open and run the command shown by ezcall with <b>Android Platform-Tools</b> within two minutes.</p></li>
+          <li><strong>Check the audio status</strong><p>Unplug the cable once ezcall shows the call-audio status. Repeat USB setup after rebooting the phone or if call audio stops.</p></li>
+        </ol>
+      </div>
+      <p class="guide-note">After setup, ezcall shows whether the phone supports two-way or listen-only call audio. If several devices are connected, run <code>adb devices</code> and replace <code>-d</code> in the ezcall command with <code>-s SERIAL</code> for the Sender.</p>
+      <a class="guide-source" href="https://developer.android.com/tools/releases/platform-tools">Download Android Platform-Tools</a>
+    </article>
+  </div>
+  <dialog class="guide-dialog">
+    <div class="guide-dialog-bar">
+      <button type="button" class="guide-close" autofocus aria-label="Close guide"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#close"/></svg></button>
+    </div>
+    <div class="guide-dialog-body"></div>
+  </dialog>
+</section>
 </section>
 <section aria-labelledby="download-title" class="download-band" id="download">
 <div class="download wrap">
-<div class="section-intro">
+<header class="section-intro">
 <h2 id="download-title">Download ezcall</h2>
-<p>Install the APK for each Android phone or join the iPhone beta through TestFlight. The Android sender needs BLE peripheral advertising.</p>
-</div>
+<p>Install Sender on the Android phone with your SIM and Receiver on the second phone. The Sender needs BLE peripheral advertising.</p>
+</header>
 <div class="platforms">
 <article class="platform">
 <header class="platform-header">
-<span aria-hidden="true" class="platform-icon"><span class="android-mark"></span></span>
+<span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 152 89" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-android"/></svg></span>
 <div><h3>Android</h3><p>Android 12 or later</p></div>
 </header>
 <ul class="platform-roles" role="list">
-<li><a href="https://github.com/ehsatn/EZcall/releases/download/android-2026-11-29-2/ezcall-sender-0.1.36-release.apk">Sender 0.1.36 · APK</a></li>
-<li><a href="https://github.com/ehsatn/EZcall/releases/download/android-2026-11-29-2/ezcall-receiver-0.1.22-release.apk">Receiver 0.1.22 · APK</a></li>
+<li><a class="platform-action" href="https://github.com/ehsatn/EZcall/releases/download/android-2026-11-29-3/ezcall-sender-0.1.37-release.apk">
+  <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-github"/></svg>
+  <span>Download Sender<small>Version 0.1.37 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>
+</a></li>
+<li><a class="platform-action" href="https://github.com/ehsatn/EZcall/releases/download/android-2026-11-29-3/ezcall-receiver-0.1.23-release.apk">
+  <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-github"/></svg>
+  <span>Download Receiver<small>Version 0.1.23 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>
+</a></li>
 </ul>
-<a class="platform-release" href="https://github.com/ehsatn/EZcall/releases/latest" id="android-download">Release notes</a>
+<a class="platform-release" href="https://github.com/ehsatn/EZcall/releases/latest" id="android-download">Release notes<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg></a>
 </article>
-<article class="platform">
+<article class="platform platform-ios">
 <header class="platform-header">
-<span aria-hidden="true" class="platform-icon"><span class="ios-mark"></span></span>
-<div><h3>iPhone</h3><p>iOS 17 or later</p></div>
+<span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 17 20" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-apple"/></svg></span>
+<div><h3>iPhone</h3><p>Receiver · iOS 17 or later</p></div>
 </header>
-<ul class="platform-roles" role="list"><li><a href="https://testflight.apple.com/join/gRnJCZ5E">Join EasyCall Relay on TestFlight</a></li></ul>
-<a class="platform-release" href="https://github.com/ehsatn/EZcall/blob/main/ios/README.md" id="ios-download">Build with Xcode</a>
+<ul class="platform-roles" role="list">
+<li><a class="platform-action" href="https://testflight.apple.com/join/gRnJCZ5E">
+  <img class="platform-brand platform-brand-testflight" src="assets/testflight-icon.jpg" width="100" height="100" alt="">
+  <span>Get it on TestFlight<small>EasyCall Relay</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg>
+</a></li>
+</ul>
+<a class="platform-release" href="https://github.com/ehsatn/EZcall/blob/main/ios/README.md" id="ios-download">Build with Xcode<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg></a>
 </article>
 </div>
 </div>
 </section>
-<section aria-labelledby="faq-title" class="faq wrap" id="faq">
-<h2 id="faq-title">Frequently asked questions</h2>
-<div class="faq-list">
-<h3>Devices and connection</h3>
-<details>
-<summary>Which phones can send and receive?</summary>
-<p>Use Android 12+ with BLE peripheral advertising as the Sender. Use an iPhone with iOS 17+ or a second Android phone with Android 12+ as the receiver.</p>
-</details>
-<details>
-<summary>How do I connect the phones?</summary>
-<p>Enable Bluetooth, open the pairing QR on the Sender and scan it inside the receiver. Run Test connection on the receiver. <a href="#how">Pairing steps</a> · <a href="#wireless-debugging">Wireless debugging guide</a></p>
-</details>
-<details>
-<summary>Do I need internet or Wi-Fi?</summary>
-<p>Pairing and everyday relay use Bluetooth without an internet account. The optional call-audio setup uses Wi-Fi for Wireless debugging on the Sender.</p>
-</details>
-<details>
-<summary>What happens outside Bluetooth range?</summary>
-<p>The relay tries to reconnect when the phones are nearby again. Call alerts require a live connection while the phone rings. You can sync recent SMS after reconnecting.</p>
-</details>
-</div>
-<div class="faq-list">
-<h3>Calls, texts and privacy</h3>
-<details>
-<summary>Does the receiving phone need a SIM?</summary>
-<p>Only the Android Sender needs an active SIM for carrier calls and texts.</p>
-</details>
-<details>
-<summary>Can I answer a call on the receiver?</summary>
-<p>Enable Call control on the Sender to answer, decline or dial. For audio on the receiver, complete the <a href="#wireless-debugging">call-audio setup</a>. Two-way audio depends on the Android handset. In listen-only mode, speak into the Sender.</p>
-</details>
-<details>
-<summary>How are calls and messages protected?</summary>
-<p>The pairing QR authenticates the devices. Every session uses fresh keys and AES-256-GCM encryption. Show the QR only to a phone you trust.</p>
-</details>
-<details>
-<summary>Can I transfer files?</summary>
-<p>ezcall supports calls, SMS and contact sync. File transfer is outside its supported features.</p>
-</details>
-</div>
+<section class="project wrap" aria-label="Support and source code">
+  <div class="project-panel">
+    <article class="project-section project-support" id="support">
+      <header class="project-heading">
+        <span class="project-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#heart"/></svg></span>
+        <div><h2>Support ezcall</h2><p>Contributions are optional. All features stay free.</p></div>
+      </header>
+      <h3 class="support-kind">Financial support</h3>
+      <ul class="wallets" role="list">
+        <li class="wallet">
+          <div class="wallet-heading">
+            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wallet"/></svg>
+            <h4 id="wallet-tron-title" lang="en" dir="ltr">TRON</h4>
+            <span class="wallet-assets" lang="en" dir="ltr">USDT · TRC20</span>
+          </div>
+          <div class="wallet-address">
+            <code id="wallet-tron" dir="ltr">TU9wqZRsxcMUsMiButMX9awBg8zxZWA7Mq</code>
+            <button type="button" class="support-action" hidden data-copy="#wallet-tron" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-tron-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#copy"/></svg><span aria-live="polite">Copy address</span></button>
+          </div>
+        </li>
+        <li class="wallet">
+          <div class="wallet-heading">
+            <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wallet"/></svg>
+            <h4 id="wallet-ethereum-title" lang="en" dir="ltr">Ethereum Mainnet</h4>
+            <span class="wallet-assets" lang="en" dir="ltr">USDT (ERC20) · ETH</span>
+          </div>
+          <div class="wallet-address">
+            <code id="wallet-ethereum" dir="ltr">0xFe8aa49dC021c8ceF13f19006aC1f526CA413b1e</code>
+            <button type="button" class="support-action" hidden data-copy="#wallet-ethereum" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-ethereum-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#copy"/></svg><span aria-live="polite">Copy address</span></button>
+          </div>
+        </li>
+      </ul>
+      <p class="project-note">When sending a contribution, select the network shown for that wallet.</p>
+      <div class="project-star">
+        <h3 class="support-kind">Non-financial support</h3>
+        <a class="support-action" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#star"/></svg><span>Star ezcall on GitHub</span></a>
+      </div>
+    </article>
+    <article class="project-section project-community" id="opensource">
+      <header class="project-heading">
+        <span class="project-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#code"/></svg></span>
+        <div><h2>Open source and community</h2><p>The Sender and both receivers are MIT-licensed. Find the build instructions and Bluetooth protocol in the repository.</p></div>
+      </header>
+      <div class="project-actions">
+        <a class="support-action" id="source-link" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#code"/></svg><span>View the source on GitHub</span></a>
+        <a class="support-action" href="https://github.com/ehsatn/EZcall/issues"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg><span>Send feedback or report an issue</span></a>
+        <button type="button" class="support-action" hidden data-copy="link[rel=canonical]" data-copied="Link copied" data-copy-failed="Could not copy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#share"/></svg><span aria-live="polite">Copy the ezcall link</span></button>
+        <a class="support-action" href="https://testflight.apple.com/join/gRnJCZ5E"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg><span>Try the iPhone beta</span></a>
+      </div>
+      <p class="project-note">When reporting a problem, include both phone models and app versions. Leave out phone numbers, messages and pairing codes.</p>
+    </article>
+  </div>
 </section>
-<section aria-label="Source code and contributions" class="project wrap">
-<div class="project-panel">
-<article class="project-section" id="opensource">
-<div class="project-copy">
-<h2>Open source</h2>
-<p>The Sender and both receivers are available under the MIT license. Explore the source, build instructions and Bluetooth protocol.</p>
-<a class="status" href="https://github.com/ehsatn/EZcall" id="source-link">View source on GitHub</a>
-</div>
-<span aria-hidden="true" class="project-icon code-icon" dir="ltr">&lt;/&gt;</span>
-</article>
-<article class="project-section project-support" id="support">
-<div class="project-copy">
-<h2>Report an issue</h2>
-<p>Include both phone models and app versions. Remove phone numbers, message contents and pairing codes from your report.</p>
-<a class="status" href="https://github.com/ehsatn/EZcall/issues">Open GitHub Issues</a>
-</div>
-<span aria-hidden="true" class="project-icon heart-icon">♡</span>
-</article>
-</div>
+<section class="faq-band" id="faq" aria-labelledby="faq-title">
+  <div class="faq wrap">
+    <h2 id="faq-title">Frequently asked questions</h2>
+    <div class="faq-groups">
+      <div class="faq-list">
+      <h3><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>Devices and connection</h3>
+      <details>
+      <summary>Which phones can send and receive?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>Use Android 12+ with BLE peripheral advertising as the Sender. Use an iPhone with iOS 17+ or a second Android phone with Android 12+ as the receiver.</p>
+      </details>
+      <details>
+      <summary>How do I connect the phones?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>Enable Bluetooth, open the pairing QR on the Sender and scan it inside the receiver. Run Test connection on the receiver. <a href="#how">Pairing steps</a> · <a href="#wireless-debugging">Wireless debugging guide</a></p>
+      </details>
+      <details>
+      <summary>Do I need internet or Wi-Fi?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>Pairing and everyday relay use Bluetooth without an internet account. The Wireless debugging method for optional call audio uses Wi-Fi. See all <a href="#audio-guides">call-audio setup methods</a>.</p>
+      </details>
+      <details>
+      <summary>What happens outside Bluetooth range?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>The relay tries to reconnect when the phones are nearby again. Call alerts require a live connection while the phone rings. You can sync recent SMS after reconnecting.</p>
+      </details>
+      </div>
+      <div class="faq-list">
+      <h3><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg></span>Calls, texts and privacy</h3>
+      <details>
+      <summary>Does the receiving phone need a SIM?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>Only the Android Sender needs an active SIM for carrier calls and texts.</p>
+      </details>
+      <details>
+      <summary>Can I answer a call on the receiver?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>Enable Call control on the Sender to answer, decline or dial. For audio on the receiver, complete the <a href="#audio-guides">call-audio setup</a>. Two-way audio depends on the Android handset. In listen-only mode, speak into the Sender.</p>
+      </details>
+      <details>
+      <summary>How are calls and messages protected?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>The pairing QR authenticates the devices. Every session uses fresh keys and AES-256-GCM encryption. Show the QR only to a phone you trust.</p>
+      </details>
+      <details>
+      <summary>Can I transfer files?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
+      <p>ezcall supports calls, SMS and contact sync. File transfer is outside its supported features.</p>
+      </details>
+      </div>
+    </div>
+  </div>
 </section>
 </main>
 <footer class="footer">
@@ -260,12 +366,13 @@
 <a href="#features">Features</a>
 <a href="#how">Setup</a>
 <a href="#download">Download</a>
-<a href="#faq">FAQ</a>
 <a href="#opensource">Source code</a>
-<a href="#support">Contribute</a>
+<a href="#support">Support</a>
+<a href="#faq">FAQ</a>
 </nav>
 <a class="footer-top" href="#top">Back to top</a>
 </div>
+  <p class="footer-credit wrap">Android robot artwork by Google, used under the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>. Android is a trademark of Google LLC.</p>
 </footer>
 </body>
 </html>
