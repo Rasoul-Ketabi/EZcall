@@ -74,10 +74,14 @@ final class RelayController: NSObject, ObservableObject {
     struct SenderStatus: Decodable {
         let battery: Int?
         let network_allowed: Bool
+        private let hotspot: Bool?
+        private let internet: Bool?
         private let internet_toggle: Bool?
         let sim_routes: SimRoutes?
 
         var batteryPercent: Int? { battery.flatMap { (0...100).contains($0) ? $0 : nil } }
+        var hotspotEnabled: Bool? { network_allowed ? hotspot : nil }
+        var internetSharingEnabled: Bool? { network_allowed ? internet : nil }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
     }
 
@@ -346,7 +350,7 @@ final class RelayController: NSObject, ObservableObject {
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }
 
-    private var liveStatusState: RelayLiveState {
+    var liveStatusState: RelayLiveState {
         let bluetooth: RelayLiveState.Bluetooth
         switch manager?.state {
         case .poweredOn: bluetooth = .on
@@ -355,7 +359,8 @@ final class RelayController: NSObject, ObservableObject {
         }
         return RelayLiveState(isConnected: status == .connected, bluetooth: bluetooth,
                               batteryPercent: senderStatus?.batteryPercent,
-                              internetEnabled: senderStatus?.internetEnabled)
+                              internetEnabled: senderStatus?.internetSharingEnabled,
+                              hotspotEnabled: senderStatus?.hotspotEnabled)
     }
 
     private func trackLiveStatus(_ activity: Activity<RelayActivityAttributes>) {

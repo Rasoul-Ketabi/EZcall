@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Hotspot On": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات روشن است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة الاتصال قيد التشغيل" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi activa" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion actif" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası açık" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot attivo" } }
+      }
+    },
+    "Hotspot Off": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات خاموش است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة الاتصال متوقفة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi desactivada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion désactivé" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası kapalı" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot disattivato" } }
+      }
+    },
+    "Hotspot Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "وضعیت هات‌اسپات در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حالة نقطة الاتصال غير متاحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Estado de zona Wi-Fi no disponible" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "État du partage indisponible" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası durumu bilinmiyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Stato hotspot non disponibile" } }
+      }
+    },
+    "Disconnected": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "قطع است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "غير متصل" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Desconectado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Déconnecté" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bağlı değil" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Disconnesso" } }
+      }
+    },
+    "Android Battery": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "باتری اندروید" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بطارية Android" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Batería de Android" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Batterie Android" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Android Pili" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Batteria Android" } }
+      }
+    },
     "Show Live Status": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "نمایش وضعیت زنده" } },

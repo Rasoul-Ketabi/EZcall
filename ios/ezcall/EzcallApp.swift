@@ -225,6 +225,15 @@ struct EzcallApp: App {
     private var appContent: some View {
         if relay.isPaired && setupComplete {
             VStack(spacing: 0) {
+                if relay.liveStatusActive {
+                    Button(action: openSettings) {
+                        RelayStatusBadge(state: relay.liveStatusState)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
                 if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
                 homeTabs
             }

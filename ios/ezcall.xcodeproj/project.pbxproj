@@ -34,6 +34,8 @@
         AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A5 /* RelayActivityAttributes.swift */; };
         AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A6 /* RelayStatusWidget.swift */; };
         AA00000000000000000000A3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* Assets.xcassets */; };
+        AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
+        AA00000000000000000000A8 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -86,6 +88,7 @@
         AA000000000000000000007D /* WidgetConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetConnection.swift; sourceTree = "<group>"; };
         AA00000000000000000000A5 /* RelayActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayActivityAttributes.swift; sourceTree = "<group>"; };
         AA00000000000000000000A6 /* RelayStatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusWidget.swift; sourceTree = "<group>"; };
+        AA00000000000000000000A9 /* RelayStatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusBadge.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -144,6 +147,7 @@
                 AA0000000000000000000076 /* EzcallWidgets.swift */,
                 AA00000000000000000000A5 /* RelayActivityAttributes.swift */,
                 AA00000000000000000000A6 /* RelayStatusWidget.swift */,
+                AA00000000000000000000A9 /* RelayStatusBadge.swift */,
                 AA0000000000000000000077 /* WidgetDestination.swift */,
                 AA000000000000000000007D /* WidgetConnection.swift */,
                 AA0000000000000000000078 /* Info.plist */,
@@ -259,6 +263,7 @@
                 AA0000000000000000000090 /* SiriShortcuts.swift in Sources */,
                 AA0000000000000000000072 /* WidgetDestination.swift in Sources */,
                 AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */,
+                AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */,
                 AA000000000000000000007B /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -271,6 +276,7 @@
                 AA0000000000000000000073 /* WidgetDestination.swift in Sources */,
                 AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */,
                 AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */,
+                AA00000000000000000000A8 /* RelayStatusBadge.swift in Sources */,
                 AA000000000000000000007C /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -292,7 +298,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 48;
+                CURRENT_PROJECT_VERSION = 49;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -305,7 +311,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 48;
+                CURRENT_PROJECT_VERSION = 49;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_COMPILATION_MODE = wholemodule;

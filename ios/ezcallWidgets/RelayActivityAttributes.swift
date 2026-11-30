@@ -15,11 +15,14 @@ struct RelayLiveState: Codable, Hashable {
     let bluetooth: Bluetooth
     let batteryPercent: Int?
     let internetEnabled: Bool?
+    let hotspotEnabled: Bool?
 
-    init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?) {
+    init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?,
+         hotspotEnabled: Bool?) {
         self.isConnected = isConnected
         self.bluetooth = bluetooth
         self.batteryPercent = isConnected ? batteryPercent : nil
         self.internetEnabled = isConnected ? internetEnabled : nil
+        self.hotspotEnabled = isConnected ? hotspotEnabled : nil
     }
 }
