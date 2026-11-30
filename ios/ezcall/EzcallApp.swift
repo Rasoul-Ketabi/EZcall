@@ -49,45 +49,7 @@ struct EzcallApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
-            appContent
-                .onOpenURL(perform: openWidget)
-                .onContinueUserActivity("INStartCallIntent", perform: redial)
-                .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
-                .onChange(of: relay.smsNotificationDestination, initial: true) { openSMSNotificationIfReady() }
-                .onChange(of: relay.siriDestination, initial: true) { openSiriDestinationIfReady() }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
-                    openSMSNotificationIfReady()
-                    openSiriDestinationIfReady()
-                }
-                .onChange(of: setupComplete) {
-                    openSMSNotificationIfReady()
-                    openSiriDestinationIfReady()
-                }
-                .task(id: scenePhase) {
-                    guard scenePhase == .active else { return }
-                    while !Task.isCancelled {
-                        do { try await Task.sleep(for: .seconds(300)) } catch { return }
-                        relay.checkForUpdates()
-                    }
-                }
-                .onChange(of: relay.canDial) { dialRecentIfReady() }
-                .task(id: pendingRedial) {
-                    guard let redial = pendingRedial else { return }
-                    do { try await Task.sleep(until: redial.deadline, clock: .continuous) }
-                    catch { return }
-                    guard !Task.isCancelled, pendingRedial == redial else { return }
-                    dialRecentIfReady()
-                }
-                .alert("Couldn’t Redial", isPresented: $showRedialError) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text(ezText(redialError))
-                }
-                .environment(\.locale, language.locale)
-                .environment(\.layoutDirection, language.direction)
-                .preferredColorScheme(appearance.colorScheme)
-        }
+        WindowGroup { windowContent }
         .backgroundTask(.appRefresh(Self.refreshID)) {
             await relay.refreshInBackground()
             await scheduleRefresh()
@@ -117,6 +79,50 @@ struct EzcallApp: App {
                 openSiriDestinationIfReady()
             }
         }
+    }
+
+    private var windowContent: some View {
+        routedContent
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                    relay.checkForUpdates()
+                }
+            }
+            .onChange(of: relay.canDial) { dialRecentIfReady() }
+            .task(id: pendingRedial) {
+                guard let redial = pendingRedial else { return }
+                do { try await Task.sleep(until: redial.deadline, clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled, pendingRedial == redial else { return }
+                dialRecentIfReady()
+            }
+            .alert("Couldn’t Redial", isPresented: $showRedialError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(ezText(redialError))
+            }
+            .environment(\.locale, language.locale)
+            .environment(\.layoutDirection, language.direction)
+            .preferredColorScheme(appearance.colorScheme)
+    }
+
+    private var routedContent: some View {
+        appContent
+            .onOpenURL(perform: openWidget)
+            .onContinueUserActivity("INStartCallIntent", perform: redial)
+            .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
+            .onChange(of: relay.smsNotificationDestination, initial: true) { openSMSNotificationIfReady() }
+            .onChange(of: relay.siriDestination, initial: true) { openSiriDestinationIfReady() }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
+            }
+            .onChange(of: setupComplete) {
+                openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
+            }
     }
 
     private func scheduleRefresh() {
