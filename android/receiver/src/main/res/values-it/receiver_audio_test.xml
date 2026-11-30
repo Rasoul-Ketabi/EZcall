@@ -1,4 +1,6 @@
 <resources>
+    <string name="r_share_call_audio_report">Condividi il rapporto audio dell’ultima chiamata</string>
+    <string name="r_call_audio_report_empty">Prima effettua una chiamata con l’audio di ezcall. Al termine potrai condividere il rapporto qui.</string>
     <string name="r_audio_test_sender">Mittente ezcall</string>
     <string name="r_audio_test_receiver">Audio del ricevitore</string>
     <string name="r_audio_test_intro">Verifica che l’audio funzioni in entrambe le direzioni prima della prossima chiamata.</string>
