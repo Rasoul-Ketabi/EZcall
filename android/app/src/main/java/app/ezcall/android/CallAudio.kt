@@ -275,12 +275,6 @@ internal class CallAudio(private val context: Context, private val events: Event
          * in call redirect mode. Applies from the next call. */
         fun normalCallMode(context: Context) = prefs(context).getBoolean("normal_call_mode", false)
 
-        fun useNormalCallMode(context: Context) = normalCallMode(context) ||
-            UplinkHealth.prefersNormal(UplinkHealth.confirmed(context, redirect = true),
-                UplinkHealth.confirmed(context, redirect = false),
-                UplinkHealth.heard(context, RealCallAudioTest.Mode.REDIRECT),
-                UplinkHealth.heard(context, RealCallAudioTest.Mode.NORMAL))
-
         fun setNormalCallMode(context: Context, enabled: Boolean) {
             prefs(context).edit().putBoolean("normal_call_mode", enabled).apply()
         }

@@ -1091,9 +1091,8 @@ internal class RelayService : Service() {
         lastAudioReadiness = 0
         audioCommitted = false
         audioPublished = false
-        val plan = routePlan?.takeIf { it.callId == id } ?: CallAudioRoute(id,
-            normal = trial?.let { it.mode == RealCallAudioTest.Mode.NORMAL } ?: CallAudio.Setup.useNormalCallMode(this),
-            canSwitch = trial == null && !CallAudio.Setup.normalCallMode(this)).also { routePlan = it }
+        val plan = routePlan?.takeIf { it.callId == id } ?:
+            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also { routePlan = it }
         // Reserve the BLE indication slot for call setup while the component opens the SIM route.
         channel.setAudioActive(true)
         audio.begin(id, audioAttempt, payloadLimit, pairFrames = payloadLimit >= 96 && channel.supportsAudioPairs(),

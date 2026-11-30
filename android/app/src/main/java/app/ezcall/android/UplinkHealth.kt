@@ -13,20 +13,6 @@ internal object UplinkHealth {
 
     fun result(wire: Int) = if (wire == AudioBridge.CHECK_REACHED) Result.REACHED else Result.UNKNOWN
 
-    fun prefersNormal(
-        redirectConfirmed: Boolean, normalConfirmed: Boolean,
-        redirectHeard: RealCallAudioTest.Result? = null, normalHeard: RealCallAudioTest.Result? = null
-    ): Boolean {
-        val both = RealCallAudioTest.Result.BOTH
-        if (normalHeard == both) return true
-        if (redirectHeard == both) return false
-        val unavailable = RealCallAudioTest.Result.UNAVAILABLE
-        val redirectUntested = redirectHeard == null || redirectHeard == unavailable
-        val normalUntested = normalHeard == null || normalHeard == unavailable
-        if (normalConfirmed && normalUntested) return true
-        return !redirectUntested || (normalUntested && !redirectConfirmed)
-    }
-
     fun heard(context: Context, mode: RealCallAudioTest.Mode): RealCallAudioTest.Result? {
         val record = prefs(context).getString(heardKey(mode), null) ?: return null
         return RealCallAudioTest.Result.entries.find { record == "${Build.FINGERPRINT}|${it.name}" }

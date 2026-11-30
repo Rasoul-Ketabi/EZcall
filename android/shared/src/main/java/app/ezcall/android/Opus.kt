@@ -88,7 +88,7 @@ internal object Opus {
             }
         }
 
-        fun decode(packet: ByteArray): ByteArray? {
+        fun decode(packet: ByteArray, outputWaitUs: Long = OUTPUT_WAIT_US): ByteArray? {
             val index = codec.dequeueInputBuffer(WAIT_US)
             if (index >= 0) {
                 val buffer = checkNotNull(codec.getInputBuffer(index))
@@ -101,7 +101,7 @@ internal object Opus {
                     timeUs += 20_000
                 }
             }
-            val output = drain(codec, info, if (index >= 0) OUTPUT_WAIT_US else 0)
+            val output = drain(codec, info, if (index >= 0) outputWaitUs else 0)
             return when (output.size) {
                 0 -> null
                 1 -> output[0]

@@ -837,7 +837,7 @@ internal class ReceiverService : Service() {
             handler.post { if (seal === cipher) testStep(step, id) }
         } else null, onTestDetail = detail,
             onTestPlayedPacket = log?.let { test -> { sequence -> test.track(AudioTestMetric.PCM_WRITTEN, sequence) } },
-            testLog = log, echoSequence = echoSequence)
+            testLog = log, echoSequence = echoSequence, paired = pairedAudio)
         if (microphone) startMicrophone()
     }
 
@@ -928,6 +928,7 @@ internal class ReceiverService : Service() {
         val session = audioSession
         pendingReadyID = 0
         audioCommitted = false
+        audio?.discardPlayback()
         if (!supportsAudioRoute || (session != null && revision == 0)) return
         val id = audioID ?: return
         val body = session?.let { JSONObject().put("audio_session", it).put("ready_id", revision) }
@@ -948,12 +949,14 @@ internal class ReceiverService : Service() {
         }
         else {
             log?.count(AudioTestMetric.DOWNLINK_AUTHENTICATED)
-            val sequence = log?.let { Wire.AudioSeal.sequence(packet) }
-            if (sequence != null) log.track(AudioTestMetric.DOWNLINK_AUTHENTICATED, sequence)
+            val sequence = Wire.AudioSeal.sequence(packet)
+            log?.track(AudioTestMetric.DOWNLINK_AUTHENTICATED, sequence)
             if (pairedAudio) {
                 val (first, second) = Wire.AudioSeal.splitPair(frame) ?: return
-                if (audio?.offer(first, sequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
-                if (audio?.offer(second, sequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+                val firstSequence = if (log == null) sequence * 2 else sequence
+                val secondSequence = if (log == null) firstSequence + 1 else sequence
+                if (audio?.offer(first, firstSequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+                if (audio?.offer(second, secondSequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
             } else if (audio?.offer(frame, sequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
             testStep(ReceiverTestStep.PACKET_AUTHENTICATED, audioID)
         }
@@ -963,6 +966,7 @@ internal class ReceiverService : Service() {
         testLog(audioID)?.add("Receiver closing the audio path")
         link?.clearMicrophonePackets()
         realAudioLog()?.let { report ->
+            audio?.playbackSummary()?.let { report.add(it) }
             report.add("Receiver closing the audio path")
             callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()
         }

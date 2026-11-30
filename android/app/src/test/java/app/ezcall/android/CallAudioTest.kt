@@ -27,22 +27,22 @@ class CallAudioTest {
         assertTrue(supportsPstnCallAudio(33))
     }
 
-    @Test fun automaticStartsInNormalUnlessOnlyRedirectHasPositiveEvidence() {
-        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = false))
-        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = true))
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = false))
-        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = true))
-    }
-
-    @Test fun onlyAutomaticCanTryTheOtherRouteAndOnlyOnce() {
-        val pinned = CallAudioRoute("call", normal = true, canSwitch = false)
-        val automatic = pinned.copy(canSwitch = true)
-        assertNull(pinned.alternate())
+    @Test fun automaticStartsInNormalAndCanTryRedirectOnce() {
+        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null)
+        assertTrue(automatic.normal)
         val alternate = checkNotNull(automatic.alternate())
         assertEquals(automatic.callId, alternate.callId)
         assertFalse(alternate.normal)
         assertNull(alternate.alternate())
-        assertTrue(checkNotNull(automatic.copy(normal = false).alternate()).normal)
+    }
+
+    @Test fun manualNormalAndGuidedTrialsNeverSwitchModes() {
+        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null)
+        assertTrue(pinned.normal)
+        assertNull(pinned.alternate())
+        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT)
+        assertFalse(redirectTrial.normal)
+        assertNull(redirectTrial.alternate())
     }
 
     @Test fun helperSeparatesAttemptAndReadinessFromTheMediaPayload() {
@@ -55,16 +55,6 @@ class CallAudioTest {
         assertArrayEquals(pcm, result)
         assertNull(AudioBridge.untag(byteArrayOf(0, 0, 0)))
         assertNull(AudioBridge.untag(AudioBridge.tagged(-1)))
-    }
-
-    @Test fun automaticModeUsesTwoWayListeningResultsAheadOfUplinkEvidence() {
-        val both = RealCallAudioTest.Result.BOTH
-        val receiverOnly = RealCallAudioTest.Result.RECEIVER_ONLY
-        assertTrue(UplinkHealth.prefersNormal(true, false, receiverOnly, both))
-        assertFalse(UplinkHealth.prefersNormal(false, true, both, receiverOnly))
-        assertTrue(UplinkHealth.prefersNormal(false, true, both, both))
-        assertFalse(UplinkHealth.prefersNormal(false, true, null, receiverOnly))
-        assertTrue(UplinkHealth.prefersNormal(false, true, null, RealCallAudioTest.Result.UNAVAILABLE))
     }
 
     @Test fun realCallTestRequiresTheSelectedRouteOnTheBoundCall() {

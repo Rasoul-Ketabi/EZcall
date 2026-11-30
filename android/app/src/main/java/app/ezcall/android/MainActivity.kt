@@ -1457,7 +1457,7 @@ class MainActivity : AppCompatActivity() {
         val display = AudioDisplay(audioTitle(), active, configured, audioBusy, RelayState.current.running, paired,
             paired || (configured && LocalAdb.hasKey()),
             CallAudio.Setup.method(this),
-            setupAudioError, rootGranted, UplinkHealth.confirmed(this, redirect = !CallAudio.Setup.useNormalCallMode(this)),
+            setupAudioError, rootGranted, UplinkHealth.confirmed(this, redirect = false),
             audioReporting, CallAudio.Setup.normalCallMode(this))
         if (shownAudio == display) return
         shownAudio = display
@@ -1857,7 +1857,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
             appendLine("Setup: method=${CallAudio.Setup.method(context)} enabled=${CallAudio.Setup.enabled(context)} " +
                 "mode=${if (CallAudio.Setup.normalCallMode(context)) "normal" else "automatic"} " +
-                "nextCallMode=${if (CallAudio.Setup.useNormalCallMode(context)) "in-call" else "prefer-redirect"} " +
+                "nextCallMode=in-call " +
                 "status=${RelayState.audio} relay=${RelayState.current.running} connected=${RelayState.current.connected}")
             appendLine("Last real-call check: " + (uplink?.let {
                 val date = android.text.format.DateUtils.formatDateTime(phoneClockContext(), it.at,
