@@ -111,9 +111,11 @@ internal class CallAudio(private val context: Context, private val events: Event
         val receivedAt = SystemClock.elapsedRealtime()
         val current = stream ?: return
         val readiness = current.activeReadiness.takeIf { it > 0 } ?: return
-        val payload = current.seal.open(packet) ?: return
-        current.uplink.record(Wire.AudioSeal.sequence(packet))
-        decoding.execute { decode(current, readiness, payload, receivedAt) }
+        synchronized(current.seal) {
+            val payload = current.seal.open(packet) ?: return
+            current.uplink.record(Wire.AudioSeal.sequence(packet))
+            decoding.execute { decode(current, readiness, payload, receivedAt) }
+        }
     }
 
     fun close() {
@@ -237,7 +239,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             current.decoder = null
         }
         events.onAudioStopped(current.attempt, reason, routeFailed,
-            "BLE uplink RX: ${current.uplink.report(20)}, expired before helper=${current.expiredUplink.get()}")
+            "Call uplink RX: ${current.uplink.report(20)}, expired before helper=${current.expiredUplink.get()}")
     }
 
     private fun drop(current: Link) {

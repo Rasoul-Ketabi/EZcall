@@ -365,8 +365,8 @@ struct CallAudioReport {
         downlinkReceived += 1
     }
 
-    mutating func finishDownlink(packetMs: Int) {
-        add("BLE downlink RX: packetMs=\(packetMs) received=\(downlinkReceived) missingInSpan=\(downlinkMissing) missingAudioMs=\(downlinkMissing * packetMs)")
+    mutating func finishDownlink(packetMs: Int, transport: String) {
+        add("\(transport) downlink RX: packetMs=\(packetMs) received=\(downlinkReceived) missingInSpan=\(downlinkMissing) missingAudioMs=\(downlinkMissing * packetMs)")
         downlinkReceived = 0
         downlinkMissing = 0
         lastSequence = nil

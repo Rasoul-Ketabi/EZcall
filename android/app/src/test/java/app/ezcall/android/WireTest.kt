@@ -2,7 +2,10 @@ package app.ezcall.android
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.crypto.AEADBadTagException
 
@@ -11,6 +14,38 @@ class WireTest {
     private val client = hex("046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
     private val server = hex("047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1")
     private val ready = """{"type":"ready"}""".toByteArray()
+
+    @Test fun wifiProofMatchesIPhoneAndRejectsTamperingAndReplay() {
+        val key = hex("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")
+        val receiver = LanAudioProof(key, sender = false)
+        val sender = LanAudioProof(key, sender = true)
+        val probe = receiver.packet(1_000, 0)
+        assertArrayEquals(hex("060500000000e7389dbffab8ef0fb434879184f60650b2c45e82535cf4d20b7f5a20c042c99f"), probe)
+        val tampered = probe.copyOf().apply { this[lastIndex] = 0 }
+        assertNull(sender.read(tampered))
+        assertNull(LanAudioProof(ByteArray(32), sender = true).read(probe))
+        assertNull(receiver.read(probe))
+        assertEquals(LanAudioProof.Ping(1_000, 0), sender.read(probe))
+        assertNull(sender.read(probe))
+
+        val reply = sender.packet(2_900, 1_000)
+        assertArrayEquals(hex("06050000000047376eefd1b3f4fc392608bf64c0b988961d7a3622090d663aea13a69cc6279a"), reply)
+        assertEquals(LanAudioProof.Ping(2_900, 1_000), receiver.read(reply))
+        assertNull(receiver.read(reply))
+    }
+
+    @Test fun wifiRouteRequiresRecentRoundTripAndLocalLiteralAddresses() {
+        assertFalse(LanAudioProof.fresh(0, 0))
+        assertFalse(LanAudioProof.fresh(101, 100))
+        assertTrue(LanAudioProof.fresh(100, 749))
+        assertFalse(LanAudioProof.fresh(100, 750))
+        for (host in listOf("127.0.0.1", "8.8.8.8", "192.168.01.1", "192.168.1.256", "ezcall.local", "::1")) {
+            assertNull(host, LanAudio.parseAddress(host))
+        }
+        for (host in listOf("192.168.1.1", "10.1.2.3", "172.16.0.5", "169.254.44.1")) {
+            assertEquals(host, LanAudio.parseAddress(host)?.hostAddress)
+        }
+    }
 
     @Test fun senderStatusAndNetworkCommandBounds() {
         assertEquals(0, SenderNetwork.batteryPercent(0))

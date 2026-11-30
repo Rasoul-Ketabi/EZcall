@@ -41,6 +41,8 @@
     <string>Show matching iPhone contacts on the keypad and find people you ask Siri to call.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Talk on calls that you answer or place through your Android.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Send call audio directly to your paired Android over Wi-Fi.</string>
     <key>NSSiriUsageDescription</key>
     <string>Let Siri place calls through the SIM in your paired Android phone.</string>
     <key>NSSupportsLiveActivities</key>

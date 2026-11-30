@@ -24,6 +24,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
+import app.ezcall.android.LanAudio
 import app.ezcall.android.PairKey
 import app.ezcall.android.ReceiverTestStep
 import app.ezcall.android.SenderNetwork
@@ -111,6 +112,7 @@ internal class ReceiverService : Service() {
     private var lastReadyID = 0
     private var pendingReadyID = 0
     private var audioCommitted = false
+    private var lanAudio: LanAudio? = null
     private var reportedAudioID: String? = null
     private var pairedAudio = false
     private var downlinkReception = BleAudioReception()
@@ -383,7 +385,7 @@ internal class ReceiverService : Service() {
     fun mute() {
         if (state.microphoneAvailable) {
             muted = !muted
-            if (muted) link?.clearMicrophonePackets()
+            if (muted) clearMicrophonePackets()
             state.microphoneLive = !muted
             realAudioLog()?.add("Microphone muted=$muted")
             testStep(if (muted) ReceiverTestStep.MIC_MUTED else ReceiverTestStep.MIC_UNMUTED)
@@ -422,7 +424,7 @@ internal class ReceiverService : Service() {
         if (systemCall?.id != id) return
         if (value != muted) realAudioLog()?.add("System microphone muted=$value")
         muted = value
-        if (muted) link?.clearMicrophonePackets()
+        if (muted) clearMicrophonePackets()
         state.microphoneLive = state.microphoneAvailable && !value
         testStep(if (muted) ReceiverTestStep.MIC_MUTED else ReceiverTestStep.MIC_UNMUTED, id)
         state.changed()
@@ -768,10 +770,19 @@ internal class ReceiverService : Service() {
         }
         stopPlayback()
         val cipher = Wire.AudioSeal(keyBytes, Wire.AudioSeal.IPHONE_TO_ANDROID, Wire.AudioSeal.ANDROID_TO_IPHONE)
-        keyBytes.fill(0)
         seal = cipher
         audioID = id
         audioSession = message.optInt("audio_session").takeIf { supportsAudioRouteV2 && it > 0 }
+        if (audioSession != null) {
+            lanAudio = LanAudio.connect(this, message, keyBytes, onAudio = { path, packet ->
+                handler.post { if (lanAudio === path) playPacket(packet) }
+            }, onFallback = { path, packet, expires ->
+                handler.post {
+                    if (lanAudio === path && microphoneSending()) link?.sendAudio(packet, expires, expires - 80)
+                }
+            })
+        }
+        keyBytes.fill(0)
         pairedAudio = message.optBoolean("audio_pairs")
         downlinkReception = BleAudioReception()
         armSyncTimeout()
@@ -859,15 +870,14 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (seal !== cipher) return@post
                 diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
-                if (!state.microphoneLive || !state.connected || recovery != null ||
-                    (audioSession != null && !audioCommitted)) return@post
+                if (!microphoneSending()) return@post
                 if (SystemClock.elapsedRealtime() >= expires) {
                     diagnostics?.count(AudioTestMetric.UPLINK_STALE)
                     return@post
                 }
                 val queued = runCatching {
                     val packet = cipher.seal(bytes)
-                    val sent = link?.sendAudio(packet, expires, readyAt) == true
+                    val sent = lanAudio?.send(packet, expires) == true || link?.sendAudio(packet, expires, readyAt) == true
                     if (sent) log?.track(AudioTestMetric.UPLINK_QUEUED, Wire.AudioSeal.sequence(packet))
                     sent
                 }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
@@ -890,7 +900,7 @@ internal class ReceiverService : Service() {
                     Log.w("EzcallReceiver", "Microphone capture failed", error)
                     diagnostics?.add("Microphone capture exception: ${error.javaClass.simpleName}")
                     testStep(ReceiverTestStep.MIC_CAPTURE_FAILED, audioID)
-                    link?.clearMicrophonePackets()
+                    clearMicrophonePackets()
                     releaseMicrophone()
                     microphoneDeferred = true
                     pauseAudioRoute()
@@ -898,6 +908,14 @@ internal class ReceiverService : Service() {
                 }
             }
         })
+    }
+
+    private fun microphoneSending() = state.microphoneLive && state.connected && recovery == null &&
+        (audioSession == null || audioCommitted)
+
+    private fun clearMicrophonePackets() {
+        lanAudio?.discardPending()
+        link?.clearMicrophonePackets()
     }
 
     private fun updateAudioReadiness() {
@@ -932,6 +950,7 @@ internal class ReceiverService : Service() {
         val session = audioSession
         pendingReadyID = 0
         audioCommitted = false
+        lanAudio?.discardPending()
         audio?.discardPlayback()
         if (!supportsAudioRoute || (session != null && revision == 0)) return
         val id = audioID ?: return
@@ -968,12 +987,12 @@ internal class ReceiverService : Service() {
     }
 
     private fun stopPlayback() {
-        val downlink = "BLE downlink RX: ${downlinkReception.report(if (pairedAudio) 40 else 20)}"
+        val downlink = "${if (lanAudio == null) "BLE" else "Call"} downlink RX: ${downlinkReception.report(if (pairedAudio) 40 else 20)}"
         testLog(audioID)?.let {
             it.add(downlink)
             it.add("Receiver closing the audio path")
         }
-        link?.clearMicrophonePackets()
+        clearMicrophonePackets()
         realAudioLog()?.let { report ->
             report.add(downlink)
             audio?.playbackSummary()?.let { report.add(it) }
@@ -981,6 +1000,8 @@ internal class ReceiverService : Service() {
             callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()
         }
         pauseAudioRoute()
+        lanAudio?.close()
+        lanAudio = null
         audio?.close()
         audio = null
         seal = null

@@ -125,6 +125,7 @@ internal class Peripheral(
         var canForget = false
         var audioPairs = false
         var audioRouteV2 = false
+        var lanAudio = false
         var callProgress = false
         val urgent = ArrayDeque<ControlFrame>()
         val normal = ArrayDeque<ControlFrame>()
@@ -412,6 +413,7 @@ internal class Peripheral(
     fun supportsAudioPairs() = peer?.audioPairs == true
 
     fun supportsAudioRouteV2() = peer?.audioRouteV2 == true
+    fun supportsLanAudio() = peer?.lanAudio == true
 
     fun supportsCallProgress() = peer?.callProgress == true
 
@@ -533,6 +535,7 @@ internal class Peripheral(
             connection.canForget = message.optString("unpair") == "1"
             connection.audioPairs = message.optString("audio_pairs") == "1"
             connection.audioRouteV2 = message.optString("audio_route_v2") == "1"
+            connection.lanAudio = message.optString("lan_audio") == "1"
             connection.callProgress = message.optString("call_progress") == "1"
             val next = session.next.takeIf { message.optString("rekey") == "1" }
             require(message.optString("type") == "ready")

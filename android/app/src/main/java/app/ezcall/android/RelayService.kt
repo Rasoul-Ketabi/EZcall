@@ -161,6 +161,7 @@ internal class RelayService : Service() {
     private var audioReadiness = 0
     private var lastAudioReadiness = 0
     private var audioCommitted = false
+    private var lanAudio: LanAudio? = null
     private var audioTimeout: Runnable? = null
     private var routePlan: CallAudioRoute? = null
     private var retriedAudioCall: String? = null
@@ -213,8 +214,21 @@ internal class RelayService : Service() {
                         handsetAudioCall == callId || recoveringCall != null || stoppingAudio) return@post
                     releaseCallSetupWakeLock()
                     Log.i("EzcallRelay", "Cellular audio streams opened; offering audio to Receiver")
+                    closeLanAudio()
+                    if (audioRouteV2 && transport?.supportsLanAudio() == true) {
+                        lanAudio = LanAudio.listen(this@RelayService, key, onAudio = { path, packet ->
+                            handler.post {
+                                if (lanAudio === path && audioCommitted) callAudio?.receive(packet)
+                            }
+                        }, onFallback = { path, packet, expires ->
+                            handler.post {
+                                if (lanAudio === path && audioCommitted) sendBluetoothAudio(packet, expires)
+                            }
+                        })
+                    }
                     audioPublished = transport?.send(PhoneData.packet("audio_start", callId)
                         .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", true).put("dtmf", true)
+                        .apply { lanAudio?.offer(this) }
                         .apply { if (audioRouteV2) put("audio_session", attempt) }) == true
                     if (audioPublished) awaitAudioRoute() else stopAudio()
                 } finally {
@@ -259,6 +273,7 @@ internal class RelayService : Service() {
                 audioReadiness = 0
                 audioCommitted = false
                 audioPublished = false
+                closeLanAudio()
                 transport?.setAudioActive(false)
                 val canResume = !stopped && recoveringCall == null && call?.state == "active" &&
                     call?.id == callId && relayedCall == callId && handsetAudioCall != callId
@@ -293,7 +308,7 @@ internal class RelayService : Service() {
             handler.post {
                 if (audioCommitted && audioPublished && attempt == audioAttempt && readiness == audioReadiness &&
                     audioCall != handsetAudioCall) {
-                    transport?.sendAudio(packet, expires, readyAt)
+                    if (lanAudio?.send(packet, expires) != true) sendBluetoothAudio(packet, expires)
                 }
             }
         }
@@ -599,6 +614,7 @@ internal class RelayService : Service() {
     }
 
     private fun resetLink() {
+        closeLanAudio()
         stopWatchingData()
         activeGeneration++
         handler.removeCallbacks(statusPoll)
@@ -1118,8 +1134,18 @@ internal class RelayService : Service() {
     private fun pauseAudioRoute() {
         audioReadiness = 0
         audioCommitted = false
+        lanAudio?.discardPending()
         transport?.setAudioActive(false)
         callAudio?.setReceiverReady(0)
+    }
+
+    private fun sendBluetoothAudio(packet: ByteArray, expires: Long) {
+        transport?.sendAudio(packet, expires, expires - AudioBridge.LIVE_QUEUE_MS)
+    }
+
+    private fun closeLanAudio() {
+        lanAudio?.close()
+        lanAudio = null
     }
 
     private fun awaitAudioRoute() {
@@ -1140,6 +1166,7 @@ internal class RelayService : Service() {
     private fun stopAudio(restart: Boolean = false, reason: String? = null) {
         releaseCallSetupWakeLock()
         clearAudioDeadline()
+        closeLanAudio()
         if (audioCall == null) return
         restartAudioAfterStop = restart
         stoppingAudio = true

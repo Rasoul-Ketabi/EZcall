@@ -125,6 +125,8 @@ final class RelayController: NSObject, ObservableObject {
         let audio_pairs: Bool?
         let audio_session: Int?
         let dtmf: Bool?
+        let lan_hosts: [String]?
+        let lan_port: Int?
     }
 
     private struct CallResumed: Decodable {
@@ -295,6 +297,7 @@ final class RelayController: NSObject, ObservableObject {
     private var lastReadyID = 0
     private var pendingReadyID: Int?
     private var callAudio: CallAudio?
+    private var lanAudio: LanAudio?
     private var audioCallID: UUID?
     private static let callAudioReportKey = "ezcall.lastCallAudioReport"
     private var audioReportCallID: UUID?
@@ -1390,7 +1393,7 @@ final class RelayController: NSObject, ObservableObject {
                 cancelPairing()
                 feedback = "Couldn’t save the link securely. Unlock this iPhone and try again."
             } else {
-                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1"])
+                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1"])
             }
             return
         }
@@ -1409,7 +1412,7 @@ final class RelayController: NSObject, ObservableObject {
             namedSuffixes.removeAll()
             outgoingSMS = nil
         }
-        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1"])
+        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1"])
     }
 
     private func completeHandshake() {
@@ -1687,16 +1690,22 @@ final class RelayController: NSObject, ObservableObject {
                         self.audioReport?.expired += 1
                         return
                     }
-                    if self.pendingAudioWrites.count == 6 {
-                        self.pendingAudioWrites.removeFirst()
-                        self.audioReport?.overflow += 1
+                    if self.lanAudio?.send(packet, expires: deadline) != true {
+                        self.queueBluetoothAudio(packet, readyAt: readyAt, expires: deadline)
                     }
-                    self.pendingAudioWrites.append((packet, readyAt, deadline))
-                    self.flushAudioWrite()
                 }
             }
             audio.muted = muted
             callAudio = audio
+            if audioSession != nil, let hosts = start.lan_hosts, let port = start.lan_port {
+                lanAudio = LanAudio(hosts: hosts, port: port, key: key, onAudio: { [weak self] packet in
+                    guard let self, self.audioStreamID == streamID else { return }
+                    self.receiveCallAudio(packet)
+                }, onFallback: { [weak self] packet, expires in
+                    guard let self, self.audioStreamID == streamID else { return }
+                    self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .milliseconds(-160)), expires: expires)
+                })
+            }
             if calls.audioActive { callAudioSession(true) }
             if start.uplink && !uplink {
                 feedback = "Allow the microphone for ezcall in iPhone Settings to talk on calls."
@@ -1712,6 +1721,9 @@ final class RelayController: NSObject, ObservableObject {
 
     private func stopAudio() {
         let stoppedCall = audioCallID
+        let offeredLanAudio = lanAudio != nil
+        lanAudio?.close()
+        lanAudio = nil
         pauseAudioEngine()
         callAudio = nil
         audioCallID = nil
@@ -1722,7 +1734,7 @@ final class RelayController: NSObject, ObservableObject {
         if let stoppedCall {
             if audioReportCallID == stoppedCall, audioReport != nil {
                 audioReport?.bluetoothWritable()
-                audioReport?.finishDownlink(packetMs: downlinkPacketMs)
+                audioReport?.finishDownlink(packetMs: downlinkPacketMs, transport: offeredLanAudio ? "Call" : "BLE")
                 audioReport?.add("Receiver closed the audio stream")
                 lastCallAudioReport = audioReport?.text
                 UserDefaults.standard.set(lastCallAudioReport, forKey: Self.callAudioReportKey)
@@ -1730,6 +1742,22 @@ final class RelayController: NSObject, ObservableObject {
             armSyncDeadline()
             if needsSync, UIApplication.shared.applicationState == .active { checkForUpdates() }
         }
+    }
+
+    private func queueBluetoothAudio(_ packet: Data, readyAt: ContinuousClock.Instant, expires: ContinuousClock.Instant) {
+        guard callAudioActive, !muted, ContinuousClock.now < expires else { return }
+        if pendingAudioWrites.count == 6 {
+            pendingAudioWrites.removeFirst()
+            audioReport?.overflow += 1
+        }
+        pendingAudioWrites.append((packet, readyAt, expires))
+        flushAudioWrite()
+    }
+
+    private func receiveCallAudio(_ packet: Data) {
+        guard handshake == .authenticated, !callReconnecting, audioSession == nil || callAudioActive,
+              let sequence = callAudio?.receive(packet) else { return }
+        audioReport?.recordDownlink(sequence, simulated: activeCall?.simulated == true)
     }
 
     private func flushAudioWrite() {
@@ -2170,11 +2198,8 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
 
     func peripheral(_ candidate: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         if characteristic.uuid == audioTx {
-            if candidate === peripheral, handshake == .authenticated, !callReconnecting, error == nil,
-               let value = characteristic.value {
-                if audioSession == nil || callAudioActive, let sequence = callAudio?.receive(value) {
-                    audioReport?.recordDownlink(sequence, simulated: activeCall?.simulated == true)
-                }
+            if candidate === peripheral, error == nil, let value = characteristic.value {
+                receiveCallAudio(value)
             }
             return
         }
