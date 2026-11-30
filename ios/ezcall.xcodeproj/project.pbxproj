@@ -23,6 +23,7 @@
         AA000000000000000000000F /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000023 /* InfoPlist.xcstrings */; };
         AA0000000000000000000090 /* SiriShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000091 /* SiriShortcuts.swift */; };
         AA0000000000000000000092 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000093 /* AppShortcuts.xcstrings */; };
+        AA0000000000000000000094 /* IOSUpdatePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000095 /* IOSUpdatePolicy.swift */; };
         AA0000000000000000000070 /* ezcallWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000075 /* ezcallWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
         AA0000000000000000000071 /* EzcallWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000076 /* EzcallWidgets.swift */; };
         AA0000000000000000000072 /* WidgetDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000077 /* WidgetDestination.swift */; };
@@ -81,6 +82,7 @@
         AA0000000000000000000023 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
         AA0000000000000000000091 /* SiriShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriShortcuts.swift; sourceTree = "<group>"; };
         AA0000000000000000000093 /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
+        AA0000000000000000000095 /* IOSUpdatePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSUpdatePolicy.swift; sourceTree = "<group>"; };
         AA0000000000000000000075 /* ezcallWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ezcallWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000076 /* EzcallWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EzcallWidgets.swift; sourceTree = "<group>"; };
         AA0000000000000000000077 /* WidgetDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetDestination.swift; sourceTree = "<group>"; };
@@ -127,6 +129,7 @@
                 AA000000000000000000001D /* InCallView.swift */,
                 AA000000000000000000001E /* EzcallLanguage.swift */,
                 AA0000000000000000000091 /* SiriShortcuts.swift */,
+                AA0000000000000000000095 /* IOSUpdatePolicy.swift */,
                 AA000000000000000000001F /* Localizable.xcstrings */,
                 AA0000000000000000000023 /* InfoPlist.xcstrings */,
                 AA0000000000000000000093 /* AppShortcuts.xcstrings */,
@@ -261,6 +264,7 @@
                 AA000000000000000000000C /* InCallView.swift in Sources */,
                 AA000000000000000000000D /* EzcallLanguage.swift in Sources */,
                 AA0000000000000000000090 /* SiriShortcuts.swift in Sources */,
+                AA0000000000000000000094 /* IOSUpdatePolicy.swift in Sources */,
                 AA0000000000000000000072 /* WidgetDestination.swift in Sources */,
                 AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */,
                 AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */,

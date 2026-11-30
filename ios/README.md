@@ -60,6 +60,20 @@ To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, sea
 8. On a paired iPhone, ask Siri to call a named iPhone contact with EasyCall and verify the call uses Android’s SIM. Try a contact with multiple numbers and verify Siri asks which number to call. Repeat while locked and verify iOS requires unlocking. Run the call and SMS shortcuts in Shortcuts. Check that Siri reports the SMS as sent after Android confirms it, that canceling confirmation sends nothing, and that EasyCall reports a connection failure when Android Bluetooth is off.
 9. From the Home Screen, say “Make a call with EasyCall.” Choose a phone number from shared Android contacts or an allowed iPhone contact and verify that Android places the call. Say “Send a message with EasyCall,” choose a recipient, and verify the SMS is sent when you tap Send. Cancel each screen and check that no request reaches Android.
 
+## Required TestFlight updates
+
+EasyCall checks the [iOS update policy](../docs/ios-update.json) each time it enters the foreground. GitHub Pages serves this file from `docs` on `main`. Publish the file with `minimumSupportedBuild` set to `0` to start. Once a newer build is available to testers in TestFlight, set the field to its integer build number. Builds below that number show the required-update dialog. Only builds that include this feature read the policy.
+
+If the request fails, EasyCall uses the last valid policy it received. Before the first successful check, the app opens normally. Publish `0` to remove the requirement. The next successful check applies the change.
+
+To check the policy logic on macOS without building the iPhone app, run from the repository root.
+
+```sh
+check_dir="$(mktemp -d)"
+xcrun --sdk macosx swiftc ios/ezcall/IOSUpdatePolicy.swift ios/Checks/UpdatePolicyCheck.swift -o "$check_dir/update-policy-check"
+"$check_dir/update-policy-check"
+```
+
 ## Reviews
 
 When the app has a public App Store listing, set `EZCALL_REVIEW_APP_ID` in the ezcall Xcode target to its numeric Apple ID to show **Rate and Review**. The default build offers **Send Feedback**. Both are available from the toolbar and Settings. [Apple's review-link example](https://developer.apple.com/documentation/storekit/requesting-app-store-reviews)
