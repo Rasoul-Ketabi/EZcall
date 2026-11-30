@@ -29,7 +29,7 @@ internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Bu
 internal class CallAudio(private val context: Context, private val events: Events) {
     interface Events {
         fun onAudioStatus(status: Status)
-        fun onAudioStarted(attempt: Int, key: ByteArray, pairFrames: Boolean)
+        fun onAudioStarted(attempt: Int, key: ByteArray)
         fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
         fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
         fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray)
@@ -47,13 +47,12 @@ internal class CallAudio(private val context: Context, private val events: Event
     @Volatile var status = Status.NONE
         private set
 
-    private class Stream(val callId: String, val attempt: Int, val payloadLimit: Int, val pairFrames: Boolean) {
+    private class Stream(val callId: String, val attempt: Int, val payloadLimit: Int) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
         val uplink = BleAudioReception()
         var encoder: Opus.Encoder? = null
         var decoder: Opus.Decoder? = null
-        var pendingFrame: ByteArray? = null
         @Volatile var readiness = 0
         @Volatile var activeReadiness = 0
         var open = true
@@ -61,7 +60,7 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun connect(launch: Boolean) = post { ensureLink(launch) }
 
-    fun begin(callId: String, attempt: Int, payloadLimit: Int, pairFrames: Boolean, normal: Boolean,
+    fun begin(callId: String, attempt: Int, payloadLimit: Int, normal: Boolean,
               trial: RealCallAudioTest.Trial?) = post {
         endStream(null)
         val current = ensureLink(launch = true)
@@ -69,7 +68,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
-        stream = Stream(callId, attempt, payloadLimit, pairFrames)
+        stream = Stream(callId, attempt, payloadLimit)
         try {
             val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
             val payload = if (trial == null) byteArrayOf(mode.toByte()) else AudioBridge.trialPayload(trial.id, mode)
@@ -88,7 +87,6 @@ internal class CallAudio(private val context: Context, private val events: Event
         synchronized(audio) {
             audio.readiness = readiness
             audio.activeReadiness = 0
-            audio.pendingFrame = null
         }
         try {
             AudioBridge.write(current.output, AudioBridge.RECEIVER_READY, AudioBridge.tagged(readiness))
@@ -183,9 +181,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         val active = payload.firstOrNull()?.toInt() ?: 0
         synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
-                // Keep paired notifications small enough to avoid splitting over a 251-byte BLE data link.
-                val frameLimit = if (current.pairFrames) minOf(96, (current.payloadLimit - 2) / 2) else current.payloadLimit
-                current.encoder = runCatching { Opus.Encoder(frameLimit) }.getOrNull()
+                current.encoder = runCatching { Opus.Encoder(current.payloadLimit) }.getOrNull()
             }
             if (active and AudioBridge.UPLINK != 0) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
         }
@@ -193,18 +189,13 @@ internal class CallAudio(private val context: Context, private val events: Event
             endStream("Android couldn't start the Opus codec.")
             return
         }
-        events.onAudioStarted(current.attempt, current.key.copyOf(), current.pairFrames)
+        events.onAudioStarted(current.attempt, current.key.copyOf())
     }
 
     private fun encode(current: Stream, readiness: Int, pcm: ByteArray) {
         val packets = synchronized(current) {
             if (!current.open || readiness == 0 || current.readiness != readiness) return
-            val frames = runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
-            if (current.pairFrames) frames.mapNotNull { frame ->
-                val first = current.pendingFrame
-                current.pendingFrame = if (first == null) frame else null
-                first?.let { Wire.AudioSeal.pair(it, frame) }
-            } else frames
+            runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
         }
         for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet))
     }

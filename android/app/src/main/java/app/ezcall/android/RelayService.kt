@@ -205,7 +205,7 @@ internal class RelayService : Service() {
             }
         }
 
-        override fun onAudioStarted(attempt: Int, key: ByteArray, pairFrames: Boolean) {
+        override fun onAudioStarted(attempt: Int, key: ByteArray) {
             handler.post {
                 try {
                     val callId = audioCall ?: return@post
@@ -215,10 +215,7 @@ internal class RelayService : Service() {
                     Log.i("EzcallRelay", "Cellular audio streams opened; offering audio to Receiver")
                     audioPublished = transport?.send(PhoneData.packet("audio_start", callId)
                         .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", true).put("dtmf", true)
-                        .apply {
-                            if (pairFrames) put("audio_pairs", true)
-                            if (audioRouteV2) put("audio_session", attempt)
-                        }) == true
+                        .apply { if (audioRouteV2) put("audio_session", attempt) }) == true
                     if (audioPublished) awaitAudioRoute() else stopAudio()
                 } finally {
                     key.fill(0)
@@ -1105,8 +1102,7 @@ internal class RelayService : Service() {
             CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also { routePlan = it }
         // Reserve the BLE indication slot for call setup while the component opens the SIM route.
         channel.setAudioActive(true)
-        audio.begin(id, audioAttempt, payloadLimit, pairFrames = payloadLimit >= 96 && channel.supportsAudioPairs(),
-            normal = plan.normal, trial = trial)
+        audio.begin(id, audioAttempt, payloadLimit, normal = plan.normal, trial = trial)
         startVisible(RelayState.current.connected)
     }
 
