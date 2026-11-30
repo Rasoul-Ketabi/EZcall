@@ -30,6 +30,10 @@
         AA0000000000000000000074 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000079 /* Localizable.xcstrings */; };
         AA000000000000000000007B /* WidgetConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000007D /* WidgetConnection.swift */; };
         AA000000000000000000007C /* WidgetConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000007D /* WidgetConnection.swift */; };
+        AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A5 /* RelayActivityAttributes.swift */; };
+        AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A5 /* RelayActivityAttributes.swift */; };
+        AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A6 /* RelayStatusWidget.swift */; };
+        AA00000000000000000000A3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -80,6 +84,8 @@
         AA0000000000000000000078 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         AA0000000000000000000079 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
         AA000000000000000000007D /* WidgetConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetConnection.swift; sourceTree = "<group>"; };
+        AA00000000000000000000A5 /* RelayActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayActivityAttributes.swift; sourceTree = "<group>"; };
+        AA00000000000000000000A6 /* RelayStatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusWidget.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -136,6 +142,8 @@
             isa = PBXGroup;
             children = (
                 AA0000000000000000000076 /* EzcallWidgets.swift */,
+                AA00000000000000000000A5 /* RelayActivityAttributes.swift */,
+                AA00000000000000000000A6 /* RelayStatusWidget.swift */,
                 AA0000000000000000000077 /* WidgetDestination.swift */,
                 AA000000000000000000007D /* WidgetConnection.swift */,
                 AA0000000000000000000078 /* Info.plist */,
@@ -212,7 +220,10 @@
         AA0000000000000000000085 /* Resources */ = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (AA0000000000000000000074 /* Localizable.xcstrings in Resources */,);
+            files = (
+                AA0000000000000000000074 /* Localizable.xcstrings in Resources */,
+                AA00000000000000000000A3 /* Assets.xcassets in Resources */,
+            );
             runOnlyForDeploymentPostprocessing = 0;
         };
         AA0000000000000000000022 /* Resources */ = {
@@ -247,6 +258,7 @@
                 AA000000000000000000000D /* EzcallLanguage.swift in Sources */,
                 AA0000000000000000000090 /* SiriShortcuts.swift in Sources */,
                 AA0000000000000000000072 /* WidgetDestination.swift in Sources */,
+                AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */,
                 AA000000000000000000007B /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -257,6 +269,8 @@
             files = (
                 AA0000000000000000000071 /* EzcallWidgets.swift in Sources */,
                 AA0000000000000000000073 /* WidgetDestination.swift in Sources */,
+                AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */,
+                AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */,
                 AA000000000000000000007C /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -278,7 +292,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 47;
+                CURRENT_PROJECT_VERSION = 48;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -291,7 +305,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 47;
+                CURRENT_PROJECT_VERSION = 48;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_COMPILATION_MODE = wholemodule;

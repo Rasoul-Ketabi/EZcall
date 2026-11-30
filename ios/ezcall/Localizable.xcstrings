@@ -1,6 +1,46 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Show Live Status": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "نمایش وضعیت زنده" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إظهار الحالة المباشرة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mostrar estado en directo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Afficher l’état en direct" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Durumu Göster" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Mostra stato in tempo reale" } }
+      }
+    },
+    "Hide Live Status": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پنهان کردن وضعیت زنده" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إخفاء الحالة المباشرة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ocultar estado en directo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Masquer l’état en direct" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Durumu Gizle" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nascondi stato in tempo reale" } }
+      }
+    },
+    "Live Activities Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فعالیت‌های زنده در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأنشطة المباشرة غير متاحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actividades en directo no disponibles" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activités en direct indisponibles" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Etkinlikler Kullanılamıyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attività in tempo reale non disponibili" } }
+      }
+    },
+    "Allow Live Activities for EasyCall in iPhone Settings and try again.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات آیفون، فعالیت‌های زندهٔ ایزی‌کال را فعال کنید و دوباره تلاش کنید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اسمح بالأنشطة المباشرة لـ EasyCall في إعدادات iPhone وحاول مرة أخرى." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permite las actividades en directo para EasyCall en los ajustes del iPhone y vuelve a intentarlo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autorisez les activités en direct pour EasyCall dans les réglages de l’iPhone, puis réessayez." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "iPhone Ayarları’nda EasyCall için Canlı Etkinliklere izin verip tekrar deneyin." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Consenti le attività in tempo reale per EasyCall in Impostazioni di iPhone e riprova." } }
+      }
+    },
     "Appearance": {
       "extractionState": "manual",
       "localizations": {

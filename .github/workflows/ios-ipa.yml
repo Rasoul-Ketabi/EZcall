@@ -28,6 +28,11 @@ jobs:
       - name: Verify CallKit routing
         run: xcrun swift ios/Checks/CallRoutingCheck.swift
 
+      - name: Verify Live Activity state
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcallWidgets/RelayActivityAttributes.swift ios/Checks/LiveStatusCheck.swift -o "$RUNNER_TEMP/ezcall-status-check"
+          "$RUNNER_TEMP/ezcall-status-check"
+
       - name: Build for a physical iPhone
         run: |
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
@@ -43,6 +48,7 @@ jobs:
           test "$(plutil -extract INIntentsSupported.0 raw "$app/Info.plist")" = INStartCallIntent
           test "$(plutil -extract INIntentsRestrictedWhileLocked.0 raw "$app/Info.plist")" = INStartCallIntent
           test -n "$(plutil -extract NSSiriUsageDescription raw "$app/Info.plist")"
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           siri_metadata="$app/Metadata.appintents/extract.actionsdata"
           test -s "$siri_metadata"
           grep -aFq 'CallThroughAndroidIntent' "$siri_metadata"

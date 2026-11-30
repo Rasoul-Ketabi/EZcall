@@ -1,3 +1,4 @@
+import ActivityKit
 import AVFoundation
 import CallKit
 import Combine
@@ -179,7 +180,9 @@ final class RelayController: NSObject, ObservableObject {
     private let logger = Logger(subsystem: "app.xcall.relay", category: "Relay")
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
 
-    @Published private(set) var status = Status.unlinked
+    @Published private(set) var status = Status.unlinked {
+        didSet { refreshLiveStatus() }
+    }
     @Published private(set) var isPaired = false
     @Published private(set) var isPairing = false
     @Published private(set) var data = RelayData()
@@ -199,7 +202,13 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var testing = false
     @Published private(set) var syncing = false
     @Published private(set) var incrementalSync = false
-    @Published private(set) var senderStatus: SenderStatus?
+    @Published private(set) var senderStatus: SenderStatus? {
+        didSet { refreshLiveStatus() }
+    }
+    @Published private(set) var liveStatusActive = false
+    private var liveStatusActivity: Activity<RelayActivityAttributes>?
+    private var liveStatusObserver: Task<Void, Never>?
+    private var liveStatusUpdate: Task<Void, Never>?
     @Published private(set) var networkPending = false
     @Published private(set) var networkFailed = false
     @Published private(set) var alerts = UNAuthorizationStatus.notDetermined
@@ -301,6 +310,7 @@ final class RelayController: NSObject, ObservableObject {
         start()
         protectedDataBecameAvailable()
         refreshAlerts()
+        refreshLiveStatus()
         microphone = AVAudioApplication.shared.recordPermission
         if let recoveryDeadline, ContinuousClock.now >= recoveryDeadline { expireCallRecovery() }
         if peripheral?.state == .disconnected {
@@ -310,6 +320,82 @@ final class RelayController: NSObject, ObservableObject {
         tryConnect()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
+        }
+    }
+
+    func startLiveStatus() -> Bool {
+        guard isPaired, ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+        if liveStatusActivity != nil { return true }
+        do {
+            let activity = try Activity.request(
+                attributes: RelayActivityAttributes(),
+                content: ActivityContent(state: liveStatusState, staleDate: nil),
+                pushType: nil
+            )
+            trackLiveStatus(activity)
+            return true
+        } catch {
+            logger.error("Could not start Live Activity: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    func stopLiveStatus() {
+        guard let activity = liveStatusActivity else { return }
+        clearLiveStatus()
+        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    private var liveStatusState: RelayLiveState {
+        let bluetooth: RelayLiveState.Bluetooth
+        switch manager?.state {
+        case .poweredOn: bluetooth = .on
+        case .poweredOff: bluetooth = .off
+        default: bluetooth = .unknown
+        }
+        return RelayLiveState(isConnected: status == .connected, bluetooth: bluetooth,
+                              batteryPercent: senderStatus?.batteryPercent,
+                              internetEnabled: senderStatus?.internetEnabled)
+    }
+
+    private func trackLiveStatus(_ activity: Activity<RelayActivityAttributes>) {
+        liveStatusActivity = activity
+        liveStatusActive = true
+        liveStatusObserver = Task { [weak self] in
+            for await state in activity.activityStateUpdates {
+                guard let self, self.liveStatusActivity?.id == activity.id else { return }
+                if state == .ended || state == .dismissed {
+                    self.clearLiveStatus()
+                    return
+                }
+            }
+        }
+        refreshLiveStatus()
+    }
+
+    private func clearLiveStatus() {
+        liveStatusObserver?.cancel()
+        liveStatusUpdate?.cancel()
+        liveStatusObserver = nil
+        liveStatusUpdate = nil
+        liveStatusActivity = nil
+        liveStatusActive = false
+    }
+
+    private func refreshLiveStatus() {
+        guard let activity = liveStatusActivity, liveStatusUpdate == nil else { return }
+        liveStatusUpdate = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.liveStatusActivity?.id == activity.id { self.liveStatusUpdate = nil }
+            }
+            var displayed = activity.content.state
+            while !Task.isCancelled, self.liveStatusActivity?.id == activity.id {
+                let next = self.liveStatusState
+                guard next != displayed else { return }
+                await activity.update(ActivityContent(state: next, staleDate: nil))
+                displayed = next
+            }
         }
     }
 
@@ -365,6 +451,7 @@ final class RelayController: NSObject, ObservableObject {
             try LocalVault.removePairing()
             pairing = nil
             isPaired = false
+            stopLiveStatus()
             data = RelayData()
             siriDestination = nil
             EzcallSiriShortcuts.updateAppShortcutParameters()
@@ -818,6 +905,11 @@ final class RelayController: NSObject, ObservableObject {
             indexContacts()
             status = .waiting
             prepareBluetooth()
+            if let activity = Activity<RelayActivityAttributes>.activities.first(where: {
+                $0.activityState == .active || $0.activityState == .stale
+            }) {
+                trackLiveStatus(activity)
+            }
         } catch {
             status = .unavailable
             feedback = "Unlock this iPhone to read the saved link."
@@ -1793,6 +1885,7 @@ final class RelayController: NSObject, ObservableObject {
 
 extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        defer { refreshLiveStatus() }
         guard shouldConnect else {
             if central.state == .poweredOn { central.stopScan() }
             return

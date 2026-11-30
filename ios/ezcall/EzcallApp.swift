@@ -203,6 +203,8 @@ struct EzcallApp: App {
             tab = .recents
         case .messages:
             UIApplication.shared.open(URL(string: "sms:")!)
+        case .status:
+            settings = true
         case nil:
             break
         }
@@ -1393,6 +1395,7 @@ private struct RelaySettings: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var confirmForget = false
+    @State private var showLiveStatusError = false
 
     var body: some View {
         Form {
@@ -1441,6 +1444,23 @@ private struct RelaySettings: View {
                     }
                 }
                 .disabled(relay.status != .connected || relay.networkPending || relay.senderStatus?.internetEnabled == nil)
+                Button {
+                    if relay.liveStatusActive {
+                        relay.stopLiveStatus()
+                    } else if !relay.startLiveStatus() {
+                        showLiveStatusError = true
+                    }
+                } label: {
+                    Label(
+                        relay.liveStatusActive ? LocalizedStringKey("Hide Live Status") : LocalizedStringKey("Show Live Status"),
+                        systemImage: "waveform"
+                    )
+                }
+                .alert("Live Activities Unavailable", isPresented: $showLiveStatusError) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Allow Live Activities for EasyCall in iPhone Settings and try again.")
+                }
             } header: {
                 Text("Sending Phone")
             } footer: {

@@ -1,6 +1,66 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Android Battery": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "باتری اندروید" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بطارية Android" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Batería de Android" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Batterie Android" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Android Pili" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Batteria Android" } }
+      }
+    },
+    "Internet": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "اینترنت" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الإنترنت" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Internet" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Internet" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İnternet" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Internet" } }
+      }
+    },
+    "iPhone Bluetooth": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "بلوتوث آیفون" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "Bluetooth على iPhone" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Bluetooth del iPhone" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Bluetooth de l’iPhone" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "iPhone Bluetooth" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Bluetooth di iPhone" } }
+      }
+    },
+    "On": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "روشن" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "قيد التشغيل" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Activado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activé" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Açık" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attivo" } }
+      }
+    },
+    "Off": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "خاموش" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "متوقف" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Desactivado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Désactivé" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Kapalı" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Disattivato" } }
+      }
+    },
+    "Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "غير متاح" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No disponible" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Indisponible" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Kullanılamıyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Non disponibile" } }
+      }
+    },
     "Calls": {
       "extractionState": "manual",
       "localizations": {

@@ -24,14 +24,30 @@ struct SimLinePicker: View {
                     ForEach(lines) { Text($0.label).tag(Optional($0.id)) }
                 }
             } label: {
-                Label(label, systemImage: "simcard")
-                    .font(.footnote)
-                    .lineLimit(1)
-                    .frame(minHeight: 44)
+                HStack(spacing: 12) {
+                    Image(systemName: "simcard.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                    Text(label)
+                        .font(.body.weight(.semibold))
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .frame(maxWidth: 248, minHeight: 52)
+                .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                .contentShape(Capsule())
             }
+            .menuIndicator(.hidden)
             .disabled(lines.isEmpty)
             .accessibilityLabel(Text("Choose SIM"))
             .accessibilityValue(Text(label))
+            .padding(.vertical, 4)
         }
     }
 }

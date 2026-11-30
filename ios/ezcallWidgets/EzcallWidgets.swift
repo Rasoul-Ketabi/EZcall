@@ -2,6 +2,13 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct EzcallWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        EzcallWidgets()
+        RelayStatusWidget()
+    }
+}
+
 struct EzcallWidgets: Widget {
     var body: some WidgetConfiguration {
         // Keep the Calls kind so widgets placed by earlier versions update in place.
