@@ -33,7 +33,6 @@
         AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A5 /* RelayActivityAttributes.swift */; };
         AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A5 /* RelayActivityAttributes.swift */; };
         AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A6 /* RelayStatusWidget.swift */; };
-        AA00000000000000000000A3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* Assets.xcassets */; };
         AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
         AA00000000000000000000A8 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
 /* End PBXBuildFile section */
@@ -224,10 +223,7 @@
         AA0000000000000000000085 /* Resources */ = {
             isa = PBXResourcesBuildPhase;
             buildActionMask = 2147483647;
-            files = (
-                AA0000000000000000000074 /* Localizable.xcstrings in Resources */,
-                AA00000000000000000000A3 /* Assets.xcassets in Resources */,
-            );
+            files = (AA0000000000000000000074 /* Localizable.xcstrings in Resources */,);
             runOnlyForDeploymentPostprocessing = 0;
         };
         AA0000000000000000000022 /* Resources */ = {

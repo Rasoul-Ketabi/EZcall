@@ -5,7 +5,7 @@ struct RelayStatusBadge: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            mark
+            connectionIcon
             Divider().frame(height: 14).accessibilityHidden(true)
             hotspotIcon
             hotspotLabel.accessibilityHidden(true)
@@ -21,22 +21,13 @@ struct RelayStatusBadge: View {
         .accessibilityElement(children: .combine)
     }
 
-    var mark: some View {
-        Image("CallProviderIcon")
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
+    var connectionIcon: some View {
+        Image(systemName: state.isConnected
+            ? "antenna.radiowaves.left.and.right"
+            : "antenna.radiowaves.left.and.right.slash")
+            .font(.system(size: 17, weight: .semibold))
             .frame(width: 26, height: 26)
-            .foregroundStyle(state.isConnected ? Color.blue : Color.gray)
-            .overlay {
-                if !state.isConnected {
-                    Capsule()
-                        .frame(width: 2, height: 23)
-                        .rotationEffect(.degrees(-45))
-                        .blendMode(.destinationOut)
-                }
-            }
-            .compositingGroup()
+            .foregroundStyle(state.isConnected ? Color.blue : Color.secondary)
             .accessibilityLabel(connection)
     }
 

@@ -22,7 +22,7 @@ struct RelayStatusWidget: Widget {
                         .padding(.top, 6)
                 }
             } compactLeading: {
-                RelayStatusBadge(state: context.state).mark
+                RelayStatusBadge(state: context.state).connectionIcon
             } compactTrailing: {
                 let badge = RelayStatusBadge(state: context.state)
                 ViewThatFits(in: .horizontal) {
@@ -34,7 +34,7 @@ struct RelayStatusWidget: Widget {
                     badge.hotspotIcon
                 }
             } minimal: {
-                RelayStatusBadge(state: context.state).mark
+                RelayStatusBadge(state: context.state).connectionIcon
             }
             .widgetURL(WidgetDestination.status.url)
         }
@@ -44,7 +44,7 @@ struct RelayStatusWidget: Widget {
         let badge = RelayStatusBadge(state: state)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                badge.mark.accessibilityHidden(true)
+                badge.connectionIcon.accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("EasyCall")
                         .font(.caption.weight(.semibold))
@@ -65,7 +65,7 @@ struct RelayStatusWidget: Widget {
     private func header(_ state: RelayLiveState) -> some View {
         let badge = RelayStatusBadge(state: state)
         return HStack(spacing: 6) {
-            badge.mark.accessibilityHidden(true)
+            badge.connectionIcon.accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("EasyCall").font(.headline)
                 badge.connection.font(.caption).foregroundStyle(.secondary)
