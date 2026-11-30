@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.KeyguardManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -39,10 +38,10 @@ import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
-import androidx.core.content.FileProvider
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
@@ -73,12 +72,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
 import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
-import java.io.File
 import java.text.NumberFormat
 import java.util.Date
 import kotlin.concurrent.thread
@@ -171,7 +165,22 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var featureStatus: TextView
     private lateinit var adapter: Rows
     private var secret: ByteArray? = null
-    private var cameraFile: File? = null
+    private val scanner = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        when (result.resultCode) {
+            RESULT_OK -> receiveQr(result.data?.getByteArrayExtra(PairingScannerActivity.CREDENTIAL))
+            PairingScannerActivity.CHOOSE_PHOTO -> choosePhoto()
+        }
+    }
+    private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            openScanner()
+        } else {
+            MaterialAlertDialogBuilder(this).setMessage(R.string.r_scan_camera_permission)
+                .setPositiveButton(R.string.r_choose_qr) { _, _ -> choosePhoto() }
+                .setNeutralButton(R.string.ez_settings) { _, _ -> openAppSettings() }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
+    }
     private var micAction: ((Boolean) -> Unit)? = null
     private var dialDialog: BottomSheetDialog? = null
     private var activeTab = Destination.CALLS
@@ -220,7 +229,6 @@ open class ReceiverActivity : AppCompatActivity() {
         support = Support(this)
         pairKey = PairKey(this)
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
-        cameraFile = savedInstanceState?.getString("camera")?.let(::File)
         awaitingPair = savedInstanceState?.getBoolean("awaitingPair") == true
         setupAlerts = savedInstanceState?.getBoolean("setupAlerts") == true
         nearbyDenied = savedInstanceState?.getBoolean("nearbyDenied") == true
@@ -556,7 +564,6 @@ open class ReceiverActivity : AppCompatActivity() {
         outState.putInt("tab", activeTab.ordinal)
         outState.putIntArray("scrollPositions", scrollPositions)
         outState.putIntArray("scrollOffsets", scrollOffsets)
-        outState.putString("camera", cameraFile?.path)
         outState.putBoolean("settings", settingsBack.isEnabled)
         outState.putBoolean("alerts", alertsOpen)
         outState.putBoolean("audioTest", audioTestOpen)
@@ -1729,24 +1736,11 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private fun camera() {
         statusOverride = null
-        val captured = runCatching {
-            val directory = cacheDir.resolve("qr").apply { mkdirs() }
-            val photo = File.createTempFile("pairing-", ".jpg", directory)
-            cameraFile = photo
-            val uri = FileProvider.getUriForFile(this, "app.ezcall.receiver.qr", photo)
-            startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                clipData = ClipData.newRawUri(getString(R.string.r_pairing_photo), uri)
-                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }, CAMERA)
-        }.isSuccess
-        if (!captured) {
-            cameraFile?.delete()
-            cameraFile = null
-            statusOverride = getString(R.string.r_camera_unavailable)
-            render()
-        }
+        if (checkSelfPermission(permission.CAMERA) == PackageManager.PERMISSION_GRANTED) openScanner()
+        else cameraPermission.launch(permission.CAMERA)
     }
+
+    private fun openScanner() = scanner.launch(Intent(this, PairingScannerActivity::class.java))
 
     private fun choosePhoto() {
         statusOverride = null
@@ -1761,41 +1755,39 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
-    @Deprecated("Activity results for external camera and image picker")
+    @Deprecated("Activity result for the image picker")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != CAMERA && requestCode != PHOTO) return
-        val photo = if (requestCode == CAMERA) cameraFile.also { cameraFile = null } else null
-        val uri = if (requestCode == PHOTO) data?.data else photo?.let(Uri::fromFile)
-        if (resultCode != RESULT_OK || uri == null) {
-            photo?.delete()
-            return
-        }
+        if (requestCode != PHOTO || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
         openingQR = true
         render()
         thread(name = "ezcall-qr") {
             val credential = runCatching { decode(uri) }.getOrNull()
-            photo?.delete()
             runOnUiThread {
                 if (isDestroyed) {
                     credential?.fill(0)
                     return@runOnUiThread
                 }
                 openingQR = false
-                if (credential == null) {
-                    statusOverride = getString(R.string.r_no_code)
-                } else {
-                    secret?.fill(0)
-                    secret = credential
-                    when {
-                        ReceiverService.hasNearby(this) -> beginPairing()
-                        nearbyDenied && !shouldShowRequestPermissionRationale(permission.BLUETOOTH_CONNECT) -> openAppSettings()
-                        else -> requestNearby()
-                    }
-                }
-                render()
+                receiveQr(credential)
             }
         }
+    }
+
+    private fun receiveQr(credential: ByteArray?) {
+        if (credential == null) {
+            statusOverride = getString(R.string.r_no_code)
+        } else {
+            secret?.fill(0)
+            secret = credential
+            when {
+                ReceiverService.hasNearby(this) -> beginPairing()
+                nearbyDenied && !shouldShowRequestPermissionRationale(permission.BLUETOOTH_CONNECT) -> openAppSettings()
+                else -> requestNearby()
+            }
+        }
+        render()
     }
 
     private fun decode(uri: Uri): ByteArray? {
@@ -1809,9 +1801,7 @@ open class ReceiverActivity : AppCompatActivity() {
         try {
             val pixels = IntArray(image.width * image.height)
             image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-            val source = RGBLuminanceSource(image.width, image.height, pixels)
-            val code = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)), mapOf(DecodeHintType.TRY_HARDER to true))
-            return PairKey.parseQr(code.text)
+            return decodePairingQr(RGBLuminanceSource(image.width, image.height, pixels))
         } finally {
             image.recycle()
         }
@@ -2057,7 +2047,6 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun TextView.singleLine() = apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
 
     companion object {
-        private const val CAMERA = 101
         private const val PHOTO = 102
         private const val NEARBY = 103
         private const val NOTIFICATIONS = 104
