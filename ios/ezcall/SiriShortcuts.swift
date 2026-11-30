@@ -3,11 +3,15 @@ import Contacts
 import Foundation
 import Intents
 
+enum SiriDestination: Equatable {
+    case call, message
+}
+
 struct EzcallSiriShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: CallThroughAndroidIntent(),
-            phrases: ["Android call in \(.applicationName)", "Make a call with \(.applicationName)"],
+            phrases: ["Android call in \(.applicationName)"],
             shortTitle: "Call Through Android",
             systemImageName: "phone.fill"
         )
@@ -17,6 +21,44 @@ struct EzcallSiriShortcuts: AppShortcutsProvider {
             shortTitle: "Send Android SMS",
             systemImageName: "message.fill"
         )
+        AppShortcut(
+            intent: ChooseCallRecipientIntent(),
+            phrases: ["Make a call with \(.applicationName)"],
+            shortTitle: "Choose Who to Call",
+            systemImageName: "person.crop.circle"
+        )
+        AppShortcut(
+            intent: ComposeAndroidSMSIntent(),
+            phrases: ["Send a message with \(.applicationName)"],
+            shortTitle: "New Message",
+            systemImageName: "square.and.pencil"
+        )
+    }
+}
+
+struct ChooseCallRecipientIntent: AppIntent {
+    static let title: LocalizedStringResource = "Choose Who to Call"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        RelayController.shared.siriDestination = .call
+        return .result(dialog: "Choose a contact to call in EasyCall.")
+    }
+}
+
+struct ComposeAndroidSMSIntent: AppIntent {
+    static let title: LocalizedStringResource = "New Message"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        RelayController.shared.siriDestination = .message
+        return .result(dialog: "Choose a recipient and write your message in EasyCall.")
     }
 }
 

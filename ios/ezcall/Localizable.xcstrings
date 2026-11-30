@@ -13535,6 +13535,126 @@
           }
         }
       }
+    },
+    "Choose Who to Call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتخاب مخاطب تماس"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر من تريد الاتصال به"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir a quién llamar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir qui appeler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli chi chiamare"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aranacak kişiyi seç"
+          }
+        }
+      }
+    },
+    "Choose a contact to call in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در EasyCall یک مخاطب برای تماس انتخاب کن."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر جهة اتصال للاتصال بها في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un contacto para llamar en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisis un contact à appeler dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un contatto da chiamare in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall’da aramak istediğin kişiyi seç."
+          }
+        }
+      }
+    },
+    "Choose a recipient and write your message in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در EasyCall گیرنده را انتخاب کن و پیامت را بنویس."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر المستلم واكتب رسالتك في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un destinatario y escribe tu mensaje en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisis un destinataire et écris ton message dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un destinatario e scrivi il messaggio in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall’da alıcıyı seçip mesajını yaz."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

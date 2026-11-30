@@ -22,6 +22,8 @@ struct EzcallApp: App {
     @State private var lastCallTab = HomeTab.recents
     @State private var callListID = UUID()
     @State private var messagePath: [MessageDestination] = []
+    @State private var composingMessage = false
+    @State private var choosingCallRecipient = false
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
@@ -53,10 +55,15 @@ struct EzcallApp: App {
                 .onContinueUserActivity("INStartCallIntent", perform: redial)
                 .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
                 .onChange(of: relay.smsNotificationDestination, initial: true) { openSMSNotificationIfReady() }
+                .onChange(of: relay.siriDestination, initial: true) { openSiriDestinationIfReady() }
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                     openSMSNotificationIfReady()
+                    openSiriDestinationIfReady()
                 }
-                .onChange(of: setupComplete) { openSMSNotificationIfReady() }
+                .onChange(of: setupComplete) {
+                    openSMSNotificationIfReady()
+                    openSiriDestinationIfReady()
+                }
                 .task(id: scenePhase) {
                     guard scenePhase == .active else { return }
                     while !Task.isCancelled {
@@ -91,6 +98,7 @@ struct EzcallApp: App {
                 relay.becameActive()
                 dialRecentIfReady()
                 openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
                 presentVisibleCall()
             } else if scenePhase == .background {
                 scheduleRefresh()
@@ -102,8 +110,11 @@ struct EzcallApp: App {
                 settings = false
                 pendingRedial = nil
                 tab = .recents
+                composingMessage = false
+                choosingCallRecipient = false
             } else {
                 openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
             }
         }
     }
@@ -124,6 +135,28 @@ struct EzcallApp: App {
         tab = .messages
         messagePath = [destination]
         relay.consumeSMSNotification(messageID)
+    }
+
+    private func openSiriDestinationIfReady() {
+        guard scenePhase == .active, relay.isPaired, setupComplete,
+              UIApplication.shared.isProtectedDataAvailable,
+              let destination = relay.siriDestination else { return }
+        if settings {
+            settings = false
+            return
+        }
+        if composingMessage && destination == .call { return }
+        relay.siriDestination = nil
+        switch destination {
+        case .call:
+            choosingCallRecipient = true
+            tab = .contacts
+        case .message:
+            if let id = relay.phoneCall?.id { minimizedCall = id }
+            tab = .messages
+            if !composingMessage { messagePath = [] }
+            composingMessage = true
+        }
     }
 
     private func openWidget(_ url: URL) {
@@ -159,8 +192,9 @@ struct EzcallApp: App {
             }
             .onChange(of: tab) { _, selected in
                 if selected != .messages { lastCallTab = selected }
+                if selected != .contacts { choosingCallRecipient = false }
             }
-            .sheet(isPresented: $settings) {
+            .sheet(isPresented: $settings, onDismiss: openSiriDestinationIfReady) {
                 NavigationStack { RelaySettings(relay: relay) }
             }
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
@@ -281,13 +315,24 @@ struct EzcallApp: App {
                     .homeActions(settings: openSettings, messages: { tab = .messages }) }
                 .id(callListID)
         case .contacts:
-            NavigationStack { ContactsView(relay: relay).homeActions(settings: openSettings) }
+            NavigationStack {
+                if choosingCallRecipient {
+                    ContactNumberPicker(contacts: relay.data.contacts) { number in
+                        choosingCallRecipient = false
+                        if let number { relay.dial(number) }
+                    }
+                } else {
+                    ContactsView(relay: relay).homeActions(settings: openSettings)
+                }
+            }
         case .search:
             NavigationStack { ContactsView(relay: relay, searchesCalls: true)
                     .homeActions(settings: openSettings, messages: { tab = .messages }) }
         case .messages:
             NavigationStack(path: $messagePath) {
-                MessagesView(relay: relay) { tab = lastCallTab }
+                MessagesView(relay: relay, composing: $composingMessage, composerDismissed: openSiriDestinationIfReady) {
+                    tab = lastCallTab
+                }
                     .homeActions(settings: openSettings)
             }
         }
@@ -1047,29 +1092,7 @@ private struct KeypadView: View {
     }
 
     private func loadPhoneContacts() async {
-        let fetched = await Task.detached(priority: .userInitiated) {
-            let status = CNContactStore.authorizationStatus(for: .contacts)
-            if status != .authorized {
-                guard #available(iOS 18, *), status == .limited else { return [RelayContact]() }
-            }
-            let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
-                        CNContactPhoneNumbersKey as NSString]
-            let request = CNContactFetchRequest(keysToFetch: keys)
-            request.sortOrder = .userDefault
-            var contacts: [RelayContact] = []
-            do {
-                try CNContactStore().enumerateContacts(with: request) { contact, _ in
-                    let numbers = contact.phoneNumbers.map { $0.value.stringValue }
-                    guard !numbers.isEmpty else { return }
-                    contacts.append(RelayContact(id: "iphone:" + contact.identifier,
-                                                 name: CNContactFormatter.string(from: contact, style: .fullName) ?? "",
-                                                 numbers: numbers))
-                }
-                return contacts
-            } catch {
-                return []
-            }
-        }.value
+        let fetched = await fetchPhoneContacts()
         if !Task.isCancelled, scenePhase == .active { phoneContacts = fetched }
     }
 

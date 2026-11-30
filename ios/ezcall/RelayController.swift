@@ -217,6 +217,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var outgoingSMS: OutgoingSMS?
     /// A one-off problem the person should see now, such as a call that couldn't start.
     @Published var notice: String?
+    @Published var siriDestination: SiriDestination?
 
     struct OutgoingSMS: Equatable {
         let id: String
