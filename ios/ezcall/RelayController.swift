@@ -366,6 +366,8 @@ final class RelayController: NSObject, ObservableObject {
             pairing = nil
             isPaired = false
             data = RelayData()
+            siriDestination = nil
+            EzcallSiriShortcuts.updateAppShortcutParameters()
             namedContacts.removeAll()
             namedSuffixes.removeAll()
             outgoingSMS = nil
@@ -582,6 +584,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func callHangUp(_ id: UUID) {
+        if data.declineRingingCall(id.uuidString.lowercased()) { persist() }
         if handshake != .authenticated, callReconnecting,
            sentOutgoingCall?.id == id || activeCall.flatMap({ UUID(uuidString: $0.id) }) == id,
            let recoveryDeadline {
@@ -1662,6 +1665,7 @@ final class RelayController: NSObject, ObservableObject {
                 if let suffix = Self.suffixKey(key), namedSuffixes[suffix] == nil { namedSuffixes[suffix] = contact.name }
             }
         }
+        EzcallSiriShortcuts.updateAppShortcutParameters()
     }
 
     /// Matches national and international forms of a number, such as 0912… and +98912….

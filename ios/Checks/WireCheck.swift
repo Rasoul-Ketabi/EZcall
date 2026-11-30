@@ -92,6 +92,27 @@ struct WireCheck {
         try check(saved.messages == [message] && saved.contacts == [contact] && saved.calls.map(\.state) == [.ended, .ended],
                   "Saved data retains all categories and deduplicates exact records")
 
+        func ringing(_ id: String, date: Double) -> RelayCall {
+            RelayCall(id: id, address: "1234567", date: date, state: .ringing, simulated: nil, test_audio_confirmation: nil)
+        }
+        let unanswered = ringing("unanswered", date: 3)
+        let declined = ringing("declined", date: 4)
+        let interrupted = ringing("interrupted", date: 5)
+        data.update(unanswered)
+        data.update(unanswered.ended)
+        data.update(unanswered.ended)
+        data.update(declined)
+        try check(data.declineRingingCall(declined.id), "A local decline is recorded while the call is ringing")
+        data.update(declined.ended)
+        data.update(interrupted)
+        try check(data.endCalls(matching: interrupted.id), "A disconnected call is closed locally")
+        data.update(current)
+        data.update(ringing(current.id, date: current.date))
+        data.update(current.ended)
+        let restoredCalls = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(data))
+        try check(restoredCalls.missedCalls.map(\.id) == [unanswered.id],
+                  "Only an observed unanswered call is offered for callback after restoring the history")
+
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)
         var inbox = try JSONDecoder().decode(RelayData.self, from: oldCache)
         let multipart = RelaySMS(id: "multipart", address: "synthetic", body: ["Test ", "message"].joined(),

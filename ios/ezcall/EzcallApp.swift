@@ -21,6 +21,9 @@ struct EzcallApp: App {
     @State private var tab = HomeTab.recents
     @State private var lastCallTab = HomeTab.recents
     @State private var callListID = UUID()
+    @State private var showsMissedCalls = false
+    @State private var contactQuery = ""
+    @State private var searchListID = UUID()
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
     @State private var choosingCallRecipient = false
@@ -72,6 +75,8 @@ struct EzcallApp: App {
                 settings = false
                 pendingRedial = nil
                 tab = .recents
+                showsMissedCalls = false
+                contactQuery = ""
                 composingMessage = false
                 choosingCallRecipient = false
             } else {
@@ -151,7 +156,7 @@ struct EzcallApp: App {
             settings = false
             return
         }
-        if composingMessage && destination == .call { return }
+        if composingMessage && destination != .message { return }
         relay.siriDestination = nil
         switch destination {
         case .call:
@@ -162,6 +167,16 @@ struct EzcallApp: App {
             tab = .messages
             if !composingMessage { messagePath = [] }
             composingMessage = true
+        case .missedCalls:
+            if let id = relay.phoneCall?.id { minimizedCall = id }
+            showsMissedCalls = true
+            callListID = UUID()
+            tab = .recents
+        case .search(let name):
+            if let id = relay.phoneCall?.id { minimizedCall = id }
+            contactQuery = name
+            searchListID = UUID()
+            tab = .search
         }
     }
 
@@ -169,6 +184,7 @@ struct EzcallApp: App {
         switch WidgetDestination(rawValue: url.absoluteString) {
         case .calls:
             settings = false
+            showsMissedCalls = false
             callListID = UUID()
             tab = .recents
         case .messages:
@@ -317,7 +333,7 @@ struct EzcallApp: App {
         case .keypad:
             KeypadView(relay: relay)
         case .recents:
-            NavigationStack { RecentsView(relay: relay, openSettings: openSettings)
+            NavigationStack { RecentsView(relay: relay, showsMissedCalls: $showsMissedCalls, openSettings: openSettings)
                     .homeActions(settings: openSettings, messages: { tab = .messages }) }
                 .id(callListID)
         case .contacts:
@@ -332,8 +348,9 @@ struct EzcallApp: App {
                 }
             }
         case .search:
-            NavigationStack { ContactsView(relay: relay, searchesCalls: true)
+            NavigationStack { ContactsView(relay: relay, searchesCalls: true, search: $contactQuery)
                     .homeActions(settings: openSettings, messages: { tab = .messages }) }
+                .id(searchListID)
         case .messages:
             NavigationStack(path: $messagePath) {
                 MessagesView(relay: relay, composing: $composingMessage, composerDismissed: openSiriDestinationIfReady) {
@@ -420,18 +437,24 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        EzcallSiriShortcuts.updateAppShortcutParameters()
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "relay-sms", actions: [], intentIdentifiers: [],
                                    hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: [])
         ])
         RelayController.shared.start()
+        EzcallSiriShortcuts.updateAppShortcutParameters()
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshSiriContacts(_:)),
+                                               name: .CNContactStoreDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(coverScene(_:)),
                                                name: UIScene.willDeactivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealScene(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
         return true
+    }
+
+    @objc private func refreshSiriContacts(_ notification: Notification) {
+        EzcallSiriShortcuts.updateAppShortcutParameters()
     }
 
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
@@ -709,6 +732,7 @@ private struct SetupPermissionsView: View {
 @MainActor
 private struct RecentsView: View {
     @ObservedObject var relay: RelayController
+    @Binding var showsMissedCalls: Bool
     let openSettings: () -> Void
     @State private var detail: CallDetail?
     @State private var showStatus = false
@@ -728,7 +752,8 @@ private struct RecentsView: View {
     private var groups: [CallGroup] {
         let calendar = Calendar.current
         var groups: [[RelayCall]] = []
-        for call in relay.data.calls.sorted(by: { $0.date > $1.date }) {
+        let calls = showsMissedCalls ? relay.data.missedCalls : relay.data.calls.sorted(by: { $0.date > $1.date })
+        for call in calls {
             if let last = groups.last?.last, last.address == call.address, last.state == .ended,
                call.state == .ended, calendar.isDate(last.timestamp, inSameDayAs: call.timestamp) {
                 groups[groups.count - 1].append(call)
@@ -749,13 +774,24 @@ private struct RecentsView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if relay.data.calls.isEmpty {
+            if showsMissedCalls && groups.isEmpty {
+                ContentUnavailableView("No Missed Calls", systemImage: "phone.arrow.down.left")
+            } else if groups.isEmpty {
                 ContentUnavailableView("No Calls", systemImage: "clock",
                     description: Text("Calls from your Android will appear here."))
             }
         }
-        .navigationTitle("Calls")
+        .navigationTitle(showsMissedCalls ? LocalizedStringKey("Missed Calls") : LocalizedStringKey("Calls"))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsMissedCalls {
+                ToolbarItem(placement: .principal) {
+                    Menu("Missed Calls") {
+                        Button("All Calls") { showsMissedCalls = false }
+                    }
+                }
+            }
+        }
         .navigationDestination(item: $detail) { detail in card(for: detail) }
         .task(id: relay.status == .connected) {
             // Launch and short reconnects stay quiet; only a lasting problem shows the status row.
@@ -1201,16 +1237,26 @@ private struct KeypadView: View {
 private struct ContactsView: View {
     @ObservedObject var relay: RelayController
     var searchesCalls = false
-    @State private var search = ""
+    @Binding var search: String
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var phoneContacts: [RelayContact] = []
     @State private var selectedContact: ContactRoute?
 
     private struct ContactRoute: Hashable {
         let id: String
     }
 
+    init(relay: RelayController, searchesCalls: Bool = false, search: Binding<String> = .constant("")) {
+        self.relay = relay
+        self.searchesCalls = searchesCalls
+        self._search = search
+    }
+
+    private var contacts: [RelayContact] { phoneContacts + relay.data.contacts }
+
     private var visibleContacts: [RelayContact] {
-        if search.isEmpty { return relay.data.contacts }
-        return relay.data.contacts.filter { contact in
+        if search.isEmpty { return contacts }
+        return contacts.filter { contact in
             contact.name.localizedCaseInsensitiveContains(search) ||
             contact.numbers.contains { $0.localizedCaseInsensitiveContains(search) }
         }
@@ -1219,6 +1265,14 @@ private struct ContactsView: View {
     var body: some View {
         if searchesCalls {
             contactList.searchable(text: $search, prompt: "Search")
+                .task(id: scenePhase) {
+                    guard scenePhase == .active else {
+                        phoneContacts = []
+                        return
+                    }
+                    let fetched = await fetchPhoneContacts()
+                    if !Task.isCancelled { phoneContacts = fetched }
+                }
         } else {
             contactList
         }
@@ -1295,7 +1349,7 @@ private struct ContactsView: View {
         .navigationTitle(searchesCalls ? LocalizedStringKey("Search") : LocalizedStringKey("Contacts"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedContact) { route in
-            if let contact = relay.data.contacts.first(where: { $0.id == route.id }) {
+            if let contact = contacts.first(where: { $0.id == route.id }) {
                 ContactCard(relay: relay, name: contact.name.isEmpty ? nil : contact.name,
                             numbers: Array(Set(contact.numbers)).sorted())
             }

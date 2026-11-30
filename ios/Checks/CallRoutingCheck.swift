@@ -127,5 +127,12 @@ expectOrder(openSiri, "UIApplication.shared.isProtectedDataAvailable", "relay.si
 expectOrder(openSiri, "case .call:", "choosingCallRecipient = true")
 expectOrder(openSiri, "case .message:", "composingMessage = true")
 expect(app, "if let number { relay.dial(number) }")
+let callback = method(siri, "struct CallBackMissedCallIntent: AppIntent")
+expectOrder(callback, "relay.data.missedCalls.first", "try await requestConfirmation")
+expectOrder(callback, "try await requestConfirmation", "relay.dial(number)")
+let connectionTest = method(siri, "struct CheckAndroidConnectionIntent: AppIntent")
+expectOrder(connectionTest, "relay.testConnection()", "relay.testResult")
+expectOrder(openSiri, "case .missedCalls:", "showsMissedCalls = true")
+expectOrder(openSiri, "case .search(let name):", "contactQuery = name")
 
 print("Call routing checks passed.")

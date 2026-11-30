@@ -32,12 +32,13 @@ struct RelayCall: Codable, Identifiable, Hashable {
     let state: State
     let simulated: Bool?
     let test_audio_confirmation: Bool?
+    var missed: Bool? = nil
 
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
 
     var ended: RelayCall {
         RelayCall(id: id, address: address, date: date, state: .ended, simulated: simulated,
-                  test_audio_confirmation: test_audio_confirmation)
+                  test_audio_confirmation: test_audio_confirmation, missed: missed)
     }
 }
 
@@ -82,10 +83,30 @@ struct RelayData: Codable {
         smsImportComplete = nil
     }
 
-    mutating func update(_ call: RelayCall) {
+    var missedCalls: [RelayCall] {
+        calls.filter { $0.state == .ended && $0.missed == true }.sorted { $0.date > $1.date }
+    }
+
+    mutating func update(_ incoming: RelayCall) {
+        var call = incoming
+        let previous = calls.first { $0.id == call.id }
+        switch call.state {
+        case .ended:
+            call.missed = previous?.missed == true || (previous?.state == .ringing && previous?.missed != false)
+        case .ringing:
+            call.missed = previous?.missed == false || previous?.state == .active || previous?.state == .dialing ? false : nil
+        case .active, .dialing:
+            call.missed = nil
+        }
         calls.removeAll { $0.id == call.id }
         calls.insert(call, at: 0)
         if calls.count > 100 { calls.removeLast() }
+    }
+
+    mutating func declineRingingCall(_ id: String) -> Bool {
+        guard let index = calls.firstIndex(where: { $0.id == id && $0.state == .ringing }) else { return false }
+        calls[index].missed = false
+        return true
     }
 
     mutating func replaceContacts(_ contacts: [RelayContact]) {

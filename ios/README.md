@@ -38,6 +38,11 @@ Open EasyCall once after installing or updating it. With Siri set to English, yo
 
 Say **“Hey Siri, make a call with EasyCall”** to open a contact picker. Tap a number to call it through Android. Say **“Hey Siri, send a message with EasyCall”** to open a new SMS. Choose a contact or enter a number, then write and send the message. The picker shows shared Android contacts and iPhone contacts you’ve allowed EasyCall to access.
 
+- **“Show my missed calls in EasyCall”** opens the missed-call list. EasyCall records missed calls it sees ringing and ending unanswered over the relay.
+- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android.
+- **“Check my Android connection with EasyCall”** runs the same Bluetooth round-trip test as Settings and reports the result.
+- **“Find Sara in EasyCall”** searches contacts by name. You can also say **“Find a contact in EasyCall”** and give the name when Siri asks. Open EasyCall once after changing contact access or syncing contacts so Siri can refresh the available names.
+
 If Siri says it can’t access EasyCall, check the app’s access under **Settings → Siri** (or **Apple Intelligence & Siri**) **→ Apps → EasyCall**. On iOS 27, check **Settings → Siri → Excluded Apps**. You can also open **Shortcuts**, find **EasyCall** and run **Call Through Android** or **Send Android SMS** to check that the action is available. [Apple’s Siri settings guide](https://support.apple.com/guide/iphone/change-siri-settings-iphc28624b81abc/ios)
 
 To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, search for **ezcall**, and add **Calls & Messages**. Tap the phone icon to open the call list in ezcall or the message icon to open the iPhone’s Messages app. The widget shows the last reported Android connection status below the shortcuts. If the previous standalone **Messages** widget is still on the Home Screen after updating, remove it.
