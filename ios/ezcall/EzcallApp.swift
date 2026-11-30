@@ -29,6 +29,7 @@ struct EzcallApp: App {
     @State private var choosingCallRecipient = false
     @State private var pendingCallbackNumber: String?
     @AppStorage("setupComplete") private var setupComplete = false
+    @AppStorage("ezcall.minimumSupportedBuild") private var minimumSupportedBuild = 0
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -89,6 +90,38 @@ struct EzcallApp: App {
     }
 
     private var windowContent: some View {
+        ZStack {
+            if updateRequired {
+                RequiredUpdateView()
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
+                    }
+            } else {
+                availableContent
+            }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active,
+                  let minimum = await IOSUpdatePolicy.fetchMinimumSupportedBuild(),
+                  !Task.isCancelled else { return }
+            minimumSupportedBuild = minimum
+        }
+        .onChange(of: updateRequired) {
+            guard updateRequired else { return }
+            pendingRedial = nil
+            pendingCallbackNumber = nil
+        }
+        .environment(\.locale, language.locale)
+        .environment(\.layoutDirection, language.direction)
+        .preferredColorScheme(appearance.colorScheme)
+    }
+
+    private var updateRequired: Bool {
+        IOSUpdatePolicy.requiresUpdate(installedBuild: IOSUpdatePolicy.installedBuild,
+                                       minimumSupportedBuild: minimumSupportedBuild)
+    }
+
+    private var availableContent: some View {
         routedContent
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
@@ -116,9 +149,6 @@ struct EzcallApp: App {
             } message: { number in
                 Text(number)
             }
-            .environment(\.locale, language.locale)
-            .environment(\.layoutDirection, language.direction)
-            .preferredColorScheme(appearance.colorScheme)
     }
 
     private var callbackShown: Binding<Bool> {
@@ -150,7 +180,7 @@ struct EzcallApp: App {
     }
 
     private func openSMSNotificationIfReady() {
-        guard scenePhase == .active, relay.isPaired, setupComplete,
+        guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
               UIApplication.shared.isProtectedDataAvailable,
               let destination = relay.smsNotificationDestination, let messageID = destination.messageID else { return }
         settings = false
@@ -161,7 +191,7 @@ struct EzcallApp: App {
     }
 
     private func openSiriDestinationIfReady() {
-        guard scenePhase == .active, relay.isPaired, setupComplete,
+        guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
               UIApplication.shared.isProtectedDataAvailable,
               let destination = relay.siriDestination else { return }
         if settings {
@@ -263,6 +293,7 @@ struct EzcallApp: App {
     }
 
     private func redial(_ activity: NSUserActivity) {
+        guard !updateRequired else { return }
         let handle: INPersonHandle?
         switch activity.interaction?.intent {
         case let intent as INStartCallIntent:
@@ -290,7 +321,7 @@ struct EzcallApp: App {
     }
 
     private func dialRecentIfReady() {
-        guard let redial = pendingRedial else { return }
+        guard !updateRequired, let redial = pendingRedial else { return }
         if ContinuousClock.now >= redial.deadline {
             pendingRedial = nil
             showRedialFailure("Connect to Android and turn on Call control, then try again.")
@@ -1545,6 +1576,11 @@ private struct RelaySettings: View {
                     }
                 }
                 AppReviewLink()
+                Link(destination: IOSUpdatePolicy.testFlightURL) {
+                    Label("EasyCall on TestFlight", systemImage: "arrow.down.circle")
+                }
+            } footer: {
+                Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
             }
 
             Section {
@@ -1683,5 +1719,44 @@ private struct AppReviewLink: View {
                 Label("Send Feedback", systemImage: "text.bubble")
             }
         }
+    }
+}
+
+private struct RequiredUpdateView: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 16) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.largeTitle)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+
+                    Text("Update Required")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Install the latest beta to keep using EasyCall.")
+                        .foregroundStyle(.secondary)
+
+                    ProminentButton(title: "Update in TestFlight") {
+                        openURL(IOSUpdatePolicy.testFlightURL)
+                    }
+                    Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(maxWidth: 380)
+                .background(Color(uiColor: .secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 28))
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
 }
