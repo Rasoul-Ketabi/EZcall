@@ -39,6 +39,12 @@ Once the receiving phone is connected, open **Audio**, tap **Start test**, and c
 
 The sender’s **Test report** shows the outgoing test tone and the microphone audio it receives. Android Receiver shows its microphone and incoming audio. Speak after the tones. The apps report the test result automatically after Android plays the tone and returned microphone signal. For device diagnostics, capture logs on both phones with the `EzcallTestCall` Logcat tag and match the test IDs. Each phone uses its own elapsed-time clock. `ECHO_PLAYED` means the Receiver’s Android playback position advanced past non-silent returned microphone audio. Physical audibility depends on the output device and volume.
 
+### Compare Bluetooth audio packet sizes
+
+Run both simulated audio tests under **Audio → Start test** with the same paired devices and position. The 20 ms choice sends one Opus frame per notification. The 40 ms choice sends two frames per notification when the receiver and negotiated payload support them. Both use the same test cue and encoder limit. The microphone always sends 20 ms packets.
+
+Compare the Sender and Receiver reports. Queue P95 and maximum use the transmitting device's clock and cover packet readiness to local GATT submission. In 40 ms mode the Sender also reports the separate wait to assemble two frames for the cue. Sequence gaps count missing packets between authenticated packets. They can include transmitter queue drops and exclude unobserved edges, so compare those separately from local write results. The reports contain no recording of the conversation.
+
 ## Wireless debugging
 
 1. Connect Android to Wi-Fi and enable Developer options. In ezcall, open **Settings** and tap **Pair with Wireless debugging** and allow notifications if prompted.

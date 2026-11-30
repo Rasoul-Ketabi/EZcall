@@ -1269,22 +1269,25 @@ class MainActivity : AppCompatActivity() {
                 display.canSimulate -> R.string.s_ui_test_ready
                 else -> R.string.s_ui_test_connect
             }
-            val title = getString(R.string.s_simulate)
             val description = getString(status)
-            val simulation = if (display.canSimulate && display.report?.inProgress != true) {
-                settingsRow(R.drawable.ic_headset, title, description) {
-                    dialog.dismiss()
-                    if (RelayState.simulateCall?.invoke() == true) {
-                        testRequestFailed = false
-                        showTestRun = true
-                        renderPage()
-                    } else {
-                        testRequestFailed = true
-                        renderTest()
+            for (paired in listOf(false, true)) {
+                val period = if (paired) 40 else 20
+                val title = "${getString(R.string.s_simulate)} · $period ms"
+                val simulation = if (display.canSimulate && display.report?.inProgress != true) {
+                    settingsRow(R.drawable.ic_headset, title, description) {
+                        dialog.dismiss()
+                        if (RelayState.simulateCall?.invoke(paired) == true) {
+                            testRequestFailed = false
+                            showTestRun = true
+                            renderPage()
+                        } else {
+                            testRequestFailed = true
+                            renderTest()
+                        }
                     }
-                }
-            } else statusRow(R.drawable.ic_headset, title, description)
-            addView(simulation.view, space())
+                } else statusRow(R.drawable.ic_headset, title, description)
+                addView(simulation.view, space())
+            }
             addView(divider(), space())
             val realCall = getString(R.string.s_real_audio_title)
             val realTest = if (supportsPstnCallAudio()) {
@@ -1869,6 +1872,7 @@ class MainActivity : AppCompatActivity() {
                 "${mode.name}=${UplinkHealth.heard(context, mode)?.name ?: "untested"}"
             })
             RelayState.lastAudioDelivery?.let { appendLine(it) }
+            RelayState.lastUplinkReception?.let { appendLine(it) }
             appendLine()
             append(component ?: "Call audio component isn't running. Start call audio, then send the report again.")
         }

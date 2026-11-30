@@ -31,7 +31,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         fun onAudioStatus(status: Status)
         fun onAudioStarted(attempt: Int, key: ByteArray, pairFrames: Boolean)
         fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
-        fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean)
+        fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
         fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray)
         fun onUplinkCheck(attempt: Int, result: Int, mode: Int)
         fun onTrialMode(attempt: Int, id: Int, mode: Int)
@@ -50,6 +50,7 @@ internal class CallAudio(private val context: Context, private val events: Event
     private class Stream(val callId: String, val attempt: Int, val payloadLimit: Int, val pairFrames: Boolean) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
+        val uplink = BleAudioReception()
         var encoder: Opus.Encoder? = null
         var decoder: Opus.Decoder? = null
         var pendingFrame: ByteArray? = null
@@ -109,7 +110,9 @@ internal class CallAudio(private val context: Context, private val events: Event
     fun receive(packet: ByteArray) {
         val current = stream ?: return
         val readiness = current.activeReadiness.takeIf { it > 0 } ?: return
-        decoding.execute { decode(current, readiness, packet) }
+        val payload = current.seal.open(packet) ?: return
+        current.uplink.record(Wire.AudioSeal.sequence(packet))
+        decoding.execute { decode(current, readiness, payload) }
     }
 
     fun close() {
@@ -206,9 +209,8 @@ internal class CallAudio(private val context: Context, private val events: Event
         for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet))
     }
 
-    private fun decode(current: Stream, readiness: Int, packet: ByteArray) {
+    private fun decode(current: Stream, readiness: Int, payload: ByteArray) {
         if (current.activeReadiness != readiness) return
-        val payload = current.seal.open(packet) ?: return
         val pcm = synchronized(current) {
             if (!current.open) return
             runCatching { current.decoder?.decode(payload) }.getOrNull()
@@ -234,7 +236,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             current.encoder = null
             current.decoder = null
         }
-        events.onAudioStopped(current.attempt, reason, routeFailed)
+        events.onAudioStopped(current.attempt, reason, routeFailed, "BLE uplink RX: ${current.uplink.report(20)}")
     }
 
     private fun drop(current: Link) {

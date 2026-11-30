@@ -1,6 +1,7 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.ezcallContext
+import app.ezcall.android.BleAudioReception
 import android.Manifest.permission
 import android.app.Notification
 import android.app.NotificationChannel
@@ -112,6 +113,7 @@ internal class ReceiverService : Service() {
     private var audioCommitted = false
     private var reportedAudioID: String? = null
     private var pairedAudio = false
+    private var downlinkReception = BleAudioReception()
     private var audioModeRequested = false
     private var senderSignal: Int? = null
     private var pendingSmsID: String? = null
@@ -771,6 +773,7 @@ internal class ReceiverService : Service() {
         audioID = id
         audioSession = message.optInt("audio_session").takeIf { supportsAudioRouteV2 && it > 0 }
         pairedAudio = message.optBoolean("audio_pairs")
+        downlinkReception = BleAudioReception()
         armSyncTimeout()
         state.microphoneOffered = message.optBoolean("uplink")
         if (!state.microphoneOffered) {
@@ -851,7 +854,8 @@ internal class ReceiverService : Service() {
         }
         diagnostics?.add("Microphone Opus payload limit: $payloadLimit bytes")
         audio?.startMicrophone(payloadLimit, { bytes ->
-            val expires = SystemClock.elapsedRealtime() + 80
+            val readyAt = SystemClock.elapsedRealtime()
+            val expires = readyAt + 80
             handler.post {
                 if (seal !== cipher) return@post
                 diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
@@ -863,7 +867,7 @@ internal class ReceiverService : Service() {
                 }
                 val queued = runCatching {
                     val packet = cipher.seal(bytes)
-                    val sent = link?.sendAudio(packet, expires) == true
+                    val sent = link?.sendAudio(packet, expires, readyAt) == true
                     if (sent) log?.track(AudioTestMetric.UPLINK_QUEUED, Wire.AudioSeal.sequence(packet))
                     sent
                 }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
@@ -950,6 +954,7 @@ internal class ReceiverService : Service() {
         else {
             log?.count(AudioTestMetric.DOWNLINK_AUTHENTICATED)
             val sequence = Wire.AudioSeal.sequence(packet)
+            downlinkReception.record(sequence, TEST_ECHO_SEQUENCE.takeIf { log != null })
             log?.track(AudioTestMetric.DOWNLINK_AUTHENTICATED, sequence)
             if (pairedAudio) {
                 val (first, second) = Wire.AudioSeal.splitPair(frame) ?: return
@@ -963,9 +968,14 @@ internal class ReceiverService : Service() {
     }
 
     private fun stopPlayback() {
-        testLog(audioID)?.add("Receiver closing the audio path")
+        val downlink = "BLE downlink RX: ${downlinkReception.report(if (pairedAudio) 40 else 20)}"
+        testLog(audioID)?.let {
+            it.add(downlink)
+            it.add("Receiver closing the audio path")
+        }
         link?.clearMicrophonePackets()
         realAudioLog()?.let { report ->
+            report.add(downlink)
             audio?.playbackSummary()?.let { report.add(it) }
             report.add("Receiver closing the audio path")
             callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()

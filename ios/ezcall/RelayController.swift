@@ -285,7 +285,7 @@ final class RelayController: NSObject, ObservableObject {
     private var outgoingCallIDs = Set<UUID>()
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
     private var audioChannel: CBCharacteristic?
-    private var pendingAudioWrites: [(packet: Data, expires: ContinuousClock.Instant)] = []
+    private var pendingAudioWrites: [(packet: Data, readyAt: ContinuousClock.Instant, expires: ContinuousClock.Instant)] = []
     private var nextAudioWriteAt = ContinuousClock.now
     private var audioWriteTimer: Task<Void, Never>?
     private var audioStreamID = UUID()
@@ -299,6 +299,7 @@ final class RelayController: NSObject, ObservableObject {
     private static let callAudioReportKey = "ezcall.lastCallAudioReport"
     private var audioReportCallID: UUID?
     private var audioReport: CallAudioReport?
+    private var downlinkPacketMs = 20
     @Published private(set) var lastCallAudioReport = UserDefaults.standard.string(forKey: RelayController.callAudioReportKey)
     @Published private(set) var muted = false
     private var canResumeCall = false
@@ -856,6 +857,9 @@ final class RelayController: NSObject, ObservableObject {
         audioActivation = UUID()
         callAudioEngineRunning = false
         callAudioActive = false
+        if let counters = callAudio?.playbackCounters {
+            audioReport?.add("BLE playout: underruns=\(counters.underruns) trims=\(counters.trims)")
+        }
         callAudio?.stop()
         pendingAudioWrites.removeAll(keepingCapacity: true)
         audioWriteTimer?.cancel()
@@ -1643,18 +1647,14 @@ final class RelayController: NSObject, ObservableObject {
         let payloadLimit = min(AudioSeal.maxPayload, maxWrite - AudioSeal.overhead)
         let uplink = start.uplink && audioChannel != nil && payloadLimit > 0 &&
             AVAudioApplication.shared.recordPermission == .granted
-        if activeCall?.simulated == true {
-            audioReportCallID = nil
-            audioReport = nil
-        } else {
-            if audioReportCallID != id {
-                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
-                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
-                audioReportCallID = id
-                audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
-            }
-            audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes pairedPackets=\(start.audio_pairs == true)")
+        downlinkPacketMs = start.audio_pairs == true ? 40 : 20
+        if audioReportCallID != id {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+            audioReportCallID = id
+            audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
         }
+        audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes downlinkPacketMs=\(downlinkPacketMs)")
         do {
             let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
             if audioReport != nil {
@@ -1677,7 +1677,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(true)
                 }
             }, microphoneEvent: microphoneEvent) { [weak self] packet, activation in
-                let deadline = ContinuousClock.now.advanced(by: .milliseconds(160))
+                let readyAt = ContinuousClock.now
+                let deadline = readyAt.advanced(by: .milliseconds(160))
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudioActive, !self.muted else { return }
@@ -1690,7 +1691,7 @@ final class RelayController: NSObject, ObservableObject {
                         self.pendingAudioWrites.removeFirst()
                         self.audioReport?.overflow += 1
                     }
-                    self.pendingAudioWrites.append((packet, deadline))
+                    self.pendingAudioWrites.append((packet, readyAt, deadline))
                     self.flushAudioWrite()
                 }
             }
@@ -1721,6 +1722,7 @@ final class RelayController: NSObject, ObservableObject {
         if let stoppedCall {
             if audioReportCallID == stoppedCall, audioReport != nil {
                 audioReport?.bluetoothWritable()
+                audioReport?.finishDownlink(packetMs: downlinkPacketMs)
                 audioReport?.add("Receiver closed the audio stream")
                 lastCallAudioReport = audioReport?.text
                 UserDefaults.standard.set(lastCallAudioReport, forKey: Self.callAudioReportKey)
@@ -1756,7 +1758,9 @@ final class RelayController: NSObject, ObservableObject {
         audioReport?.bluetoothWritable(at: now)
         // A microphone tap may deliver several 20 ms frames at once. Space them out before the sender's audio queue.
         if now >= nextAudioWriteAt {
-            peripheral.writeValue(pendingAudioWrites.removeFirst().packet, for: audioChannel, type: .withoutResponse)
+            let entry = pendingAudioWrites.removeFirst()
+            peripheral.writeValue(entry.packet, for: audioChannel, type: .withoutResponse)
+            audioReport?.recordUplinkQueue(from: entry.readyAt, to: now)
             audioReport?.submitted += 1
             nextAudioWriteAt = max(nextAudioWriteAt + .milliseconds(20), now + .milliseconds(10))
         }
@@ -2168,7 +2172,9 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         if characteristic.uuid == audioTx {
             if candidate === peripheral, handshake == .authenticated, !callReconnecting, error == nil,
                let value = characteristic.value {
-                if audioSession == nil || callAudioActive { callAudio?.receive(value) }
+                if audioSession == nil || callAudioActive, let sequence = callAudio?.receive(value) {
+                    audioReport?.recordDownlink(sequence, simulated: activeCall?.simulated == true)
+                }
             }
             return
         }

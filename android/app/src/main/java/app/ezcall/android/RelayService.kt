@@ -67,7 +67,7 @@ internal data class RelayState(
         var listener: ((RelayState) -> Unit)? = null
         var cancelPairing: (() -> Unit)? = null
         var forget: (() -> Unit)? = null
-        var simulateCall: (() -> Boolean)? = null
+        var simulateCall: ((Boolean) -> Boolean)? = null
         var refreshAudio: (() -> Unit)? = null
         var refreshSharing: (() -> Unit)? = null
         var audio: CallAudio.Status? = null
@@ -78,6 +78,7 @@ internal data class RelayState(
             private set
         val realAudioTest = RealCallAudioTest()
         @Volatile var lastAudioDelivery: String? = null
+        @Volatile var lastUplinkReception: String? = null
 
         fun set(state: RelayState) {
             current = state
@@ -140,6 +141,10 @@ internal class RelayService : Service() {
     @Volatile private var simulatedAudio: Wire.AudioSeal? = null
     private var simulationCueUntil = 0L
     private var simulationEchoStarted = false
+    private var simulationPaired = false
+    private var simulationPendingEcho: ByteArray? = null
+    private var simulationUplink = BleAudioReception()
+    private var simulationPairWait = BleAudioQueueDelay()
     private var simulationMicFrames: ArrayBlockingQueue<ByteArray>? = null
     private var forgetID: String? = null
     private var stopped = false
@@ -242,9 +247,10 @@ internal class RelayService : Service() {
             }
         }
 
-        override fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean) {
+        override fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String?) {
             handler.post {
                 val callId = audioCall?.takeIf { attempt == audioAttempt } ?: return@post
+                uplinkReception?.let { RelayState.lastUplinkReception = it }
                 val restart = restartAudioAfterStop
                 val failedBeforePublishing = reason != null && !audioPublished && !stoppingAudio
                 val allowAlternate = routeFailed && !stoppingAudio
@@ -285,11 +291,12 @@ internal class RelayService : Service() {
         }
 
         override fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray) {
-            val expires = SystemClock.elapsedRealtime() + AudioBridge.LIVE_QUEUE_MS
+            val readyAt = SystemClock.elapsedRealtime()
+            val expires = readyAt + AudioBridge.LIVE_QUEUE_MS
             handler.post {
                 if (audioCommitted && audioPublished && attempt == audioAttempt && readiness == audioReadiness &&
-                    audioCall != handsetAudioCall && SystemClock.elapsedRealtime() < expires) {
-                    transport?.sendAudio(packet, expires)
+                    audioCall != handsetAudioCall) {
+                    transport?.sendAudio(packet, expires, readyAt)
                 }
             }
         }
@@ -415,7 +422,10 @@ internal class RelayService : Service() {
                         pairingExpiresAt = pairingExpiresAt.takeIf { enrolling }))
                 },
                 onError = ::recoverTransport,
-                onAudioDelivery = { if (simulatedCall == null) RelayState.lastAudioDelivery = it },
+                onAudioDelivery = {
+                    if (simulatedCall != null) RelayState.testLog?.add(it)
+                    else RelayState.lastAudioDelivery = it
+                },
                 testLog = { RelayState.testLog.takeIf { simulatedCall != null } }
             )
             transport = peripheral
@@ -1292,10 +1302,14 @@ internal class RelayService : Service() {
         channel.send(update.packet(callProgress = channel.supportsCallProgress()))
     }
 
-    private fun startAudioTest(): Boolean {
+    private fun startAudioTest(paired: Boolean): Boolean {
         if (stopped || simulatedCall != null || call != null || !RelayState.current.connected) return false
         val id = UUID.randomUUID().toString()
         RelayState.startTest(id, this)
+        simulationPaired = paired
+        simulationUplink = BleAudioReception()
+        simulationPairWait = BleAudioQueueDelay()
+        simulationPendingEcho = null
         val log = RelayState.testLog
         if (log != null) transport?.describeTestLink(log)
         val test = Call(id, "ezcall test call", System.currentTimeMillis(), "ringing")
@@ -1326,6 +1340,14 @@ internal class RelayService : Service() {
             stopSimulation(TestCallReport.Stage.NO_AUDIO)
             return
         }
+        if (simulationPaired && (payloadLimit < 96 || !channel.supportsAudioPairs())) {
+            log?.add("40 ms downlink unavailable at the negotiated Bluetooth payload limit")
+            sendCallError(test.id, "40 ms audio requires a compatible receiver and Bluetooth link.")
+            stopSimulation(TestCallReport.Stage.NO_AUDIO)
+            return
+        }
+        log?.add("BLE comparison: downlink=${if (simulationPaired) 40 else 20}ms uplink=20ms")
+        Log.i("EzcallTestCall", "BLE comparison: downlink=${if (simulationPaired) 40 else 20}ms uplink=20ms")
         val active = test.copy(state = "active")
         simulatedCall = active
         val key = PairKey.random()
@@ -1335,6 +1357,7 @@ internal class RelayService : Service() {
         val start = PhoneData.packet("audio_start", test.id)
             .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", true)
             .put("test_echo_sequence", TEST_ECHO_SEQUENCE)
+            .apply { if (simulationPaired) put("audio_pairs", true) }
         key.fill(0)
         channel.setAudioActive(true)
         if (!channel.send(active.packet(simulated = true)) || !channel.send(start)) {
@@ -1345,7 +1368,7 @@ internal class RelayService : Service() {
             RelayState.reportTest(it.copy(stage = TestCallReport.Stage.AUDIO, audioStarted = true))
         }
         if (log != null) watchTestMicrophone(cipher, log.remoteWaveform)
-        playSimulationCue(cipher, payloadLimit)
+        playSimulationCue(cipher, payloadLimit, simulationPaired, simulationPairWait)
         handler.postDelayed({
             if (simulatedCall === active) {
                 log?.add("Sender active test timer expired (45000ms)")
@@ -1354,14 +1377,16 @@ internal class RelayService : Service() {
         }, 45_000)
     }
 
-    private fun playSimulationCue(cipher: Wire.AudioSeal, payloadLimit: Int) {
+    private fun playSimulationCue(cipher: Wire.AudioSeal, payloadLimit: Int, paired: Boolean, pairWait: BleAudioQueueDelay) {
         val log = RelayState.testLog
         val firstFrameAt = SystemClock.elapsedRealtime() + 500
         simulationCueUntil = firstFrameAt + SimulationTone.INTRO_FRAMES * 20L
         log?.add("Test cue scheduled: first frame in 500ms, microphone echo opens after ${500 + SimulationTone.INTRO_FRAMES * 20}ms")
         thread(name = "ezcall-test-audio", isDaemon = true) {
             runCatching {
-                val encoder = Opus.Encoder(payloadLimit)
+                // Both comparison arms use the same encoder limit, so only the packet grouping changes.
+                val encoder = Opus.Encoder(if (payloadLimit >= 96) minOf(96, (payloadLimit - 2) / 2) else payloadLimit)
+                var pending: Pair<ByteArray, Long>? = null
                 try {
                     repeat(SimulationTone.INTRO_FRAMES) { index ->
                         val target = firstFrameAt + index * 20L
@@ -1370,7 +1395,16 @@ internal class RelayService : Service() {
                         val expires = target + AudioBridge.LIVE_QUEUE_MS
                         val pcm = SimulationTone.frame(index)
                         log?.localWaveform?.add(PcmLevel.read(pcm))
-                        val packets = encoder.encode(pcm)
+                        val frames = encoder.encode(pcm)
+                        val readyAt = SystemClock.elapsedRealtime()
+                        val packets = if (!paired) frames else frames.mapNotNull { frame ->
+                            val first = pending
+                            pending = if (first == null) frame to readyAt else null
+                            first?.let { (bytes, at) ->
+                                pairWait.record(readyAt - at)
+                                Wire.AudioSeal.pair(bytes, frame)
+                            }
+                        }
                         if (packets.isNotEmpty()) handler.post {
                             if (simulatedAudio !== cipher || simulationEchoStarted) return@post
                             log?.count(AudioTestMetric.CUE_ENCODED, packets.size)
@@ -1380,7 +1414,7 @@ internal class RelayService : Service() {
                             }
                             for (packet in packets) {
                                 val sealed = cipher.seal(packet)
-                                if (transport?.sendAudio(sealed, expires) == true) {
+                                if (transport?.sendAudio(sealed, expires, readyAt) == true) {
                                     log?.count(AudioTestMetric.CUE_QUEUED)
                                     log?.track(AudioTestMetric.CUE_QUEUED, Wire.AudioSeal.sequence(sealed))
                                     val report = RelayState.testCall
@@ -1447,7 +1481,9 @@ internal class RelayService : Service() {
                     return@post
                 }
                 if (log?.count(AudioTestMetric.UPLINK_AUTHENTICATED) == 1) log.add("Sender first microphone packet authenticated")
-                log?.track(AudioTestMetric.UPLINK_AUTHENTICATED, Wire.AudioSeal.sequence(packet))
+                val sequence = Wire.AudioSeal.sequence(packet)
+                simulationUplink.record(sequence)
+                log?.track(AudioTestMetric.UPLINK_AUTHENTICATED, sequence)
                 simulationMicFrames?.let { frames ->
                     if (!frames.offer(frame)) {
                         frames.poll()
@@ -1463,7 +1499,13 @@ internal class RelayService : Service() {
                     loopback.advanceOutgoingSequence(TEST_ECHO_SEQUENCE)
                     simulationEchoStarted = true
                 }
-                val echo = loopback.seal(frame)
+                val payload = if (simulationPaired) {
+                    val first = simulationPendingEcho
+                    simulationPendingEcho = if (first == null) frame else null
+                    if (first == null) return@post
+                    Wire.AudioSeal.pair(first, frame)
+                } else frame
+                val echo = loopback.seal(payload)
                 val queued = transport?.sendAudio(echo) == true
                 if (queued) log?.track(AudioTestMetric.ECHO_QUEUED, Wire.AudioSeal.sequence(echo))
                 val metric = if (queued) AudioTestMetric.ECHO_QUEUED else AudioTestMetric.ECHO_QUEUE_REJECTED
@@ -1478,9 +1520,16 @@ internal class RelayService : Service() {
         val log = RelayState.testLog
         log?.add("Sender stopping simulated call: stage=$stage previousState=${test.state}")
         if (recoveringCall?.id == test.id) recoveringCall = null
-        if (simulatedAudio != null) transport?.setAudioActive(false)
+        if (simulatedAudio != null) {
+            transport?.setAudioActive(false)
+            val summary = "BLE comparison ${if (simulationPaired) 40 else 20}ms: uplink RX " +
+                "${simulationUplink.report(20)}; downlink pair assembly ${simulationPairWait.report()}"
+            log?.add(summary)
+            Log.i("EzcallTestCall", summary)
+        }
         simulatedAudio = null
         simulationMicFrames = null
+        simulationPendingEcho = null
         simulatedCall = null
         transport?.send(test.copy(state = "ended").packet(simulated = true), log)
         if (stage != TestCallReport.Stage.FINISHED || RelayState.testCall?.stage != TestCallReport.Stage.NO_AUDIO) {

@@ -90,7 +90,10 @@ internal class Peripheral(
         var offered = 0
             private set
         var sent = 0
-        var maxQueueAgeMs = 0L
+        val delay = BleAudioQueueDelay()
+        var submitted = 0
+        var stale = 0
+        var cancelled = 0
         var evicted = 0
         var failed = 0
 
@@ -102,11 +105,12 @@ internal class Peripheral(
             largestPacket = maxOf(largestPacket, bytes)
         }
 
-        override fun toString() = "Audio BLE: mtu=$mtu offered=$offered sent=$sent evicted=$evicted failed=$failed " +
-            "span=${lastAt - firstAt}ms maxOfferGap=${largestGap}ms maxPacket=$largestPacket maxQueueAge=${maxQueueAgeMs}ms"
+        override fun toString() = "BLE downlink TX: mtu=$mtu offered=$offered submitted=$submitted gattCompleted=$sent " +
+            "overflow=$evicted expired=$stale cancelled=$cancelled failed=$failed " +
+            "spanMs=${lastAt - firstAt} maxOfferGapMs=$largestGap maxPacket=$largestPacket ${delay.report()}"
     }
 
-    private data class PendingAudio(val packet: ByteArray, val expires: Long)
+    private data class PendingAudio(val packet: ByteArray, val expires: Long, val readyAt: Long)
     private data class ControlTrace(val log: AudioTestLog, val label: String, val queuedAt: Long)
     private data class ControlFrame(val bytes: ByteArray, val trace: ControlTrace?, val isSms: Boolean = false)
 
@@ -134,6 +138,7 @@ internal class Peripheral(
         // Android allows one outstanding notification or indication, so audio and control share this slot.
         var inFlight = false
         var audioInFlight = false
+        var audioDeliveryInFlight: AudioDelivery? = null
         var audioTrace: AudioTestLog? = null
         var audioSequence = -1L
         var retryingSend = false
@@ -323,7 +328,10 @@ internal class Peripheral(
                 connection.inFlight = false
                 if (connection.audioInFlight) {
                     connection.audioInFlight = false
-                    audioDelivery?.let { if (status == BluetoothGatt.GATT_SUCCESS) it.sent++ else it.failed++ }
+                    connection.audioDeliveryInFlight?.let {
+                        if (status == BluetoothGatt.GATT_SUCCESS) it.sent++ else it.failed++
+                    }
+                    connection.audioDeliveryInFlight = null
                     val log = connection.audioTrace
                     connection.audioTrace = null
                     val metric = if (status == BluetoothGatt.GATT_SUCCESS) AudioTestMetric.DOWNLINK_NOTIFY_COMPLETED
@@ -429,10 +437,15 @@ internal class Peripheral(
     }
 
     /** Queues one sealed audio packet. Stale packets are dropped rather than delayed. */
-    fun sendAudio(packet: ByteArray, expires: Long = SystemClock.elapsedRealtime() + AudioBridge.LIVE_QUEUE_MS): Boolean {
+    fun sendAudio(packet: ByteArray, expires: Long = SystemClock.elapsedRealtime() + AudioBridge.LIVE_QUEUE_MS,
+                  readyAt: Long = SystemClock.elapsedRealtime()): Boolean {
         if (!audioActive) return false
         val connection = peer?.takeIf { it.ready && !it.closing && it.audioSubscribed } ?: return false
         audioDelivery?.offer(packet.size)
+        if (SystemClock.elapsedRealtime() >= expires) {
+            audioDelivery?.let { it.stale++ }
+            return false
+        }
         if (packet.size > connection.mtu - 3) {
             audioDelivery?.let { it.failed++ }
             return false
@@ -442,7 +455,7 @@ internal class Peripheral(
             audioDelivery?.let { it.evicted++ }
             testLog()?.count(AudioTestMetric.DOWNLINK_QUEUE_DROPPED)
         }
-        connection.audio.addLast(PendingAudio(packet, expires))
+        connection.audio.addLast(PendingAudio(packet, expires, readyAt))
         pump(connection)
         return true
     }
@@ -451,6 +464,7 @@ internal class Peripheral(
     @SuppressLint("WakelockTimeout")
     fun setAudioActive(active: Boolean) {
         if (active != audioActive) {
+            if (!active) peer?.let { connection -> audioDelivery?.cancelled = connection.audio.size }
             audioDelivery?.takeIf { it.offered > 0 }?.let {
                 trace(it.toString())
                 onAudioDelivery(it.toString())
@@ -620,15 +634,11 @@ internal class Peripheral(
             while (true) {
                 val audio = connection.audio.pollFirst() ?: break
                 if (SystemClock.elapsedRealtime() >= audio.expires) {
-                    audioDelivery?.let { it.evicted++ }
+                    audioDelivery?.let { it.stale++ }
                     testLog()?.count(AudioTestMetric.DOWNLINK_QUEUE_DROPPED)
                     continue
                 }
                 connection.submittedAt = SystemClock.elapsedRealtime()
-                audioDelivery?.let {
-                    val age = AudioBridge.LIVE_QUEUE_MS - (audio.expires - connection.submittedAt)
-                    it.maxQueueAgeMs = maxOf(it.maxQueueAgeMs, age)
-                }
                 val status = notify(connection.device, audioOut, audio.packet, confirm = false)
                 if (status == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY && retryAudio) {
                     connection.audio.addFirst(audio)
@@ -649,6 +659,11 @@ internal class Peripheral(
                 }
                 connection.inFlight = true
                 connection.audioInFlight = true
+                connection.audioDeliveryInFlight = audioDelivery
+                audioDelivery?.let {
+                    it.submitted++
+                    it.delay.record(connection.submittedAt - audio.readyAt)
+                }
                 val log = testLog()
                 connection.audioTrace = log
                 if (log != null) {
