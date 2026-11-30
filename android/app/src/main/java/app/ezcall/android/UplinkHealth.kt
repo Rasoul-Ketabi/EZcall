@@ -18,11 +18,13 @@ internal object UplinkHealth {
         redirectHeard: RealCallAudioTest.Result? = null, normalHeard: RealCallAudioTest.Result? = null
     ): Boolean {
         val both = RealCallAudioTest.Result.BOTH
-        if (redirectHeard == both || normalHeard == both) return redirectHeard != both
+        if (normalHeard == both) return true
+        if (redirectHeard == both) return false
         val unavailable = RealCallAudioTest.Result.UNAVAILABLE
-        val redirectWorks = redirectConfirmed && (redirectHeard == null || redirectHeard == unavailable)
-        val normalWorks = normalConfirmed && (normalHeard == null || normalHeard == unavailable)
-        return normalWorks && !redirectWorks
+        val redirectUntested = redirectHeard == null || redirectHeard == unavailable
+        val normalUntested = normalHeard == null || normalHeard == unavailable
+        if (normalConfirmed && normalUntested) return true
+        return !redirectUntested || (normalUntested && !redirectConfirmed)
     }
 
     fun heard(context: Context, mode: RealCallAudioTest.Mode): RealCallAudioTest.Result? {

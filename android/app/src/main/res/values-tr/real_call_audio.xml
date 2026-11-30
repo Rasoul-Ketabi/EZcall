@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_real_audio_title">Gerçek aramayı test et</string>
-    <string name="s_real_audio_redirect">Yönlendirme (Otomatik)</string>
+    <string name="s_real_audio_redirect">Yönlendirme</string>
     <string name="s_real_audio_third_phone">Üçüncü bir telefon gerekir.</string>
     <string name="s_real_audio_dial">Üçüncü telefondan bu gönderici telefonun SIM numarasını arayın ve eşleştirilmiş alıcı telefonda yanıtlayın.\n\nAlıcı telefondaki ezcall uygulamasından üçüncü telefonun numarasını da arayabilirsiniz.</string>
     <string name="s_real_audio_instructions">Bir ses modu seçin ve aramayı yapın.\n\n%1$s\n\nGönderici telefonu sesinizin ulaşamayacağı bir yere koyun. Alıcı ve üçüncü telefonda sırayla konuşun. Aramayı bitirin ve kimin net duyduğunu kaydetmek için buraya dönün.</string>

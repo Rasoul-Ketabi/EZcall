@@ -1868,6 +1868,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("Guided real-call tests: " + RealCallAudioTest.Mode.entries.joinToString(", ") { mode ->
                 "${mode.name}=${UplinkHealth.heard(context, mode)?.name ?: "untested"}"
             })
+            RelayState.lastAudioDelivery?.let { appendLine(it) }
             appendLine()
             append(component ?: "Call audio component isn't running. Start call audio, then send the report again.")
         }

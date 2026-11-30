@@ -14,7 +14,7 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 27
+    const val VERSION = 28
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
     const val FRAME_BYTES = Opus.FRAME_BYTES
@@ -25,15 +25,13 @@ internal object AudioBridge {
     const val SERVER_HELLO = 0x02
     const val AUTH = 0x03
     const val START = 0x10
-    // Optional START payload: keep Telecom's normal call mode instead of redirecting the call off the handset.
-    const val START_NORMAL_MODE = 1
     const val STARTED = 0x11
     const val STOP = 0x12
     const val RECEIVER_READY = 0x13
-    const val RECEIVER_RECOVERING = 2
-    const val STOP_FOR_RECOVERY = 1
     const val START_TRIAL = 0x14
     const val TRIAL_MODE = 0x15
+    const val ROUTE_ACTIVE = 0x16
+    const val ROUTE_FAILED = 0x17
     const val PCM = 0x20
     const val DTMF = 0x21
     const val DTMF_DIGITS = "123456789*0#"
@@ -64,6 +62,18 @@ internal object AudioBridge {
     private const val DTMF_TONE_SAMPLES = FRAME_SAMPLES * 8
     private const val DTMF_COMPONENT_PEAK = 1_802
     private val random = SecureRandom()
+
+    // Stream IDs fence replies from a previous helper attempt. Readiness IDs fence route reactivation.
+    fun tagged(id: Int, payload: ByteArray = ByteArray(0)): ByteArray =
+        ByteBuffer.allocate(Int.SIZE_BYTES + payload.size).putInt(id).put(payload).array()
+
+    fun untag(payload: ByteArray): Pair<Int, ByteArray>? {
+        if (payload.size < Int.SIZE_BYTES) return null
+        val buffer = ByteBuffer.wrap(payload)
+        val id = buffer.int
+        if (id < 0) return null
+        return id to ByteArray(buffer.remaining()).also { buffer.get(it) }
+    }
 
     fun trialPayload(id: Int, mode: Int): ByteArray = ByteBuffer.allocate(5).putInt(id).put(mode.toByte()).array()
 

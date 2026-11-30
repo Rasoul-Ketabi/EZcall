@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_real_audio_title">Probar una llamada real</string>
-    <string name="s_real_audio_redirect">Redirección (Automático)</string>
+    <string name="s_real_audio_redirect">Redirección</string>
     <string name="s_real_audio_third_phone">Requiere un tercer teléfono.</string>
     <string name="s_real_audio_dial">Desde un tercer teléfono, llama al número de la SIM de este emisor y contesta en el receptor vinculado.\n\nTambién puedes marcar el número del tercer teléfono desde ezcall en el receptor.</string>
     <string name="s_real_audio_instructions">Elige un modo de audio y haz una llamada.\n\n%1$s\n\nMantén el emisor fuera del alcance de la voz. Hablad por turnos desde el receptor y el tercer teléfono. Cuelga y vuelve aquí para indicar quién oyó con claridad.</string>

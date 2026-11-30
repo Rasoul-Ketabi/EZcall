@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_real_audio_title">تست تماس واقعی</string>
-    <string name="s_real_audio_redirect">انتقال صدا (خودکار)</string>
+    <string name="s_real_audio_redirect">انتقال صدا</string>
     <string name="s_real_audio_third_phone">به یک گوشی سوم نیاز دارد.</string>
     <string name="s_real_audio_dial">با یک گوشی سوم به شمارهٔ سیم‌کارت این گوشی زنگ بزنید و روی گوشی گیرنده جواب بدهید.\n\nمی‌توانید از داخل ezcall روی گوشی گیرنده هم شمارهٔ گوشی سوم را بگیرید.</string>
     <string name="s_real_audio_instructions">یک حالت صدا انتخاب کنید و بعد تماس بگیرید.\n\n%1$s\n\nگوشی فرستنده را دور از محل صحبت بگذارید. روی گوشی گیرنده و گوشی سوم به‌نوبت صحبت کنید. بعد از قطع تماس به اینجا برگردید و مشخص کنید کدام طرف صدا را واضح شنید.</string>

@@ -49,12 +49,13 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Receiver | `call_dtmf` | Active call `id`, `digit` (one of `0`–`9`, `*`, `#`). Send only if `audio_start` advertised `dtmf: true`. |
 | Receiver | `call_resume` | `id` of the interrupted active call, `audio` (`"1"` if the audio session is retained) |
 | Android | `call_resumed` | `id`, `audio` (whether the retained audio stream resumed) |
-| Receiver | `audio_ready`, `audio_paused` | `id` of the active SIM call, when supported by `audio_route` in capabilities |
+| Receiver | `audio_ready`, `audio_paused` | `id` of the active SIM call. With `audio_route_v2`, include `audio_session` from the offer and a positive `ready_id` for this activation. A pause repeats the activation's `ready_id`. |
+| Android | `audio_active` | Sent only with `audio_route_v2`. Includes `id`, `audio_session`, matching `ready_id`, and effective `mode` (`normal` or `redirect`). |
 | Receiver | `test_audio_heard` | `id` of the active simulated call, when that call has `test_audio_confirmation: true` |
 | Receiver | `test_audio_status` | `id` of the active simulated call, when that call has `test_audio_diagnostics: true`. `step` is a known receiver checkpoint. Automatic evidence uses `CUE_PLAYED`, `MIC_SIGNAL`, and `ECHO_PLAYED`. |
 | Android | `call_error` | `id`, `message` |
 | Android | `audio_start` | `id`, `key` (Base64, 32 bytes), `uplink` (boolean), optional `audio_pairs` and `dtmf` (booleans). Simulated calls can include `test_echo_sequence: 4096`. |
-| Android | `audio_stop` | `id`, optional `message` |
+| Android | `audio_stop` | `id`, optional `message`, and `audio_session` when ending a version 2 attempt. |
 | Receiver | `sms_send` | `id` (new UUID), `address`, `body`, optional `sim` (an active subscription ID in `sim_routes`) |
 | Android | `sms_result` | `id`, `sent` (boolean), optional `message` |
 | Receiver | `sms_status` | Original `sms_send` `id`, when capabilities include `sms_status: true` |
@@ -74,9 +75,11 @@ After the Android owner confirms **Forget receiving phone**, Android deletes its
 
 Android sends `capabilities` after each authentication and when call audio starts or stops on Android. Call IDs are lowercase UUID strings and work as CallKit UUIDs on iPhone. For an incoming call, the receiver answers or declines with the ID from `ringing`. For an outgoing call, the receiver sends a new ID with `call_dial`. Android uses it for that call's `active` and `ended` events. The SIM call stays on Android if the link drops.
 
-If Android advertises `resume_call: true` in capabilities, the receiver can retain an active call during a short outage and send `call_resume` after authenticating again. Android confirms only the matching active call within its recovery window. Both sides drop queued audio and keep the live audio key and sequence counters when reattaching that stream. A call that ended during the outage cannot resume.
+If Android advertises `resume_call: true` in capabilities, the receiver can retain an active call during a short outage and send `call_resume` after authenticating again. Android confirms only the matching active call within its recovery window. Both sides drop queued audio. For a real SIM call with version 2 audio routing, the Sender reports `audio: false` on resume and issues a fresh audio offer, key, and counters. Simulated calls and legacy peers keep the live key and counters when resuming the existing stream. A call that ended during the outage cannot resume.
 
-With `audio_route: true`, a receiver with an active two-way audio engine can signal readiness even while muted. The sender starts relaying PSTN audio after `audio_ready` and leaves the sender phone’s audio mode under Android’s control. The relay pauses or stops on audio pause, Bluetooth loss, a media failure, or the end of the call. If the sender owner chooses to continue locally, Android stops relaying audio for that call and sends `audio_stop`. The cellular call itself can continue.
+With `audio_route: true`, a receiver with an active two-way audio engine can signal readiness even while muted. Version 2 applies when the Receiver sends `audio_route_v2: "1"` in authenticated `ready` and the Sender advertises `audio_route_v2: true`. The Sender includes a new positive `audio_session` in each real `audio_start` offer. The Receiver checks its playback engine and first microphone buffer, then sends `audio_ready` with a `ready_id` that increases within that session. The Sender verifies the telephony mode and capture and injection streams, then sends `audio_active` before queuing live media. The Receiver transfers audio only after the matching confirmation. A pause clears that activation; a new readiness ID is required to activate the same offer again. Legacy peers continue using the call ID alone.
+
+The relay returns audio to the Sender on audio pause, Bluetooth loss, route failure, or the end of the call. Automatic can try the alternate route once using a new offer. If the sender owner chooses to continue locally, Android stops relaying audio for that call. The cellular call itself can continue.
 
 Audio moves to the receiver only for a call answered or placed from the receiver. When that call is active, Android sends `audio_start` with a fresh key. The audio characteristics then carry one packet per write or notification. Each packet is `05 || sequence || ciphertext || tag`. The sequence is a four-byte big-endian counter that starts at zero in each direction for each `audio_start`. The AES-256-GCM nonce is a four-byte direction (`1` Android → Receiver, `2` Receiver → Android), four zero bytes and the sequence. The first five bytes are the associated data. A receiver accepts any sequence greater than the last one it accepted and drops others. Sequence gaps are allowed because a sender drops stale packets under congestion.
 

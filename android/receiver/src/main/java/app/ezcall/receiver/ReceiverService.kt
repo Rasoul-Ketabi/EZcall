@@ -106,6 +106,10 @@ internal class ReceiverService : Service() {
     private var playbackReady = false
     private var seal: Wire.AudioSeal? = null
     private var audioID: String? = null
+    private var audioSession: Int? = null
+    private var lastReadyID = 0
+    private var pendingReadyID = 0
+    private var audioCommitted = false
     private var reportedAudioID: String? = null
     private var pairedAudio = false
     private var audioModeRequested = false
@@ -137,6 +141,7 @@ internal class ReceiverService : Service() {
     private var recovery: Recovery? = null
     private var resumeSupported = false
     private var supportsAudioRoute = false
+    private var supportsAudioRouteV2 = false
     private var closing = false
     private val state get() = ReceiverState
     private val alerts get() = getSystemService(NotificationManager::class.java)
@@ -458,6 +463,7 @@ internal class ReceiverService : Service() {
                 state.canSendSms = message.optBoolean("send_sms")
                 state.audioMode = message.optString("audio", "none")
                 supportsAudioRoute = message.optBoolean("audio_route")
+                supportsAudioRouteV2 = message.optBoolean("audio_route_v2")
                 resumeSupported = message.optBoolean("resume_call")
                 val interrupted = recovery
                 if (interrupted != null && resumeSupported && SystemClock.elapsedRealtime() < interrupted.deadline) {
@@ -518,10 +524,13 @@ internal class ReceiverService : Service() {
                 recovery = null
                 testStep(if (message.optBoolean("audio")) ReceiverTestStep.LINK_RESUMED
                     else ReceiverTestStep.AUDIO_NOT_RESUMED, id)
-                if (message.optBoolean("audio") && supportsAudioRoute && playbackReady && state.microphoneAvailable) {
-                    send("audio_ready", id)
-                } else if (!message.optBoolean("audio")) stopAudio()
-                show("Call reconnected.")
+                if (message.optBoolean("audio")) {
+                    show("Call reconnected.")
+                    updateAudioReadiness()
+                } else {
+                    if (supportsAudioRouteV2) stopPlayback() else stopAudio()
+                    show("Call reconnected.")
+                }
             }
             "sms" -> message.sms()?.let(::receiveSms)
             "sync_changed" -> sync()
@@ -532,7 +541,17 @@ internal class ReceiverService : Service() {
             }
             "sms_status" -> if (id == pendingSmsID && message.optString("state") == "unknown") finishSms(SMS_UNCONFIRMED)
             "audio_start" -> startAudio(id, message)
+            "audio_active" -> if (id == audioID && recovery == null && audioSession != null &&
+                message.optInt("audio_session") == audioSession && pendingReadyID > 0 &&
+                message.optInt("ready_id") == pendingReadyID && playbackReady && state.microphoneAvailable) {
+                val mode = message.optString("mode")
+                if (mode != "normal" && mode != "redirect") return
+                audioCommitted = true
+                realAudioLog()?.add("Sender call audio active in ${mode} mode")
+                show("Call audio is on this phone.")
+            }
             "audio_stop" -> if (id == audioID || audioID == null && (id == state.inCall?.id || id == pendingCallID)) {
+                if (audioSession != null && message.optInt("audio_session") != audioSession) return
                 testStep(ReceiverTestStep.AUDIO_STOPPED, id)
                 stopAudio()
                 show(message.optString("message", "Call audio is on the sending phone.").take(250))
@@ -750,6 +769,7 @@ internal class ReceiverService : Service() {
         keyBytes.fill(0)
         seal = cipher
         audioID = id
+        audioSession = message.optInt("audio_session").takeIf { supportsAudioRouteV2 && it > 0 }
         pairedAudio = message.optBoolean("audio_pairs")
         armSyncTimeout()
         state.microphoneOffered = message.optBoolean("uplink")
@@ -835,7 +855,8 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (seal !== cipher) return@post
                 diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
-                if (!state.microphoneLive || !state.connected) return@post
+                if (!state.microphoneLive || !state.connected || recovery != null ||
+                    (audioSession != null && !audioCommitted)) return@post
                 if (SystemClock.elapsedRealtime() >= expires) {
                     diagnostics?.count(AudioTestMetric.UPLINK_STALE)
                     return@post
@@ -868,7 +889,7 @@ internal class ReceiverService : Service() {
                     link?.clearMicrophonePackets()
                     releaseMicrophone()
                     microphoneDeferred = true
-                    if (supportsAudioRoute) audioID?.let { send("audio_paused", it) }
+                    pauseAudioRoute()
                     updateAudioReadiness()
                 }
             }
@@ -882,21 +903,39 @@ internal class ReceiverService : Service() {
             state.changed()
             return
         }
-        if (supportsAudioRoute && state.microphoneAvailable) {
-            val queued = send("audio_ready", id)
+        if (supportsAudioRoute && state.microphoneAvailable && pendingReadyID == 0) {
+            val revision = ++lastReadyID
+            pendingReadyID = revision
+            val body = audioSession?.let { JSONObject().put("audio_session", it).put("ready_id", revision) }
+            val queued = send("audio_ready", id, body ?: JSONObject())
+            if (!queued) pendingReadyID = 0
             realAudioLog()?.add("Receiver audio ready: sent=$queued")
         }
         if (audioID == id && state.connected) {
-            show(when {
-                state.microphoneAvailable -> "Call audio is on this phone."
-                state.microphoneOffered -> "Call audio is on the sending phone."
-                else -> "Listening on this phone. Speak into the sending phone."
-            })
+            when {
+                state.microphoneAvailable && (audioSession == null || audioCommitted) ->
+                    show("Call audio is on this phone.")
+                state.microphoneOffered && !state.microphoneAvailable ->
+                    show("Call audio is on the sending phone.")
+                !state.microphoneOffered -> show("Listening on this phone. Speak into the sending phone.")
+                else -> state.changed()
+            }
         }
     }
 
+    private fun pauseAudioRoute() {
+        val revision = pendingReadyID
+        val session = audioSession
+        pendingReadyID = 0
+        audioCommitted = false
+        if (!supportsAudioRoute || (session != null && revision == 0)) return
+        val id = audioID ?: return
+        val body = session?.let { JSONObject().put("audio_session", it).put("ready_id", revision) }
+        send("audio_paused", id, body ?: JSONObject())
+    }
+
     private fun playPacket(packet: ByteArray) {
-        if (recovery != null) return
+        if (recovery != null || (audioSession != null && !audioCommitted)) return
         val log = testLog(state.inCall?.id)
         val cipher = seal ?: run {
             if (log?.count(AudioTestMetric.DOWNLINK_BEFORE_SETUP) == 1) log.add("Audio arrived before Receiver had an active audio setup")
@@ -927,11 +966,13 @@ internal class ReceiverService : Service() {
             report.add("Receiver closing the audio path")
             callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()
         }
-        if (supportsAudioRoute) audioID?.let { send("audio_paused", it) }
+        pauseAudioRoute()
         audio?.close()
         audio = null
         seal = null
         audioID = null
+        audioSession = null
+        lastReadyID = 0
         pairedAudio = false
         playbackReady = false
         state.microphoneOffered = false
@@ -963,6 +1004,12 @@ internal class ReceiverService : Service() {
             (state.inCall?.state == "active" || state.inCall?.state == "dialing")) {
             val interrupted = Recovery(checkNotNull(audioID), SystemClock.elapsedRealtime() + 18_000)
             recovery = interrupted
+            if (audioSession != null) {
+                stopPlayback()
+            } else {
+                pendingReadyID = 0
+                audioCommitted = false
+            }
             handler.postDelayed({
                 if (recovery === interrupted) {
                     testStep(ReceiverTestStep.RECOVERY_TIMEOUT, interrupted.id)

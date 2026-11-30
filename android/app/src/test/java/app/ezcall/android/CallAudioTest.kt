@@ -27,11 +27,34 @@ class CallAudioTest {
         assertTrue(supportsPstnCallAudio(33))
     }
 
-    @Test fun automaticModeKeepsNormalOnlyWhenItAloneHasPositiveEvidence() {
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = false))
+    @Test fun automaticStartsInNormalUnlessOnlyRedirectHasPositiveEvidence() {
+        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = false))
         assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = true))
         assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = false))
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = true))
+        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = true))
+    }
+
+    @Test fun onlyAutomaticCanTryTheOtherRouteAndOnlyOnce() {
+        val pinned = CallAudioRoute("call", normal = true, canSwitch = false)
+        val automatic = pinned.copy(canSwitch = true)
+        assertNull(pinned.alternate())
+        val alternate = checkNotNull(automatic.alternate())
+        assertEquals(automatic.callId, alternate.callId)
+        assertFalse(alternate.normal)
+        assertNull(alternate.alternate())
+        assertTrue(checkNotNull(automatic.copy(normal = false).alternate()).normal)
+    }
+
+    @Test fun helperSeparatesAttemptAndReadinessFromTheMediaPayload() {
+        val pcm = byteArrayOf(1, 2, 3, 4)
+        val frame = AudioBridge.tagged(12, AudioBridge.tagged(3, pcm))
+        val (attempt, payload) = checkNotNull(AudioBridge.untag(frame))
+        val (readiness, result) = checkNotNull(AudioBridge.untag(payload))
+        assertEquals(12, attempt)
+        assertEquals(3, readiness)
+        assertArrayEquals(pcm, result)
+        assertNull(AudioBridge.untag(byteArrayOf(0, 0, 0)))
+        assertNull(AudioBridge.untag(AudioBridge.tagged(-1)))
     }
 
     @Test fun automaticModeUsesTwoWayListeningResultsAheadOfUplinkEvidence() {
@@ -39,7 +62,7 @@ class CallAudioTest {
         val receiverOnly = RealCallAudioTest.Result.RECEIVER_ONLY
         assertTrue(UplinkHealth.prefersNormal(true, false, receiverOnly, both))
         assertFalse(UplinkHealth.prefersNormal(false, true, both, receiverOnly))
-        assertFalse(UplinkHealth.prefersNormal(false, true, both, both))
+        assertTrue(UplinkHealth.prefersNormal(false, true, both, both))
         assertFalse(UplinkHealth.prefersNormal(false, true, null, receiverOnly))
         assertTrue(UplinkHealth.prefersNormal(false, true, null, RealCallAudioTest.Result.UNAVAILABLE))
     }

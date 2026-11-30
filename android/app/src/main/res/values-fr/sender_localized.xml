@@ -185,7 +185,7 @@
     <string name="s_audio_mode_auto">Automatique</string>
     <string name="s_audio_mode_normal">Mode d’appel normal</string>
     <string name="s_audio_mode_retry_normal">Si l’appel n’aboutit pas, choisissez « %1$s » et réessayez.</string>
-    <string name="s_audio_mode_help">Le mode automatique privilégie le transfert de l’appel hors de l’écouteur et du micro de ce téléphone. Si seul le mode d’appel normal a été confirmé sur ce téléphone, le mode automatique l’utilise. Vous pouvez aussi choisir le mode normal. Il coupe l’écouteur et laisse le micro actif. Le changement s’applique dès l’appel suivant.</string>
+    <string name="s_audio_mode_help">Le mode automatique commence par le mode qui a fonctionné lors d’un appel réel, ou par le mode normal si le résultat est inconnu. Si Android perd cette route audio, il peut essayer l’autre mode une fois. Le mode normal laisse le micro de ce téléphone actif et coupe ou baisse le volume de l’appel. Le changement s’applique dès l’appel suivant.</string>
     <string name="s_audio_mode_help_label">À propos des modes audio des appels</string>
     <string name="s_audio_requires_android_13">Le transfert audio dans les deux sens nécessite Android 13 ou une version ultérieure et un téléphone émetteur compatible. Vous pouvez contrôler les appels depuis le récepteur, avec le son sur ce téléphone.</string>
 </resources>
