@@ -62,7 +62,9 @@
     <string name="r_send">إرسال</string>
     <string name="r_validation_max">أدخل رسالة لا تتجاوز ١٠٢٤ بايت بترميز UTF-8.</string>
     <string name="r_sms_unavailable">إرسال الرسائل النصية غير متاح. تحقّق من الاتصال وحاول مجددًا.</string>
-    <string name="r_pairing_photo">صورة رمز الاقتران</string>
+    <string name="r_scan_camera_hint">وجّه الكاميرا نحو رمز QR على الهاتف المُرسِل.</string>
+    <string name="r_scan_camera_permission">اسمح بالوصول إلى الكاميرا في الإعدادات لمسح رمز QR أو اختر صورة محفوظة للرمز.</string>
+    <string name="r_scan_camera_waiting">بانتظار الكاميرا. إذا كان تطبيق آخر يستخدمها، فأغلقه للمتابعة.</string>
     <string name="r_no_photo_picker">اختيار الصور غير متاح.</string>
     <string name="r_no_code">لم يُعثر على رمز اقتران ezcall. امسح رمز QR المعروض على الهاتف المُرسِل.</string>
     <string name="r_start_failed">تعذّر تشغيل تطبيق الاستقبال.</string>

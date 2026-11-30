@@ -62,7 +62,9 @@
     <string name="r_send">Enviar</string>
     <string name="r_validation_max">Introduce un mensaje de hasta 1024 bytes en UTF-8.</string>
     <string name="r_sms_unavailable">El envío de SMS no está disponible. Comprueba la conexión y vuelve a intentarlo.</string>
-    <string name="r_pairing_photo">Imagen del código de vinculación</string>
+    <string name="r_scan_camera_hint">Apunta la cámara al código QR del teléfono emisor.</string>
+    <string name="r_scan_camera_permission">Permite el acceso a la cámara en Ajustes para escanear el código QR o elige una imagen guardada.</string>
+    <string name="r_scan_camera_waiting">Esperando a la cámara. Si otra aplicación la está usando, ciérrala para continuar.</string>
     <string name="r_no_photo_picker">No hay un selector de imágenes disponible.</string>
     <string name="r_no_code">No se encontró un código de vinculación de ezcall. Escanea el código QR del teléfono emisor.</string>
     <string name="r_start_failed">No se pudo iniciar la app receptora.</string>

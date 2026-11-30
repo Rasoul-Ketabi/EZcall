@@ -62,7 +62,9 @@
     <string name="r_send">Gönder</string>
     <string name="r_validation_max">UTF-8 kodlamasıyla en fazla 1024 baytlık bir mesaj girin.</string>
     <string name="r_sms_unavailable">SMS gönderilemiyor. Bağlantıyı kontrol edip tekrar deneyin.</string>
-    <string name="r_pairing_photo">Eşleştirme kodu görseli</string>
+    <string name="r_scan_camera_hint">Kamerayı gönderen telefondaki QR koduna doğrultun.</string>
+    <string name="r_scan_camera_permission">QR kodunu taramak için ayarlardan kamera erişimine izin verin veya kayıtlı bir QR görseli seçin.</string>
+    <string name="r_scan_camera_waiting">Kamera bekleniyor. Kamerayı başka bir uygulama kullanıyorsa devam etmek için o uygulamayı kapatın.</string>
     <string name="r_no_photo_picker">Görsel seçici kullanılamıyor.</string>
     <string name="r_no_code">ezcall eşleştirme kodu bulunamadı. Gönderen telefondaki QR kodunu tarayın.</string>
     <string name="r_start_failed">Alıcı uygulaması başlatılamadı.</string>

@@ -62,7 +62,9 @@
     <string name="r_send">Envoyer</string>
     <string name="r_validation_max">Saisissez un message de 1 024 octets maximum en UTF-8.</string>
     <string name="r_sms_unavailable">L’envoi de SMS est indisponible. Vérifiez la connexion et réessayez.</string>
-    <string name="r_pairing_photo">Image du code de jumelage</string>
+    <string name="r_scan_camera_hint">Pointez l’appareil photo vers le code QR affiché sur le téléphone émetteur.</string>
+    <string name="r_scan_camera_permission">Autorisez l’accès à l’appareil photo dans les paramètres pour scanner le code QR ou choisissez une image enregistrée.</string>
+    <string name="r_scan_camera_waiting">En attente de l’appareil photo. Si une autre application l’utilise, fermez-la pour continuer.</string>
     <string name="r_no_photo_picker">Aucun sélecteur d’image n’est disponible.</string>
     <string name="r_no_code">Aucun code de jumelage ezcall n’a été trouvé. Scannez le code QR affiché sur le téléphone émetteur.</string>
     <string name="r_start_failed">Impossible de démarrer l’application réceptrice.</string>

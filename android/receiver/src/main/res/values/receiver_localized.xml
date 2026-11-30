@@ -62,7 +62,9 @@
     <string name="r_send">Send</string>
     <string name="r_validation_max">Enter a message of up to 1,024 UTF-8 bytes.</string>
     <string name="r_sms_unavailable">SMS is unavailable. Check the connection and try again.</string>
-    <string name="r_pairing_photo">Pairing photo</string>
+    <string name="r_scan_camera_hint">Point the camera at the QR code on the sending phone.</string>
+    <string name="r_scan_camera_permission">Allow camera access in Settings to scan a QR code, or choose a saved QR image.</string>
+    <string name="r_scan_camera_waiting">Waiting for the camera. If another app is using it, close that app to continue.</string>
     <string name="r_no_photo_picker">No image picker is available.</string>
     <string name="r_no_code">No ezcall pairing code found. Scan the QR shown by the sending phone.</string>
     <string name="r_start_failed">Could not start the receiver.</string>
