@@ -75,7 +75,7 @@ struct MessagesView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 48)
-                .messageBarGlass()
+                .capsuleGlass()
                 Button {
                     searching = false
                     composing = true
@@ -84,7 +84,7 @@ struct MessagesView: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 54, height: 54)
-                        .messageBarGlass()
+                        .capsuleGlass()
                 }
                 .accessibilityLabel("New Message")
             }
@@ -136,17 +136,6 @@ struct MessagesView: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func messageBarGlass() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            background(.regularMaterial, in: Capsule())
-        }
     }
 }
 
@@ -290,7 +279,7 @@ struct ConversationView: View {
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .messageBarGlass()
+            .capsuleGlass()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)

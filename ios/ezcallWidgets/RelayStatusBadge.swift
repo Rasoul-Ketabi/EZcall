@@ -51,7 +51,7 @@ struct RelayStatusBadge: View {
             .accessibilityLabel(hotspotLabel)
     }
 
-    private var hotspotLabel: Text {
+    var hotspotLabel: Text {
         switch state.hotspotEnabled {
         case true?: Text("Hotspot On")
         case false?: Text("Hotspot Off")

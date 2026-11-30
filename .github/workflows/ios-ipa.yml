@@ -30,7 +30,7 @@ jobs:
 
       - name: Verify Live Activity state
         run: |
-          xcrun --sdk macosx swiftc ios/ezcallWidgets/RelayActivityAttributes.swift ios/Checks/LiveStatusCheck.swift -o "$RUNNER_TEMP/ezcall-status-check"
+          xcrun --sdk macosx swiftc ios/ezcallWidgets/RelayActivityAttributes.swift ios/ezcallWidgets/WidgetConnection.swift ios/Checks/LiveStatusCheck.swift -o "$RUNNER_TEMP/ezcall-status-check"
           "$RUNNER_TEMP/ezcall-status-check"
 
       - name: Build for a physical iPhone
@@ -53,6 +53,7 @@ jobs:
           test -s "$siri_metadata"
           grep -aFq 'CallThroughAndroidIntent' "$siri_metadata"
           grep -aFq 'SendAndroidSMSIntent' "$siri_metadata"
+          grep -aFq 'SetEasyCallHotspotIntent' "$siri_metadata"
           xcrun lipo "$app/ezcall" -verify_arch arm64
           widget="$app/PlugIns/ezcallWidgets.appex"
           test "$(plutil -extract CFBundleDisplayName raw "$widget/Info.plist")" = EasyCall
@@ -63,6 +64,7 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$widget/Info.plist")" = "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
           test "$(plutil -extract CFBundleVersion raw "$widget/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
           xcrun lipo "$widget/ezcallWidgets" -verify_arch arm64
+          grep -aFq 'SetEasyCallHotspotIntent' "$widget/Metadata.appintents/extract.actionsdata"
           package="$(mktemp -d)"
           mkdir "$package/Payload"
           ditto "$app" "$package/Payload/ezcall.app"

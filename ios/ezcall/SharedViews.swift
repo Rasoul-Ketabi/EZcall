@@ -4,6 +4,7 @@ struct SimLinePicker: View {
     let routes: RelayController.SimRoutes?
     let calls: Bool
     @Binding var selected: Int?
+    var compactSize: CGFloat? = nil
 
     static func canUse(_ routes: RelayController.SimRoutes?, calls: Bool, selected: Int?) -> Bool {
         if let id = selected ?? routes?.defaultLine(calls: calls) {
@@ -16,7 +17,8 @@ struct SimLinePicker: View {
         if routes != nil || selected != nil {
             let lines = routes?.available(calls: calls) ?? []
             let id = selected ?? routes?.defaultLine(calls: calls)
-            let label = lines.first { $0.id == id }?.label ?? (id != nil ? ezText("SIM unavailable")
+            let line = lines.first { $0.id == id }
+            let label = line?.label ?? (id != nil ? ezText("SIM unavailable")
                 : Self.canUse(routes, calls: calls, selected: selected) ? ezText("Android default") : ezText("Choose SIM"))
             Menu {
                 Picker("Choose SIM", selection: $selected) {
@@ -24,30 +26,53 @@ struct SimLinePicker: View {
                     ForEach(lines) { Text($0.label).tag(Optional($0.id)) }
                 }
             } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "simcard.fill")
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                    Text(label)
-                        .font(.body.weight(.semibold))
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                Group {
+                    if let compactSize {
+                        VStack(spacing: 4) {
+                            Image(systemName: "simcard")
+                                .font(.system(size: compactSize * 0.28, weight: .semibold))
+                            Text(line?.label ?? ezText("SIM"))
+                                .font(.caption2.weight(.semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                                .padding(.horizontal, 6)
+                        }
+                        .frame(width: compactSize, height: compactSize)
+                    } else {
+                        HStack(spacing: 12) {
+                            Image(systemName: "simcard").font(.title3)
+                            Text(label)
+                                .font(.body.weight(.semibold))
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: 248, minHeight: 48)
+                    }
                 }
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .frame(maxWidth: 248, minHeight: 52)
-                .background(Color(uiColor: .secondarySystemFill), in: Capsule())
+                .capsuleGlass()
                 .contentShape(Capsule())
             }
             .menuIndicator(.hidden)
             .disabled(lines.isEmpty)
             .accessibilityLabel(Text("Choose SIM"))
             .accessibilityValue(Text(label))
-            .padding(.vertical, 4)
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func capsuleGlass() -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            background(.regularMaterial, in: Capsule())
         }
     }
 }

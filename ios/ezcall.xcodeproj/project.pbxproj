@@ -35,6 +35,8 @@
         AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A6 /* RelayStatusWidget.swift */; };
         AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
         AA00000000000000000000A8 /* RelayStatusBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000A9 /* RelayStatusBadge.swift */; };
+        AA00000000000000000000B0 /* SetEasyCallHotspotIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B2 /* SetEasyCallHotspotIntent.swift */; };
+        AA00000000000000000000B1 /* SetEasyCallHotspotIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000B2 /* SetEasyCallHotspotIntent.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -88,6 +90,7 @@
         AA00000000000000000000A5 /* RelayActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayActivityAttributes.swift; sourceTree = "<group>"; };
         AA00000000000000000000A6 /* RelayStatusWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusWidget.swift; sourceTree = "<group>"; };
         AA00000000000000000000A9 /* RelayStatusBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayStatusBadge.swift; sourceTree = "<group>"; };
+        AA00000000000000000000B2 /* SetEasyCallHotspotIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetEasyCallHotspotIntent.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -147,6 +150,7 @@
                 AA00000000000000000000A5 /* RelayActivityAttributes.swift */,
                 AA00000000000000000000A6 /* RelayStatusWidget.swift */,
                 AA00000000000000000000A9 /* RelayStatusBadge.swift */,
+                AA00000000000000000000B2 /* SetEasyCallHotspotIntent.swift */,
                 AA0000000000000000000077 /* WidgetDestination.swift */,
                 AA000000000000000000007D /* WidgetConnection.swift */,
                 AA0000000000000000000078 /* Info.plist */,
@@ -260,6 +264,7 @@
                 AA0000000000000000000072 /* WidgetDestination.swift in Sources */,
                 AA00000000000000000000A0 /* RelayActivityAttributes.swift in Sources */,
                 AA00000000000000000000A7 /* RelayStatusBadge.swift in Sources */,
+                AA00000000000000000000B0 /* SetEasyCallHotspotIntent.swift in Sources */,
                 AA000000000000000000007B /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -273,6 +278,7 @@
                 AA00000000000000000000A1 /* RelayActivityAttributes.swift in Sources */,
                 AA00000000000000000000A2 /* RelayStatusWidget.swift in Sources */,
                 AA00000000000000000000A8 /* RelayStatusBadge.swift in Sources */,
+                AA00000000000000000000B1 /* SetEasyCallHotspotIntent.swift in Sources */,
                 AA000000000000000000007C /* WidgetConnection.swift in Sources */,
             );
             runOnlyForDeploymentPostprocessing = 0;
@@ -294,7 +300,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 50;
+                CURRENT_PROJECT_VERSION = 51;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -307,7 +313,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 50;
+                CURRENT_PROJECT_VERSION = 51;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_COMPILATION_MODE = wholemodule;
@@ -371,6 +377,7 @@
                 SKIP_INSTALL = YES;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EZCALL_WIDGET";
                 SWIFT_VERSION = 5.0;
                 TARGETED_DEVICE_FAMILY = 1;
             };
@@ -391,6 +398,7 @@
                 SKIP_INSTALL = YES;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EZCALL_WIDGET";
                 SWIFT_VERSION = 5.0;
                 TARGETED_DEVICE_FAMILY = 1;
             };

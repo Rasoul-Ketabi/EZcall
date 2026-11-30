@@ -185,7 +185,7 @@ final class RelayController: NSObject, ObservableObject {
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
 
     @Published private(set) var status = Status.unlinked {
-        didSet { refreshLiveStatus() }
+        didSet { publishRelayStatus() }
     }
     @Published private(set) var isPaired = false
     @Published private(set) var isPairing = false
@@ -207,7 +207,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var syncing = false
     @Published private(set) var incrementalSync = false
     @Published private(set) var senderStatus: SenderStatus? {
-        didSet { refreshLiveStatus() }
+        didSet { publishRelayStatus() }
     }
     @Published private(set) var liveStatusActive = false
     private var liveStatusActivity: Activity<RelayActivityAttributes>?
@@ -263,6 +263,7 @@ final class RelayController: NSObject, ObservableObject {
     private var testDeadline: Timer?
     private var pendingNetworkID: String?
     private var networkDeadline: Timer?
+    private var networkCompletion: ((Bool) -> Void)?
     private var sync: StagedSync?
     private var syncDeadline: Timer?
     private var needsSync = false
@@ -304,9 +305,9 @@ final class RelayController: NSObject, ObservableObject {
     func start() {
         guard !initialized else { return }
         initialized = true
-        WidgetConnection.isConnected = false
         calls.relay = self
         restoreVault()
+        publishRelayStatus()
         refreshAlerts()
     }
 
@@ -357,10 +358,15 @@ final class RelayController: NSObject, ObservableObject {
         case .poweredOff: bluetooth = .off
         default: bluetooth = .unknown
         }
-        return RelayLiveState(isConnected: status == .connected, bluetooth: bluetooth,
+        return RelayLiveState(isConnected: status == .connected && handshake == .authenticated, bluetooth: bluetooth,
                               batteryPercent: senderStatus?.batteryPercent,
                               internetEnabled: senderStatus?.internetSharingEnabled,
                               hotspotEnabled: senderStatus?.hotspotEnabled)
+    }
+
+    private func publishRelayStatus() {
+        refreshLiveStatus()
+        WidgetConnection.publish(liveStatusState)
     }
 
     private func trackLiveStatus(_ activity: Activity<RelayActivityAttributes>) {
@@ -468,7 +474,6 @@ final class RelayController: NSObject, ObservableObject {
             notifications.removeAllPendingNotificationRequests()
             notifications.removeAllDeliveredNotifications()
             status = .unlinked
-            WidgetConnection.isConnected = false
             feedback = nil
             testResult = nil
             syncResult = nil
@@ -1013,7 +1018,6 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline?.invalidate()
         handshakeDeadline = nil
         handshake = .idle
-        WidgetConnection.isConnected = false
         acknowledgingUnpair = false
         clientKey = nil
         writeChannel = nil
@@ -1206,22 +1210,62 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func setSenderInternet(_ enabled: Bool) {
-        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled,
-              current != enabled else { return }
+        requestSenderInternet(enabled)
+    }
+
+    private func requestSenderInternet(_ enabled: Bool, completion: ((Bool) -> Void)? = nil) {
+        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled else {
+            completion?(false)
+            return
+        }
+        guard current != enabled else {
+            completion?(true)
+            return
+        }
         let id = UUID().uuidString.lowercased()
         pendingNetworkID = id
+        networkCompletion = completion
         networkPending = true
         networkFailed = false
         networkDeadline = after(35) { $0.finishNetwork(false) }
         send(NetworkChange(id: id, enabled: enabled))
     }
 
+    func setSenderInternetFromControl(_ enabled: Bool) async throws {
+        start()
+        protectedDataBecameAvailable()
+        guard isPaired else {
+            throw HotspotControlError(localizedStringResource: "Link your Android to EasyCall first.")
+        }
+        tryConnect()
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !liveStatusState.isConnected || senderStatus == nil {
+            guard status.inProgress || status == .connected, ContinuousClock.now < deadline else {
+                throw HotspotControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
+            }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        guard senderStatus?.internetEnabled != nil else {
+            throw HotspotControlError(localizedStringResource: "Hotspot control is unavailable on the paired Android.")
+        }
+        try Task.checkCancellation()
+        let confirmed = await withCheckedContinuation { continuation in
+            requestSenderInternet(enabled) { continuation.resume(returning: $0) }
+        }
+        guard confirmed, senderStatus?.internetEnabled == enabled else {
+            throw HotspotControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
+        }
+    }
+
     private func finishNetwork(_ ok: Bool) {
+        let completion = networkCompletion
+        networkCompletion = nil
         networkDeadline?.invalidate()
         networkDeadline = nil
         pendingNetworkID = nil
         networkPending = false
         networkFailed = !ok
+        completion?(ok)
     }
 
     private func send(_ envelope: some Encodable) {
@@ -1301,7 +1345,6 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline = nil
         handshake = .authenticated
         status = .connected
-        WidgetConnection.isConnected = true
         logger.info("Relay authenticated")
         feedback = nil
         needsSync = true
@@ -1890,7 +1933,7 @@ final class RelayController: NSObject, ObservableObject {
 
 extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        defer { refreshLiveStatus() }
+        defer { publishRelayStatus() }
         guard shouldConnect else {
             if central.state == .poweredOn { central.stopScan() }
             return

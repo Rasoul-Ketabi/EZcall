@@ -1013,7 +1013,6 @@ private struct KeypadView: View {
                     Spacer(minLength: 16)
                     display
                     Spacer(minLength: 16)
-                    SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
                     Grid(horizontalSpacing: key * 0.36, verticalSpacing: key * 0.2) {
                         ForEach(0..<4, id: \.self) { row in
                             GridRow {
@@ -1024,7 +1023,9 @@ private struct KeypadView: View {
                             }
                         }
                         GridRow {
-                            Color.clear.frame(width: key, height: key).accessibilityHidden(true)
+                            SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true,
+                                          selected: $sim, compactSize: key)
+                                .frame(width: key, height: key)
                             callKey(size: key)
                             deleteKey(size: key)
                         }

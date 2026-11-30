@@ -20,5 +20,12 @@ enum LiveStatusCheck {
         precondition(restored.batteryPercent == 83 && restored.hotspotEnabled == nil)
         let decoded = try JSONDecoder().decode(RelayLiveState.self, from: JSONEncoder().encode(connected))
         precondition(decoded == connected)
+
+        let normal = "group.app.xcall.relay"
+        precondition(WidgetConnection.groupIdentifiers(bundleID: "app.xcall.relay.widgets", configured: normal) == [normal])
+        for bundleID in ["app.xcall.relay.TEAM", "app.xcall.relay.TEAM.widgets"] {
+            precondition(WidgetConnection.groupIdentifiers(bundleID: bundleID, configured: normal) ==
+                         ["group.app.xcall.relay.TEAM", normal])
+        }
     }
 }

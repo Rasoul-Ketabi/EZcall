@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "EasyCall Hotspot": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات ایزی‌کال" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة اتصال EasyCall" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi de EasyCall" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion EasyCall" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "EasyCall Erişim Noktası" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot EasyCall" } }
+      }
+    },
+    "Status Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "وضعیت در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الحالة غير متاحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Estado no disponible" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "État indisponible" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Durum Kullanılamıyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Stato non disponibile" } }
+      }
+    },
+    "See Android connection, hotspot and battery status, and open Calls or Messages.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "وضعیت اتصال، هات‌اسپات و باتری اندروید را ببینید و تماس‌ها یا پیام‌ها را باز کنید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اعرض حالة اتصال Android ونقطة الاتصال والبطارية، وافتح المكالمات أو الرسائل." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Consulta la conexión, la zona Wi-Fi y la batería de Android, y abre Llamadas o Mensajes." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Consultez la connexion, le partage de connexion et la batterie d’Android, puis ouvrez Appels ou Messages." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Android bağlantısını, erişim noktasını ve pil durumunu görün, Aramalar’ı veya Mesajlar’ı açın." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Controlla connessione, hotspot e batteria di Android e apri Chiamate o Messaggi." } }
+      }
+    },
+    "Turn the paired Android hotspot on or off.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات گوشی اندرویدیِ جفت‌شده را روشن یا خاموش کنید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "شغّل نقطة اتصال Android المقترن أو أوقفها." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Activa o desactiva la zona Wi-Fi del Android enlazado." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activez ou désactivez le partage de connexion de l’Android associé." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Eşlenen Android’in erişim noktasını açın veya kapatın." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attiva o disattiva l’hotspot dell’Android associato." } }
+      }
+    },
+    "Open EasyCall and try again.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ایزی‌کال را باز کنید و دوباره تلاش کنید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "افتح EasyCall وحاول مرة أخرى." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abre EasyCall y vuelve a intentarlo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrez EasyCall et réessayez." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "EasyCall’u açıp tekrar deneyin." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Apri EasyCall e riprova." } }
+      }
+    },
     "Hotspot On": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات روشن است" } },

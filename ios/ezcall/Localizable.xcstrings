@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "SIM": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الشريحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "it": { "stringUnit": { "state": "translated", "value": "SIM" } }
+      }
+    },
+    "EasyCall Hotspot": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات ایزی‌کال" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة اتصال EasyCall" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi de EasyCall" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion EasyCall" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "EasyCall Erişim Noktası" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot EasyCall" } }
+      }
+    },
+    "Hotspot control is unavailable on the paired Android.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "کنترل هات‌اسپات در گوشی اندرویدیِ جفت‌شده در دسترس نیست." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التحكم في نقطة الاتصال غير متاح على جهاز Android المقترن." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El control de la zona Wi-Fi no está disponible en el Android enlazado." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le contrôle du partage de connexion est indisponible sur l’Android associé." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Eşlenen Android’de erişim noktası kontrolü kullanılamıyor." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il controllo dell’hotspot non è disponibile sull’Android associato." } }
+      }
+    },
     "Hotspot On": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات روشن است" } },

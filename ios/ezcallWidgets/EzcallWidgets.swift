@@ -6,6 +6,9 @@ struct EzcallWidgetBundle: WidgetBundle {
     var body: some Widget {
         EzcallWidgets()
         RelayStatusWidget()
+        if #available(iOS 18, *) {
+            EasyCallHotspotControl()
+        }
     }
 }
 
@@ -13,38 +16,55 @@ struct EzcallWidgets: Widget {
     var body: some WidgetConfiguration {
         // Keep the Calls kind so widgets placed by earlier versions update in place.
         StaticConfiguration(kind: WidgetConnection.kind, provider: ShortcutProvider()) { entry in
-            VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let state = entry.status {
+                    let badge = RelayStatusBadge(state: state)
+                    HStack(spacing: 4) {
+                        badge.connectionIcon.accessibilityHidden(true)
+                        badge.connection
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 2)
+                        badge.compactBattery
+                    }
+                    .font(.caption.weight(.semibold))
+                    HStack(spacing: 6) {
+                        badge.hotspotIcon.accessibilityHidden(true)
+                        badge.hotspotLabel
+                            .font(.caption)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.secondary)
+                } else {
+                    Label("Status Unavailable", systemImage: "questionmark.circle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     shortcut(.calls, title: "Calls", symbol: "phone.fill")
                     shortcut(.messages, title: "Messages", symbol: "message.fill")
                 }
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(entry.isConnected ? Color.green : Color.secondary)
-                        .frame(width: 7, height: 7)
-                        .accessibilityHidden(true)
-                    Text(entry.isConnected ? LocalizedStringKey("Connected") : LocalizedStringKey("Disconnected"))
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+            .widgetURL(WidgetDestination.status.url)
         }
         .configurationDisplayName("Calls & Messages")
-        .description("Open ezcall’s call history or the iPhone’s Messages app.")
+        .description("See Android connection, hotspot and battery status, and open Calls or Messages.")
         .supportedFamilies([.systemSmall])
     }
 
     private func shortcut(_ destination: WidgetDestination, title: LocalizedStringKey, symbol: String) -> some View {
         Link(destination: destination.url) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.primary)
                 .widgetAccentable()
-                .frame(width: 50, height: 50)
-                .background(.green.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12))
         }
         .accessibilityLabel(Text(title))
     }
@@ -53,16 +73,55 @@ struct EzcallWidgets: Widget {
 private struct ShortcutProvider: TimelineProvider {
     struct Entry: TimelineEntry {
         let date = Date()
-        let isConnected: Bool
+        let status: RelayLiveState?
     }
 
-    func placeholder(in context: Context) -> Entry { Entry(isConnected: false) }
+    func placeholder(in context: Context) -> Entry {
+        Entry(status: RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
+                                     internetEnabled: true, hotspotEnabled: true))
+    }
 
     func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-        completion(Entry(isConnected: WidgetConnection.isConnected))
+        completion(context.isPreview ? placeholder(in: context) : Entry(status: WidgetConnection.snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-        completion(Timeline(entries: [Entry(isConnected: WidgetConnection.isConnected)], policy: .never))
+        completion(Timeline(entries: [Entry(status: WidgetConnection.snapshot)], policy: .never))
+    }
+}
+
+@available(iOS 18, *)
+private struct EasyCallHotspotControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: WidgetConnection.hotspotControlKind, provider: Provider()) { state in
+            ControlWidgetToggle("EasyCall Hotspot", isOn: state == .on, action: SetEasyCallHotspotIntent()) { isOn in
+                if state == .unknown {
+                    Label("Unavailable", systemImage: "questionmark.circle")
+                } else if isOn {
+                    Label("On", systemImage: "personalhotspot")
+                } else {
+                    Label("Off", systemImage: "personalhotspot.slash")
+                }
+            }
+            .tint(.green)
+        }
+        .displayName("EasyCall Hotspot")
+        .description("Turn the paired Android hotspot on or off.")
+    }
+
+    enum State {
+        case on, off, unknown
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: State { .off }
+
+        func currentValue() async throws -> State {
+            switch WidgetConnection.snapshot?.hotspotEnabled {
+            case true?: .on
+            case false?: .off
+            case nil: .unknown
+            }
+        }
     }
 }
