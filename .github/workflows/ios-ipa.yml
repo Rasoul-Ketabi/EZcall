@@ -54,6 +54,7 @@ jobs:
           test "$(plutil -extract INIntentsRestrictedWhileLocked.0 raw "$app/Info.plist")" = INStartCallIntent
           test -n "$(plutil -extract NSSiriUsageDescription raw "$app/Info.plist")"
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist")" = false
           siri_metadata="$app/Metadata.appintents/extract.actionsdata"
           test -s "$siri_metadata"
           grep -aFq 'CallThroughAndroidIntent' "$siri_metadata"
