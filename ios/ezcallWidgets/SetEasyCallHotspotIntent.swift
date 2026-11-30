@@ -29,6 +29,8 @@ struct SetEasyCallHotspotIntent: SetValueIntent {
     }
 }
 
+#if !EZCALL_WIDGET
 @available(iOS 18, *)
 @available(*, deprecated)
 extension SetEasyCallHotspotIntent: ForegroundContinuableIntent {}
+#endif
