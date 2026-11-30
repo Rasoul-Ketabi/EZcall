@@ -2,6 +2,8 @@
 
 [English website](https://ehsatn.github.io/EZcall/en.html) · [Releases](https://github.com/ehsatn/EZcall/releases) · [فارسی](README.fa.md)
 
+[<img src="docs/assets/readme/en-telegram.webp" width="780" alt="Join EZcall on Telegram for updates, setup guides and support">](https://t.me/ezcallapp)
+
 [<img src="docs/assets/readme/en-sender.png" width="157" alt="Download Android Sender APK">][download-sender] [<img src="docs/assets/readme/en-receiver.png" width="157" alt="Download Android Receiver APK">][download-receiver] [<img src="docs/assets/readme/en-testflight.png" width="151" alt="Join TestFlight for iPhone">][join-testflight]
 
 [<img src="docs/assets/readme/en-support.png" width="161" alt="Financial support">](https://ehsatn.github.io/EZcall/en.html#support) [<img src="docs/assets/readme/en-star.png" width="146" alt="Star ezcall on GitHub">](https://github.com/ehsatn/EZcall#start-of-content)

@@ -4,6 +4,8 @@
 
 <div dir="rtl" align="right">
 
+&#x200F;[<img src="docs/assets/readme/fa-telegram.webp" width="780" alt="عضویت در کانال تلگرام ایزی‌کال برای خبر نسخه‌های جدید، راهنمای راه‌اندازی و پشتیبانی">](https://t.me/ezcallapp)
+
 &#x200F;[<img src="docs/assets/readme/fa-sender.png" width="151" alt="دانلود فرستندهٔ اندروید">][download-sender] [<img src="docs/assets/readme/fa-receiver.png" width="151" alt="دانلود گیرندهٔ اندروید">][download-receiver] [<img src="docs/assets/readme/fa-testflight.png" width="151" alt="آیفون در تست‌فلایت">][join-testflight]
 
 &#x200F;[<img src="docs/assets/readme/fa-support.png" width="113" alt="حمایت مالی">](https://ehsatn.github.io/EZcall/#support) [<img src="docs/assets/readme/fa-star.png" width="172" alt="ستاره دادن به ایزی‌کال در گیت‌هاب">](https://github.com/ehsatn/EZcall#start-of-content)
