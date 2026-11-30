@@ -14,7 +14,7 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 26
+    const val VERSION = 27
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
     const val FRAME_BYTES = Opus.FRAME_BYTES
@@ -112,12 +112,21 @@ internal object AudioBridge {
         private var lastSample = 0
         private var fadeIn = fade
         private var buffering = true
+        private var consecutiveMissing = 0
         private var gain = 2f
 
         fun poll(queue: Queue<ByteArray>): ByteArray? {
             // Keep two frames in reserve so an uneven arrival does not immediately become silence.
-            if (buffering && queue.size < 3) return null
-            return queue.poll().also { buffering = it == null }
+            if (buffering && queue.size < BUFFER_FRAMES) return null
+            val pcm = queue.poll()
+            if (pcm != null) {
+                consecutiveMissing = 0
+                buffering = false
+            } else if (++consecutiveMissing == BUFFER_FRAMES) {
+                // Resume directly after a short gap. Refill the reserve only during a sustained gap.
+                buffering = true
+            }
+            return pcm
         }
 
         fun frame(pcm: ByteArray?, boost: Boolean = false): ByteArray {
@@ -147,6 +156,10 @@ internal object AudioBridge {
             }
             lastSample = samples[samples.limit() - 1].toInt()
             return pcm
+        }
+
+        private companion object {
+            const val BUFFER_FRAMES = 3
         }
     }
 

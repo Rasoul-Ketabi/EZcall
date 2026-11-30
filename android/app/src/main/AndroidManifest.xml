@@ -38,7 +38,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name="app.ezcall.android.SupportActivity" android:exported="false" />
+        <activity android:name="app.ezcall.android.SenderSupportActivity" android:exported="false" />
         <service android:name=".RelayService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|remoteMessaging" />

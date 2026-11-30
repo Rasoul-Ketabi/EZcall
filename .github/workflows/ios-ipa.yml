@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,6 +28,16 @@ jobs:
       - name: Verify CallKit routing
         run: xcrun swift ios/Checks/CallRoutingCheck.swift
 
+      - name: Verify Live Activity state
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcallWidgets/RelayActivityAttributes.swift ios/ezcallWidgets/WidgetConnection.swift ios/Checks/LiveStatusCheck.swift -o "$RUNNER_TEMP/ezcall-status-check"
+          "$RUNNER_TEMP/ezcall-status-check"
+
+      - name: Verify iPhone update policy
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/IOSUpdatePolicy.swift ios/Checks/UpdatePolicyCheck.swift -o "$RUNNER_TEMP/ezcall-update-check"
+          "$RUNNER_TEMP/ezcall-update-check"
+
       - name: Build for a physical iPhone
         run: |
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
@@ -43,10 +53,12 @@ jobs:
           test "$(plutil -extract INIntentsSupported.0 raw "$app/Info.plist")" = INStartCallIntent
           test "$(plutil -extract INIntentsRestrictedWhileLocked.0 raw "$app/Info.plist")" = INStartCallIntent
           test -n "$(plutil -extract NSSiriUsageDescription raw "$app/Info.plist")"
+          test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
           siri_metadata="$app/Metadata.appintents/extract.actionsdata"
           test -s "$siri_metadata"
           grep -aFq 'CallThroughAndroidIntent' "$siri_metadata"
           grep -aFq 'SendAndroidSMSIntent' "$siri_metadata"
+          grep -aFq 'SetEasyCallHotspotIntent' "$siri_metadata"
           xcrun lipo "$app/ezcall" -verify_arch arm64
           widget="$app/PlugIns/ezcallWidgets.appex"
           test "$(plutil -extract CFBundleDisplayName raw "$widget/Info.plist")" = EasyCall
@@ -57,6 +69,7 @@ jobs:
           test "$(plutil -extract CFBundleShortVersionString raw "$widget/Info.plist")" = "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
           test "$(plutil -extract CFBundleVersion raw "$widget/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
           xcrun lipo "$widget/ezcallWidgets" -verify_arch arm64
+          grep -aFq 'SetEasyCallHotspotIntent' "$widget/Metadata.appintents/extract.actionsdata"
           package="$(mktemp -d)"
           mkdir "$package/Payload"
           ditto "$app" "$package/Payload/ezcall.app"

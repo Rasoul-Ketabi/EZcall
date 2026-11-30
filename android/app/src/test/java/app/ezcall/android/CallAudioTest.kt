@@ -193,7 +193,7 @@ class CallAudioTest {
         assertArrayEquals(voicedFrame(), uplink.frame(voicedFrame()))
     }
 
-    @Test fun uplinkBuildsAReserveBeforeStartingAndAfterStarvation() {
+    @Test fun uplinkReusesTheNextFrameAfterBriefGapsAndRefillsAfterAStall() {
         val uplink = AudioBridge.UplinkPcm()
         val queue = ArrayDeque<ByteArray>()
         val first = byteArrayOf(1)
@@ -209,7 +209,20 @@ class CallAudioTest {
         assertArrayEquals(third, uplink.poll(queue))
         assertNull(uplink.poll(queue))
         queue.add(first)
+        assertArrayEquals(first, uplink.poll(queue))
+
+        repeat(2) { assertNull(uplink.poll(queue)) }
+        queue.add(second)
+        assertArrayEquals(second, uplink.poll(queue))
+
+        repeat(3) { assertNull(uplink.poll(queue)) }
+        queue.add(first)
+        queue.add(second)
         assertNull(uplink.poll(queue))
+        queue.add(third)
+        assertArrayEquals(first, uplink.poll(queue))
+        assertArrayEquals(second, uplink.poll(queue))
+        assertArrayEquals(third, uplink.poll(queue))
     }
 
     @Test fun uplinkBoostsQuietVoiceWithHeadroomForPeaks() {

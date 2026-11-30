@@ -41,6 +41,8 @@
     <string>Talk on calls that you answer or place through your Android.</string>
     <key>NSSiriUsageDescription</key>
     <string>Let Siri place calls through the SIM in your paired Android phone.</string>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
     <key>INIntentsSupported</key>
     <array>
         <string>INStartCallIntent</string>

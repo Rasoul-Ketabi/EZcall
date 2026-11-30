@@ -62,7 +62,9 @@
     <string name="r_send">ارسال</string>
     <string name="r_validation_max">متن پیام را حداکثر در ۱۰۲۴ بایت UTF-8 بنویسید.</string>
     <string name="r_sms_unavailable">ارسال پیامک در دسترس نیست. اتصال را بررسی کنید و دوباره امتحان کنید.</string>
-    <string name="r_pairing_photo">تصویر جفت‌سازی</string>
+    <string name="r_scan_camera_hint">دوربین را به‌سمت کد QR روی گوشی فرستنده بگیرید.</string>
+    <string name="r_scan_camera_permission">برای اسکن کد QR، دسترسی دوربین را در تنظیمات فعال کنید یا تصویر ذخیره‌شدهٔ کد را انتخاب کنید.</string>
+    <string name="r_scan_camera_waiting">در انتظار دوربین. اگر برنامهٔ دیگری از دوربین استفاده می‌کند، آن را ببندید تا اسکن ادامه پیدا کند.</string>
     <string name="r_no_photo_picker">انتخاب تصویر در دسترس نیست.</string>
     <string name="r_no_code">کد جفت‌سازی ایزی‌کال پیدا نشد. کد QR گوشی فرستنده را اسکن کنید.</string>
     <string name="r_start_failed">گیرنده راه‌اندازی نشد.</string>

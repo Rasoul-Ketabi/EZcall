@@ -65,8 +65,14 @@ internal object ReceiverState {
     var microphoneAvailable = false
     var microphoneLive = false
     var audioTest: ReceiverAudioTest? = null
+    var lastCallAudio: AudioTestLog? = null
     fun changed() { listeners.toList().forEach { it() } }
 }
+
+private const val CALL_AUDIO_REPORT_TITLE = "ezcall Receiver real-call audio report"
+private fun Context.callAudioReportPreferences() = getSharedPreferences("receiver_call_audio_report", Context.MODE_PRIVATE)
+internal fun Context.lastCallAudioReport() = ReceiverState.lastCallAudio?.text(CALL_AUDIO_REPORT_TITLE)
+    ?: callAudioReportPreferences().getString("last", null)
 
 internal class ReceiverAudioTest(val id: String, context: Context) {
     val log = AudioTestLog("Receiver", id.takeIf {
@@ -100,6 +106,7 @@ internal class ReceiverService : Service() {
     private var playbackReady = false
     private var seal: Wire.AudioSeal? = null
     private var audioID: String? = null
+    private var reportedAudioID: String? = null
     private var pairedAudio = false
     private var audioModeRequested = false
     private var senderSignal: Int? = null
@@ -205,9 +212,8 @@ internal class ReceiverService : Service() {
             enrolling = saved == null
             secret = credential
             val next = if (saved != null) runCatching { key.load("next") }.getOrNull() else null
-            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive, ::playPacket, ::disconnected) {
-                testLog(state.inCall?.id)
-            }
+            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive, ::playPacket, ::disconnected,
+                testLog = { testLog(state.inCall?.id) }, realCallLog = ::realAudioLog)
                 .also { it.start() }
             if (enrolling) handler.postDelayed({
                 if (enrolling) {
@@ -372,6 +378,7 @@ internal class ReceiverService : Service() {
             muted = !muted
             if (muted) link?.clearMicrophonePackets()
             state.microphoneLive = !muted
+            realAudioLog()?.add("Microphone muted=$muted")
             testStep(if (muted) ReceiverTestStep.MIC_MUTED else ReceiverTestStep.MIC_UNMUTED)
             state.changed()
         }
@@ -389,6 +396,8 @@ internal class ReceiverService : Service() {
 
     private fun testLog(id: String?) = state.audioTest?.takeIf { it.id == id }?.log
 
+    private fun realAudioLog() = state.lastCallAudio?.takeIf { audioID != null && audioID == reportedAudioID }
+
     private fun testStep(step: ReceiverTestStep, id: String? = state.inCall?.id) {
         val log = testLog(id) ?: return
         if (!log.record(step)) return
@@ -404,6 +413,7 @@ internal class ReceiverService : Service() {
 
     fun setSystemMuted(id: String, value: Boolean) {
         if (systemCall?.id != id) return
+        if (value != muted) realAudioLog()?.add("System microphone muted=$value")
         muted = value
         if (muted) link?.clearMicrophonePackets()
         state.microphoneLive = state.microphoneAvailable && !value
@@ -749,13 +759,22 @@ internal class ReceiverService : Service() {
         }
         val manager = getSystemService(AudioManager::class.java)
         val log = testLog(id)
+        if (log == null && state.inCall?.simulated != true && reportedAudioID != id) {
+            reportedAudioID = id
+            state.lastCallAudio = AudioTestLog("Receiver", now = SystemClock::elapsedRealtime).apply {
+                describeDevice(this@ReceiverService)
+                add("Audio offer at ${java.time.Instant.now()}")
+                link?.describeTestLink(this)
+            }
+        }
+        val diagnostics = log ?: realAudioLog()
         val echoSequence = message.optLong("test_echo_sequence", -1L)
             .takeIf { log != null && it == TEST_ECHO_SEQUENCE }
         val usesSystemCall = systemCall?.id == id
-        log?.add("Audio setup: uplink=${state.microphoneOffered} pairedPackets=$pairedAudio micEnabled=$microphone systemCall=$usesSystemCall")
-        val detail: ((String) -> Unit)? = log?.let { test -> { message ->
+        diagnostics?.add("Audio setup: uplink=${state.microphoneOffered} pairedPackets=$pairedAudio micEnabled=$microphone systemCall=$usesSystemCall")
+        val detail: ((String) -> Unit)? = diagnostics?.let { report -> { message ->
             val at = SystemClock.elapsedRealtime()
-            handler.post { test.add("$message (worker to handler=${SystemClock.elapsedRealtime() - at}ms)") }
+            handler.post { report.add("$message (worker to handler=${SystemClock.elapsedRealtime() - at}ms)") }
             Unit
         } }
         audioModeRequested = !usesSystemCall
@@ -778,7 +797,9 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (seal === cipher) {
                     playbackReady = true
-                    Log.i("EzcallReceiver", "Call audio playback ready ${SystemClock.elapsedRealtime() - offerReceivedAt}ms after offer")
+                    val detail = "Call audio playback ready ${SystemClock.elapsedRealtime() - offerReceivedAt}ms after offer"
+                    Log.i("EzcallReceiver", detail)
+                    diagnostics?.add(detail)
                     testStep(ReceiverTestStep.PLAYBACK_READY, id)
                     updateAudioReadiness()
                 }
@@ -786,7 +807,7 @@ internal class ReceiverService : Service() {
         }, { error ->
             handler.post {
                 if (seal === cipher) {
-                    log?.add("Audio playback exception: ${error.javaClass.simpleName}")
+                    diagnostics?.add("Audio playback exception: ${error.javaClass.simpleName}")
                     testStep(ReceiverTestStep.PLAYBACK_FAILED, id)
                     stopAudio()
                     show("Audio stopped. Continue the call on the sending phone.")
@@ -803,19 +824,20 @@ internal class ReceiverService : Service() {
     private fun startMicrophone() {
         val cipher = seal ?: return
         val log = testLog(audioID)
+        val diagnostics = log ?: realAudioLog()
         val payloadLimit = link?.audioPayloadLimit()?.takeIf { it > 0 } ?: run {
             testStep(ReceiverTestStep.MIC_NO_BLUETOOTH_PAYLOAD, audioID)
             return
         }
-        log?.add("Microphone Opus payload limit: $payloadLimit bytes")
+        diagnostics?.add("Microphone Opus payload limit: $payloadLimit bytes")
         audio?.startMicrophone(payloadLimit, { bytes ->
             val expires = SystemClock.elapsedRealtime() + 80
             handler.post {
                 if (seal !== cipher) return@post
-                log?.count(AudioTestMetric.UPLINK_ENCODED)
+                diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
                 if (!state.microphoneLive || !state.connected) return@post
                 if (SystemClock.elapsedRealtime() >= expires) {
-                    log?.count(AudioTestMetric.UPLINK_STALE)
+                    diagnostics?.count(AudioTestMetric.UPLINK_STALE)
                     return@post
                 }
                 val queued = runCatching {
@@ -823,8 +845,8 @@ internal class ReceiverService : Service() {
                     val sent = link?.sendAudio(packet, expires) == true
                     if (sent) log?.track(AudioTestMetric.UPLINK_QUEUED, Wire.AudioSeal.sequence(packet))
                     sent
-                }.onFailure { error -> log?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
-                log?.count(if (queued) AudioTestMetric.UPLINK_QUEUED else AudioTestMetric.UPLINK_QUEUE_REJECTED)
+                }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
+                diagnostics?.count(if (queued) AudioTestMetric.UPLINK_QUEUED else AudioTestMetric.UPLINK_QUEUE_REJECTED)
                 testStep(if (queued) ReceiverTestStep.MIC_QUEUED else ReceiverTestStep.MIC_QUEUE_REJECTED, audioID)
             }
         }, {
@@ -841,7 +863,7 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (seal === cipher) {
                     Log.w("EzcallReceiver", "Microphone capture failed", error)
-                    log?.add("Microphone capture exception: ${error.javaClass.simpleName}")
+                    diagnostics?.add("Microphone capture exception: ${error.javaClass.simpleName}")
                     testStep(ReceiverTestStep.MIC_CAPTURE_FAILED, audioID)
                     link?.clearMicrophonePackets()
                     releaseMicrophone()
@@ -860,7 +882,10 @@ internal class ReceiverService : Service() {
             state.changed()
             return
         }
-        if (supportsAudioRoute && state.microphoneAvailable) send("audio_ready", id)
+        if (supportsAudioRoute && state.microphoneAvailable) {
+            val queued = send("audio_ready", id)
+            realAudioLog()?.add("Receiver audio ready: sent=$queued")
+        }
         if (audioID == id && state.connected) {
             show(when {
                 state.microphoneAvailable -> "Call audio is on this phone."
@@ -898,6 +923,10 @@ internal class ReceiverService : Service() {
     private fun stopPlayback() {
         testLog(audioID)?.add("Receiver closing the audio path")
         link?.clearMicrophonePackets()
+        realAudioLog()?.let { report ->
+            report.add("Receiver closing the audio path")
+            callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()
+        }
         if (supportsAudioRoute) audioID?.let { send("audio_paused", it) }
         audio?.close()
         audio = null
@@ -924,6 +953,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun disconnected() {
+        realAudioLog()?.add("Bluetooth disconnected during call audio")
         testStep(ReceiverTestStep.LINK_LOST)
         val hadUnconfirmedSms = pendingSmsID != null && !pendingSmsRecoverable
         handler.removeCallbacks(smsTimeout)

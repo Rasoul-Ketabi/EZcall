@@ -118,8 +118,8 @@ internal class AudioTestLog(private val role: String, val testID: String? = null
 
     operator fun contains(step: ReceiverTestStep) = step in seen
 
-    fun text() = buildString {
-        appendLine("EasyCall audio test · $role")
+    fun text(title: String = "EasyCall audio test · $role") = buildString {
+        appendLine(title)
         testID?.let { appendLine("Test ID: $it") }
         if (device.isNotEmpty()) appendLine(device)
         append(entries.joinToString("\n"))

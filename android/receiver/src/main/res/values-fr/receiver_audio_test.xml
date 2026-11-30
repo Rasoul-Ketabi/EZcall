@@ -1,4 +1,6 @@
 <resources>
+    <string name="r_share_call_audio_report">Partager le rapport audio du dernier appel</string>
+    <string name="r_call_audio_report_empty">Passez d’abord un appel avec l’audio ezcall. Vous pourrez partager le rapport ici après l’appel.</string>
     <string name="r_audio_test_sender">Émetteur ezcall</string>
     <string name="r_audio_test_receiver">Audio du récepteur</string>
     <string name="r_audio_test_intro">Vérifiez que le son circule dans les deux sens avant le prochain appel.</string>
