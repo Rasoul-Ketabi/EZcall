@@ -26,7 +26,7 @@
     <string name="s_forget_receiver">Forget receiving phone</string>
     <string name="s_receiver_connected">Receiving phone connected</string>
     <string name="s_code_open">Pairing code is open</string>
-    <string name="s_waiting_receiver">Waiting for the receiving phone</string>
+    <string name="s_waiting_receiver">Waiting for receiver</string>
     <string name="s_receiver_disconnected">Receiving phone disconnected</string>
     <string name="s_no_receiver">No receiving phone</string>
     <string name="s_scan_connection">Scan the code on the Connection tab.</string>

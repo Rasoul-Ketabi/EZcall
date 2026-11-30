@@ -603,8 +603,9 @@ class MainActivity : AppCompatActivity() {
         val welcome = !inGuide && !paired && !state.running && !relayStarting && state.detail == null && connectionIssue == null
         val expired = state.detail == "Pairing code expired. Start pairing again."
         val issue = connectionIssue?.let(::getString) ?: state.detail?.let(::senderNotice)
+        val starting = relayStarting || state.detail == "Starting Bluetooth"
         val title = when {
-            relayStarting || state.detail == "Starting Bluetooth" -> R.string.s_relay_start_bt
+            starting -> R.string.s_relay_start_bt
             state.connected -> R.string.s_redesign_connected
             expired -> R.string.s_ui_qr_expired
             state.running -> R.string.s_waiting_receiver
@@ -615,28 +616,52 @@ class MainActivity : AppCompatActivity() {
         if (state.connected) {
             panel.addView(connectedCard(state), space())
         } else if (!inGuide || paired || state.running || relayStarting || issue != null) {
+            val heading = getString(title)
+            val description = when {
+                starting -> getString(R.string.s_nearby)
+                issue != null && issue != heading -> issue
+                state.running -> getString(R.string.s_nearby)
+                paired -> getString(R.string.s_reconnect_detail)
+                welcome -> getString(R.string.s_ui_connection_intro)
+                else -> getString(R.string.s_start_link)
+            }
+            val hasError = issue != null && !state.running && !expired
+            val accent = !welcome && !hasError
             val card = stack().apply {
-                if (inGuide) gravity = Gravity.CENTER_HORIZONTAL
-                setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
-                if (relayStarting) addView(spinner(), LinearLayout.LayoutParams(-2, -2))
-                else addView(iconTile(R.drawable.ic_bluetooth), LinearLayout.LayoutParams(dp(44), dp(44)))
-                addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_TitleLarge).apply {
-                    if (inGuide) gravity = Gravity.CENTER
-                }, space(top = 10))
-                val description = when {
-                    relayStarting -> getString(R.string.s_nearby)
-                    issue != null && issue != getString(title) -> issue
-                    state.running -> getString(R.string.s_nearby)
-                    paired -> getString(R.string.s_reconnect_detail)
-                    welcome -> getString(R.string.s_ui_connection_intro)
-                    else -> getString(R.string.s_start_link)
-                }
-                addView(body(description).apply {
-                    if (inGuide) gravity = Gravity.CENTER
-                    if (issue != null && !state.running && !expired) {
-                        setTextColor(color(androidx.appcompat.R.attr.colorError))
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(110)
+                setPaddingRelative(dp(20), dp(16), dp(20), dp(16))
+                addView(row().apply {
+                    val stacked = inGuide || largeText
+                    if (stacked) {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = if (inGuide) Gravity.CENTER_HORIZONTAL else Gravity.START
                     }
-                }, space(top = 4))
+                    val mark = if (starting) FrameLayout(this@MainActivity).apply {
+                        addView(spinner(), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                    } else {
+                        val icon = when {
+                            welcome -> R.drawable.ic_devices
+                            paired && !state.running -> R.drawable.ic_sender_update
+                            else -> R.drawable.ic_bluetooth
+                        }
+                        iconTile(icon)
+                    }
+                    addView(mark, LinearLayout.LayoutParams(dp(44), dp(44)))
+                    val status = stack().apply {
+                        val ink = color(if (accent) MaterialR.attr.colorOnPrimaryContainer else MaterialR.attr.colorOnSurface)
+                        addView(sectionTitle(heading, R.style.TextAppearance_ezcall_TitleLarge).apply {
+                            setTextColor(ink)
+                            if (inGuide) gravity = Gravity.CENTER
+                        }, space())
+                        addView(body(description).apply {
+                            if (inGuide) gravity = Gravity.CENTER
+                            if (hasError) setTextColor(color(androidx.appcompat.R.attr.colorError))
+                        }, space(top = 4))
+                    }
+                    addView(status, if (stacked) space(top = 8) else
+                        LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+                }, space())
                 if (welcome) {
                     addView(artwork(R.drawable.sender_connection_art).apply {
                         background = rounded(getColor(R.color.ezcall_pairing_hero), 22)
@@ -644,7 +669,7 @@ class MainActivity : AppCompatActivity() {
                         clipToOutline = true
                     }, space(top = 12).apply { height = dp(136) })
                 }
-                if (!inGuide && !state.running && !relayStarting) {
+                if (!inGuide && !state.running && !starting) {
                     val action = if (welcome) {
                         if (step != null) R.string.s_ui_resume_guide else R.string.s_ui_start_guide
                     } else linkAction(paired, expired)
@@ -653,7 +678,8 @@ class MainActivity : AppCompatActivity() {
                     }, space(top = 12))
                 }
             }
-            panel.addView(surfaceCard(card).apply {
+            panel.addView(surfaceCard(card, accent = accent).apply {
+                radius = dp(24).toFloat()
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, space())
         }
