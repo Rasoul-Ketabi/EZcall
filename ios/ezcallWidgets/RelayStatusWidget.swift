@@ -5,16 +5,10 @@ import WidgetKit
 struct RelayStatusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RelayActivityAttributes.self) { context in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    header(context.state)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    batteryMetric(context.state)
-                }
-                details(context.state)
-            }
-            .padding(16)
-            .widgetURL(WidgetDestination.status.url)
+            lockScreenCard(context.state)
+                .activityBackgroundTint(Color(uiColor: .systemBackground).opacity(0.30))
+                .activitySystemActionForegroundColor(.primary)
+                .widgetURL(WidgetDestination.status.url)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -44,6 +38,28 @@ struct RelayStatusWidget: Widget {
             }
             .widgetURL(WidgetDestination.status.url)
         }
+    }
+
+    private func lockScreenCard(_ state: RelayLiveState) -> some View {
+        let badge = RelayStatusBadge(state: state)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                badge.mark.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("EasyCall")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    badge.connection.font(.subheadline.weight(.semibold))
+                }
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                badge.hotspotIcon.accessibilityHidden(true)
+                badge.compactBattery
+            }
+            details(state)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func header(_ state: RelayLiveState) -> some View {
