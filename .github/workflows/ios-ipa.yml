@@ -33,6 +33,11 @@ jobs:
           xcrun --sdk macosx swiftc ios/ezcallWidgets/RelayActivityAttributes.swift ios/ezcallWidgets/WidgetConnection.swift ios/Checks/LiveStatusCheck.swift -o "$RUNNER_TEMP/ezcall-status-check"
           "$RUNNER_TEMP/ezcall-status-check"
 
+      - name: Verify iPhone update policy
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/IOSUpdatePolicy.swift ios/Checks/UpdatePolicyCheck.swift -o "$RUNNER_TEMP/ezcall-update-check"
+          "$RUNNER_TEMP/ezcall-update-check"
+
       - name: Build for a physical iPhone
         run: |
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \

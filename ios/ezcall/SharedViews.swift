@@ -40,7 +40,9 @@ struct SimLinePicker: View {
                         .frame(width: compactSize, height: compactSize)
                     } else {
                         HStack(spacing: 12) {
-                            Image(systemName: "simcard").font(.title3)
+                            Image(systemName: "simcard.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.accentColor)
                             Text(label)
                                 .font(.body.weight(.semibold))
                                 .lineLimit(2)
@@ -51,7 +53,7 @@ struct SimLinePicker: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .frame(maxWidth: 248, minHeight: 48)
+                        .frame(maxWidth: 248, minHeight: 52)
                     }
                 }
                 .foregroundStyle(.primary)
@@ -62,6 +64,7 @@ struct SimLinePicker: View {
             .disabled(lines.isEmpty)
             .accessibilityLabel(Text("Choose SIM"))
             .accessibilityValue(Text(label))
+            .padding(.vertical, compactSize == nil ? 4 : 0)
         }
     }
 }
