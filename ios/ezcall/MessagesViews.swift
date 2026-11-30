@@ -1,3 +1,4 @@
+import Contacts
 import SwiftUI
 import UIKit
 
@@ -9,9 +10,10 @@ struct MessageDestination: Hashable {
 @MainActor
 struct MessagesView: View {
     @ObservedObject var relay: RelayController
+    @Binding var composing: Bool
     @State private var search = ""
-    @State private var composing = false
 
+    let composerDismissed: () -> Void
     let showCalls: () -> Void
     @FocusState private var searching: Bool
 
@@ -73,7 +75,7 @@ struct MessagesView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 48)
-                .messageBarGlass()
+                .capsuleGlass()
                 Button {
                     searching = false
                     composing = true
@@ -82,7 +84,7 @@ struct MessagesView: View {
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(.primary)
                         .frame(width: 54, height: 54)
-                        .messageBarGlass()
+                        .capsuleGlass()
                 }
                 .accessibilityLabel("New Message")
             }
@@ -103,7 +105,7 @@ struct MessagesView: View {
                 .tint(Color.primary)
             }
         }
-        .sheet(isPresented: $composing) {
+        .sheet(isPresented: $composing, onDismiss: composerDismissed) {
             NavigationStack { NewMessageView(relay: relay) }
         }
         .refreshable { await relay.refresh() }
@@ -134,17 +136,6 @@ struct MessagesView: View {
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
-    }
-}
-
-private extension View {
-    @ViewBuilder
-    func messageBarGlass() -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            background(.regularMaterial, in: Capsule())
-        }
     }
 }
 
@@ -288,7 +279,7 @@ struct ConversationView: View {
             .foregroundStyle(.primary)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
-            .messageBarGlass()
+            .capsuleGlass()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
@@ -494,7 +485,10 @@ struct NewMessageView: View {
         .interactiveDismissDisabled(relay.sendingSMS)
         .sheet(isPresented: $choosing) {
             NavigationStack {
-                SMSRecipientView(contacts: relay.data.contacts) { recipient = $0 }
+                ContactNumberPicker(contacts: relay.data.contacts) { number in
+                    if let number { recipient = number }
+                    choosing = false
+                }
             }
         }
         .onAppear { recipientFocused = true }
@@ -511,13 +505,14 @@ struct NewMessageView: View {
                     .autocorrectionDisabled()
                     .disabled(relay.sendingSMS)
                     .accessibilityLabel("To")
-                if !relay.data.contacts.isEmpty {
-                    Button("Choose Contact", systemImage: "plus.circle") { choosing = true }
-                        .labelStyle(.iconOnly)
-                        .font(.title3)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .disabled(relay.sendingSMS)
+                Button("Choose Contact", systemImage: "plus.circle") {
+                    recipientFocused = false
+                    choosing = true
                 }
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .disabled(relay.sendingSMS)
             }
             .padding(.leading, 16)
             .padding(.trailing, 8)
@@ -529,20 +524,30 @@ struct NewMessageView: View {
 }
 
 @MainActor
-private struct SMSRecipientView: View {
+struct ContactNumberPicker: View {
     let contacts: [RelayContact]
-    let choose: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
+    let finish: (String?) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var search = ""
+    @State private var phoneContacts: [RelayContact] = []
 
     var body: some View {
+        let visible = (phoneContacts + contacts).filter(matches)
         List {
-            ForEach(contacts.filter(matches)) { contact in
+            if !canReadPhoneContacts {
+                Button("iPhone Contacts", action: openPhoneContacts)
+            }
+            if visible.isEmpty {
+                if search.isEmpty {
+                    ContentUnavailableView("No Contacts", systemImage: "person.crop.circle")
+                } else {
+                    ContentUnavailableView.search(text: search)
+                }
+            }
+            ForEach(visible) { contact in
                 ForEach(Array(Set(contact.numbers)).sorted(), id: \.self) { number in
-                    Button {
-                        choose(number)
-                        dismiss()
-                    } label: {
+                    Button { finish(number) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
                                 .foregroundStyle(.primary)
@@ -557,14 +562,63 @@ private struct SMSRecipientView: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) } }
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await loadPhoneContacts() }
+            else { phoneContacts = [] }
+        }
+    }
+
+    private func openPhoneContacts() {
+        if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+            Task {
+                _ = try? await CNContactStore().requestAccess(for: .contacts)
+                await loadPhoneContacts()
+            }
+        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+            openURL(url)
+        }
+    }
+
+    private func loadPhoneContacts() async {
+        let fetched = await fetchPhoneContacts()
+        if !Task.isCancelled, scenePhase == .active { phoneContacts = fetched }
     }
 
     private func matches(_ contact: RelayContact) -> Bool {
         search.isEmpty || contact.name.localizedCaseInsensitiveContains(search)
             || contact.numbers.contains { $0.localizedCaseInsensitiveContains(search) }
     }
+}
+
+private var canReadPhoneContacts: Bool {
+    let status = CNContactStore.authorizationStatus(for: .contacts)
+    if #available(iOS 18, *), status == .limited { return true }
+    return status == .authorized
+}
+
+func fetchPhoneContacts() async -> [RelayContact] {
+    await Task.detached(priority: .userInitiated) {
+        guard canReadPhoneContacts else { return [RelayContact]() }
+        let keys: [CNKeyDescriptor] = [CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
+                                       CNContactPhoneNumbersKey as NSString]
+        let request = CNContactFetchRequest(keysToFetch: keys)
+        request.sortOrder = .userDefault
+        var contacts: [RelayContact] = []
+        do {
+            try CNContactStore().enumerateContacts(with: request) { contact, _ in
+                let numbers = contact.phoneNumbers.map { $0.value.stringValue }
+                guard !numbers.isEmpty else { return }
+                contacts.append(RelayContact(id: "iphone:" + contact.identifier,
+                                             name: CNContactFormatter.string(from: contact, style: .fullName) ?? "",
+                                             numbers: numbers))
+            }
+            return contacts
+        } catch {
+            return []
+        }
+    }.value
 }
 
 /// The Messages-style text field with an inline send button.

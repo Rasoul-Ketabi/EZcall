@@ -2,12 +2,19 @@ import AppIntents
 import Contacts
 import Foundation
 import Intents
+import UIKit
+
+enum SiriDestination: Equatable {
+    case call, message, missedCalls
+    case search(String)
+    case confirmCallback(String)
+}
 
 struct EzcallSiriShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: CallThroughAndroidIntent(),
-            phrases: ["Android call in \(.applicationName)", "Make a call with \(.applicationName)"],
+            phrases: ["Android call in \(.applicationName)"],
             shortTitle: "Call Through Android",
             systemImageName: "phone.fill"
         )
@@ -17,6 +24,194 @@ struct EzcallSiriShortcuts: AppShortcutsProvider {
             shortTitle: "Send Android SMS",
             systemImageName: "message.fill"
         )
+        AppShortcut(
+            intent: ChooseCallRecipientIntent(),
+            phrases: ["Make a call with \(.applicationName)"],
+            shortTitle: "Choose Who to Call",
+            systemImageName: "person.crop.circle"
+        )
+        AppShortcut(
+            intent: ComposeAndroidSMSIntent(),
+            phrases: ["Send a message with \(.applicationName)"],
+            shortTitle: "New Message",
+            systemImageName: "square.and.pencil"
+        )
+        AppShortcut(
+            intent: ShowMissedCallsIntent(),
+            phrases: ["Show my missed calls in \(.applicationName)"],
+            shortTitle: "Missed Calls",
+            systemImageName: "phone.arrow.down.left"
+        )
+        AppShortcut(
+            intent: CallBackMissedCallIntent(),
+            phrases: ["Call back my last missed call with \(.applicationName)"],
+            shortTitle: "Call Back Last Missed Call",
+            systemImageName: "phone.arrow.up.right"
+        )
+        AppShortcut(
+            intent: CheckAndroidConnectionIntent(),
+            phrases: ["Check my Android connection with \(.applicationName)"],
+            shortTitle: "Test Connection",
+            systemImageName: "antenna.radiowaves.left.and.right"
+        )
+        AppShortcut(
+            intent: FindContactIntent(),
+            phrases: ["Find \(\.$contact) in \(.applicationName)", "Find a contact in \(.applicationName)"],
+            shortTitle: "Find Contact",
+            systemImageName: "magnifyingglass"
+        )
+    }
+}
+
+struct ShowMissedCallsIntent: AppIntent {
+    static let title: LocalizedStringResource = "Missed Calls"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        RelayController.shared.siriDestination = .missedCalls
+        return .result()
+    }
+}
+
+struct CallBackMissedCallIntent: AppIntent {
+    static let title: LocalizedStringResource = "Call Back Last Missed Call"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let relay = RelayController.shared
+        relay.start()
+        guard let call = relay.data.missedCalls.first else {
+            return .result(dialog: "EasyCall hasn’t recorded any missed calls yet.")
+        }
+        guard let number = siriPhoneNumber(call.address) else {
+            return .result(dialog: "This recent call doesn’t have a phone number.")
+        }
+        if #available(iOS 18, *) {
+            let caller = relay.contactName(for: number).map { "\($0), \(number)" } ?? number
+            try await requestConfirmation(dialog: "Call back \(caller)?")
+        } else {
+            _ = try await connectedSiriRelay()
+            relay.siriDestination = .confirmCallback(number)
+            return .result(dialog: "Confirm the phone number in EasyCall.")
+        }
+        _ = try await connectedSiriRelay()
+        guard relay.canDial else {
+            return .result(dialog: "Allow call control in ezcall on Android.")
+        }
+        guard relay.activeCall == nil, relay.phoneCall == nil else {
+            return .result(dialog: "Finish your current call first.")
+        }
+        try Task.checkCancellation()
+        relay.dial(number)
+        return .result(dialog: "Call requested through Android.")
+    }
+}
+
+struct CheckAndroidConnectionIntent: AppIntent {
+    static let title: LocalizedStringResource = "Test Connection"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let relay = try await connectedSiriRelay()
+        relay.testConnection()
+        let deadline = ContinuousClock.now + .seconds(11)
+        while relay.testing, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        guard let result = relay.testResult else {
+            return .result(dialog: "Android didn’t respond. Move the phones closer and try again.")
+        }
+        return .result(dialog: IntentDialog(LocalizedStringResource(String.LocalizationValue(result))))
+    }
+}
+
+struct SiriContact: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Contact")
+    static let defaultQuery = SiriContactQuery()
+
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+}
+
+struct SiriContactQuery: EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [SiriContact] {
+        let names = await contacts()
+        let indexed = Dictionary(names.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return identifiers.compactMap { indexed[$0] }
+    }
+
+    func entities(matching string: String) async throws -> [SiriContact] {
+        await contacts().filter { $0.name.localizedStandardContains(string) }
+    }
+
+    func suggestedEntities() async throws -> [SiriContact] { await contacts() }
+
+    @MainActor
+    private func contacts() async -> [SiriContact] {
+        guard UIApplication.shared.isProtectedDataAvailable else { return [] }
+        let relay = RelayController.shared
+        relay.start()
+        guard relay.isPaired else { return [] }
+        let local = await fetchPhoneContacts()
+        guard relay.isPaired, UIApplication.shared.isProtectedDataAvailable else { return [] }
+        return (local + relay.data.contacts).compactMap { contact in
+            let name = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !contact.numbers.isEmpty else { return nil }
+            return SiriContact(id: contact.id, name: name)
+        }
+    }
+}
+
+struct FindContactIntent: AppIntent {
+    static let title: LocalizedStringResource = "Find Contact"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @Parameter(title: "Contact", requestValueDialog: "Which contact would you like to find?")
+    var contact: SiriContact
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        RelayController.shared.siriDestination = .search(contact.name)
+        return .result()
+    }
+}
+
+struct ChooseCallRecipientIntent: AppIntent {
+    static let title: LocalizedStringResource = "Choose Who to Call"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        RelayController.shared.siriDestination = .call
+        return .result(dialog: "Choose a contact to call in EasyCall.")
+    }
+}
+
+struct ComposeAndroidSMSIntent: AppIntent {
+    static let title: LocalizedStringResource = "New Message"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        RelayController.shared.siriDestination = .message
+        return .result(dialog: "Choose a recipient and write your message in EasyCall.")
     }
 }
 

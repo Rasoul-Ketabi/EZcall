@@ -1,3 +1,4 @@
+import ActivityKit
 import AVFoundation
 import CallKit
 import Combine
@@ -73,10 +74,14 @@ final class RelayController: NSObject, ObservableObject {
     struct SenderStatus: Decodable {
         let battery: Int?
         let network_allowed: Bool
+        private let hotspot: Bool?
+        private let internet: Bool?
         private let internet_toggle: Bool?
         let sim_routes: SimRoutes?
 
         var batteryPercent: Int? { battery.flatMap { (0...100).contains($0) ? $0 : nil } }
+        var hotspotEnabled: Bool? { network_allowed ? hotspot : nil }
+        var internetSharingEnabled: Bool? { network_allowed ? internet : nil }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
     }
 
@@ -179,7 +184,9 @@ final class RelayController: NSObject, ObservableObject {
     private let logger = Logger(subsystem: "app.xcall.relay", category: "Relay")
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
 
-    @Published private(set) var status = Status.unlinked
+    @Published private(set) var status = Status.unlinked {
+        didSet { publishRelayStatus() }
+    }
     @Published private(set) var isPaired = false
     @Published private(set) var isPairing = false
     @Published private(set) var data = RelayData()
@@ -199,7 +206,13 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var testing = false
     @Published private(set) var syncing = false
     @Published private(set) var incrementalSync = false
-    @Published private(set) var senderStatus: SenderStatus?
+    @Published private(set) var senderStatus: SenderStatus? {
+        didSet { publishRelayStatus() }
+    }
+    @Published private(set) var liveStatusActive = false
+    private var liveStatusActivity: Activity<RelayActivityAttributes>?
+    private var liveStatusObserver: Task<Void, Never>?
+    private var liveStatusUpdate: Task<Void, Never>?
     @Published private(set) var networkPending = false
     @Published private(set) var networkFailed = false
     @Published private(set) var alerts = UNAuthorizationStatus.notDetermined
@@ -217,6 +230,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var outgoingSMS: OutgoingSMS?
     /// A one-off problem the person should see now, such as a call that couldn't start.
     @Published var notice: String?
+    @Published var siriDestination: SiriDestination?
 
     struct OutgoingSMS: Equatable {
         let id: String
@@ -249,6 +263,7 @@ final class RelayController: NSObject, ObservableObject {
     private var testDeadline: Timer?
     private var pendingNetworkID: String?
     private var networkDeadline: Timer?
+    private var networkCompletion: ((Bool) -> Void)?
     private var sync: StagedSync?
     private var syncDeadline: Timer?
     private var needsSync = false
@@ -290,9 +305,9 @@ final class RelayController: NSObject, ObservableObject {
     func start() {
         guard !initialized else { return }
         initialized = true
-        WidgetConnection.isConnected = false
         calls.relay = self
         restoreVault()
+        publishRelayStatus()
         refreshAlerts()
     }
 
@@ -300,6 +315,7 @@ final class RelayController: NSObject, ObservableObject {
         start()
         protectedDataBecameAvailable()
         refreshAlerts()
+        refreshLiveStatus()
         microphone = AVAudioApplication.shared.recordPermission
         if let recoveryDeadline, ContinuousClock.now >= recoveryDeadline { expireCallRecovery() }
         if peripheral?.state == .disconnected {
@@ -309,6 +325,88 @@ final class RelayController: NSObject, ObservableObject {
         tryConnect()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
+        }
+    }
+
+    func startLiveStatus() -> Bool {
+        guard isPaired, ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+        if liveStatusActivity != nil { return true }
+        do {
+            let activity = try Activity.request(
+                attributes: RelayActivityAttributes(),
+                content: ActivityContent(state: liveStatusState, staleDate: nil),
+                pushType: nil
+            )
+            trackLiveStatus(activity)
+            return true
+        } catch {
+            logger.error("Could not start Live Activity: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    func stopLiveStatus() {
+        guard let activity = liveStatusActivity else { return }
+        clearLiveStatus()
+        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    var liveStatusState: RelayLiveState {
+        let bluetooth: RelayLiveState.Bluetooth
+        switch manager?.state {
+        case .poweredOn: bluetooth = .on
+        case .poweredOff: bluetooth = .off
+        default: bluetooth = .unknown
+        }
+        return RelayLiveState(isConnected: status == .connected && handshake == .authenticated, bluetooth: bluetooth,
+                              batteryPercent: senderStatus?.batteryPercent,
+                              internetEnabled: senderStatus?.internetSharingEnabled,
+                              hotspotEnabled: senderStatus?.hotspotEnabled)
+    }
+
+    private func publishRelayStatus() {
+        refreshLiveStatus()
+        WidgetConnection.publish(liveStatusState)
+    }
+
+    private func trackLiveStatus(_ activity: Activity<RelayActivityAttributes>) {
+        liveStatusActivity = activity
+        liveStatusActive = true
+        liveStatusObserver = Task { [weak self] in
+            for await state in activity.activityStateUpdates {
+                guard let self, self.liveStatusActivity?.id == activity.id else { return }
+                if state == .ended || state == .dismissed {
+                    self.clearLiveStatus()
+                    return
+                }
+            }
+        }
+        refreshLiveStatus()
+    }
+
+    private func clearLiveStatus() {
+        liveStatusObserver?.cancel()
+        liveStatusUpdate?.cancel()
+        liveStatusObserver = nil
+        liveStatusUpdate = nil
+        liveStatusActivity = nil
+        liveStatusActive = false
+    }
+
+    private func refreshLiveStatus() {
+        guard let activity = liveStatusActivity, liveStatusUpdate == nil else { return }
+        liveStatusUpdate = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.liveStatusActivity?.id == activity.id { self.liveStatusUpdate = nil }
+            }
+            var displayed = activity.content.state
+            while !Task.isCancelled, self.liveStatusActivity?.id == activity.id {
+                let next = self.liveStatusState
+                guard next != displayed else { return }
+                await activity.update(ActivityContent(state: next, staleDate: nil))
+                displayed = next
+            }
         }
     }
 
@@ -364,7 +462,10 @@ final class RelayController: NSObject, ObservableObject {
             try LocalVault.removePairing()
             pairing = nil
             isPaired = false
+            stopLiveStatus()
             data = RelayData()
+            siriDestination = nil
+            EzcallSiriShortcuts.updateAppShortcutParameters()
             namedContacts.removeAll()
             namedSuffixes.removeAll()
             outgoingSMS = nil
@@ -373,7 +474,6 @@ final class RelayController: NSObject, ObservableObject {
             notifications.removeAllPendingNotificationRequests()
             notifications.removeAllDeliveredNotifications()
             status = .unlinked
-            WidgetConnection.isConnected = false
             feedback = nil
             testResult = nil
             syncResult = nil
@@ -581,6 +681,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func callHangUp(_ id: UUID) {
+        if data.declineRingingCall(id.uuidString.lowercased()) { persist() }
         if handshake != .authenticated, callReconnecting,
            sentOutgoingCall?.id == id || activeCall.flatMap({ UUID(uuidString: $0.id) }) == id,
            let recoveryDeadline {
@@ -590,7 +691,17 @@ final class RelayController: NSObject, ObservableObject {
         clearCallPresentation(id)
         guard handshake == .authenticated else { return }
         logger.notice("Sending SIM hangup over Bluetooth")
+        sendHangUp(id)
+    }
+
+    private func sendHangUp(_ id: UUID) {
         send(type: "call_end", id: id.uuidString.lowercased())
+        // Cancelling before Android reports a SIM call can leave nothing to report as ended.
+        if handshake == .authenticated, sentOutgoingCall?.id == id,
+           activeCall.flatMap({ UUID(uuidString: $0.id) }) != id {
+            if callReconnecting { finishCallRecovery() }
+            closeOutgoingDial(id)
+        }
     }
 
     func callPresentationEnded(_ id: UUID) {
@@ -814,6 +925,11 @@ final class RelayController: NSObject, ObservableObject {
             indexContacts()
             status = .waiting
             prepareBluetooth()
+            if let activity = Activity<RelayActivityAttributes>.activities.first(where: {
+                $0.activityState == .active || $0.activityState == .stale
+            }) {
+                trackLiveStatus(activity)
+            }
         } catch {
             status = .unavailable
             feedback = "Unlock this iPhone to read the saved link."
@@ -912,7 +1028,6 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline?.invalidate()
         handshakeDeadline = nil
         handshake = .idle
-        WidgetConnection.isConnected = false
         acknowledgingUnpair = false
         clientKey = nil
         writeChannel = nil
@@ -1105,22 +1220,64 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func setSenderInternet(_ enabled: Bool) {
-        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled,
-              current != enabled else { return }
+        requestSenderInternet(enabled)
+    }
+
+    private func requestSenderInternet(_ enabled: Bool, completion: ((Bool) -> Void)? = nil) {
+        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled else {
+            completion?(false)
+            return
+        }
+        guard current != enabled else {
+            completion?(true)
+            return
+        }
         let id = UUID().uuidString.lowercased()
         pendingNetworkID = id
+        networkCompletion = completion
         networkPending = true
         networkFailed = false
         networkDeadline = after(35) { $0.finishNetwork(false) }
         send(NetworkChange(id: id, enabled: enabled))
     }
 
+    func setSenderInternetFromControl(_ enabled: Bool) async throws {
+        start()
+        protectedDataBecameAvailable()
+        guard isPaired else {
+            throw HotspotControlError(localizedStringResource: "Link your Android to EasyCall first.")
+        }
+        tryConnect()
+        let deadline = ContinuousClock.now + .seconds(8)
+        while status.inProgress || (status == .connected &&
+                                    senderStatus?.internetEnabled == nil && senderStatus?.network_allowed != false) {
+            guard ContinuousClock.now < deadline else { break }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        guard status == .connected, handshake == .authenticated else {
+            throw HotspotControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
+        }
+        guard senderStatus?.internetEnabled != nil else {
+            throw HotspotControlError(localizedStringResource: "Hotspot control is unavailable on the paired Android.")
+        }
+        try Task.checkCancellation()
+        let confirmed = await withCheckedContinuation { continuation in
+            requestSenderInternet(enabled) { continuation.resume(returning: $0) }
+        }
+        guard confirmed, senderStatus?.internetEnabled == enabled else {
+            throw HotspotControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
+        }
+    }
+
     private func finishNetwork(_ ok: Bool) {
+        let completion = networkCompletion
+        networkCompletion = nil
         networkDeadline?.invalidate()
         networkDeadline = nil
         pendingNetworkID = nil
         networkPending = false
         networkFailed = !ok
+        completion?(ok)
     }
 
     private func send(_ envelope: some Encodable) {
@@ -1200,7 +1357,6 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline = nil
         handshake = .authenticated
         status = .connected
-        WidgetConnection.isConnected = true
         logger.info("Relay authenticated")
         feedback = nil
         needsSync = true
@@ -1208,7 +1364,7 @@ final class RelayController: NSObject, ObservableObject {
             self.pendingHangUp = nil
             if ContinuousClock.now < pendingHangUp.deadline {
                 logger.notice("Sending queued SIM hangup after Bluetooth recovery")
-                send(type: "call_end", id: pendingHangUp.id.uuidString.lowercased())
+                sendHangUp(pendingHangUp.id)
             }
         }
     }
@@ -1661,6 +1817,7 @@ final class RelayController: NSObject, ObservableObject {
                 if let suffix = Self.suffixKey(key), namedSuffixes[suffix] == nil { namedSuffixes[suffix] = contact.name }
             }
         }
+        EzcallSiriShortcuts.updateAppShortcutParameters()
     }
 
     /// Matches national and international forms of a number, such as 0912… and +98912….
@@ -1788,6 +1945,7 @@ final class RelayController: NSObject, ObservableObject {
 
 extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        defer { publishRelayStatus() }
         guard shouldConnect else {
             if central.state == .poweredOn { central.stopScan() }
             return

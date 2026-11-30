@@ -1,6 +1,126 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "SIM": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الشريحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "SIM" } },
+        "it": { "stringUnit": { "state": "translated", "value": "SIM" } }
+      }
+    },
+    "EasyCall Hotspot": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات ایزی‌کال" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة اتصال EasyCall" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi de EasyCall" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion EasyCall" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "EasyCall Erişim Noktası" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot EasyCall" } }
+      }
+    },
+    "Hotspot control is unavailable on the paired Android.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "کنترل هات‌اسپات در گوشی اندرویدیِ جفت‌شده در دسترس نیست." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "التحكم في نقطة الاتصال غير متاح على جهاز Android المقترن." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El control de la zona Wi-Fi no está disponible en el Android enlazado." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le contrôle du partage de connexion est indisponible sur l’Android associé." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Eşlenen Android’de erişim noktası kontrolü kullanılamıyor." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Il controllo dell’hotspot non è disponibile sull’Android associato." } }
+      }
+    },
+    "Hotspot On": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات روشن است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة الاتصال قيد التشغيل" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi activa" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion actif" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası açık" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot attivo" } }
+      }
+    },
+    "Hotspot Off": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات خاموش است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "نقطة الاتصال متوقفة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Zona Wi-Fi desactivada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partage de connexion désactivé" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası kapalı" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Hotspot disattivato" } }
+      }
+    },
+    "Hotspot Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "وضعیت هات‌اسپات در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "حالة نقطة الاتصال غير متاحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Estado de zona Wi-Fi no disponible" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "État du partage indisponible" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Erişim noktası durumu bilinmiyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Stato hotspot non disponibile" } }
+      }
+    },
+    "Disconnected": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "قطع است" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "غير متصل" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Desconectado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Déconnecté" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Bağlı değil" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Disconnesso" } }
+      }
+    },
+    "Android Battery": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "باتری اندروید" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بطارية Android" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Batería de Android" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Batterie Android" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Android Pili" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Batteria Android" } }
+      }
+    },
+    "Show Live Status": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "نمایش وضعیت زنده" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إظهار الحالة المباشرة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mostrar estado en directo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Afficher l’état en direct" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Durumu Göster" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Mostra stato in tempo reale" } }
+      }
+    },
+    "Hide Live Status": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پنهان کردن وضعیت زنده" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إخفاء الحالة المباشرة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ocultar estado en directo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Masquer l’état en direct" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Durumu Gizle" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Nascondi stato in tempo reale" } }
+      }
+    },
+    "Live Activities Unavailable": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فعالیت‌های زنده در دسترس نیست" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأنشطة المباشرة غير متاحة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actividades en directo no disponibles" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activités en direct indisponibles" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Canlı Etkinlikler Kullanılamıyor" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attività in tempo reale non disponibili" } }
+      }
+    },
+    "Allow Live Activities for EasyCall in iPhone Settings and try again.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات آیفون، فعالیت‌های زندهٔ ایزی‌کال را فعال کنید و دوباره تلاش کنید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اسمح بالأنشطة المباشرة لـ EasyCall في إعدادات iPhone وحاول مرة أخرى." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permite las actividades en directo para EasyCall en los ajustes del iPhone y vuelve a intentarlo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autorisez les activités en direct pour EasyCall dans les réglages de l’iPhone, puis réessayez." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "iPhone Ayarları’nda EasyCall için Canlı Etkinliklere izin verip tekrar deneyin." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Consenti le attività in tempo reale per EasyCall in Impostazioni di iPhone e riprova." } }
+      }
+    },
     "Appearance": {
       "extractionState": "manual",
       "localizations": {
@@ -13532,6 +13652,526 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gönderen telefonda kullanılabilir bir SIM seçin."
+          }
+        }
+      }
+    },
+    "Choose Who to Call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتخاب مخاطب تماس"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر من تريد الاتصال به"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir a quién llamar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir qui appeler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli chi chiamare"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aranacak kişiyi seç"
+          }
+        }
+      }
+    },
+    "Choose a contact to call in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در EasyCall یک مخاطب برای تماس انتخاب کن."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر جهة اتصال للاتصال بها في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un contacto para llamar en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisis un contact à appeler dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un contatto da chiamare in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall’da aramak istediğin kişiyi seç."
+          }
+        }
+      }
+    },
+    "Choose a recipient and write your message in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در EasyCall گیرنده را انتخاب کن و پیامت را بنویس."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر المستلم واكتب رسالتك في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un destinatario y escribe tu mensaje en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisis un destinataire et écris ton message dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un destinatario e scrivi il messaggio in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall’da alıcıyı seçip mesajını yaz."
+          }
+        }
+      }
+    },
+    "Missed Calls": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس‌های بی‌پاسخ"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المكالمات الفائتة"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Llamadas perdidas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appels manqués"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiamate perse"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cevapsız Aramalar"
+          }
+        }
+      }
+    },
+    "No Missed Calls": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس بی‌پاسخی نیست"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد مكالمات فائتة"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay llamadas perdidas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun appel manqué"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessuna chiamata persa"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cevapsız arama yok"
+          }
+        }
+      }
+    },
+    "All Calls": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همهٔ تماس‌ها"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل المكالمات"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas las llamadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les appels"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutte le chiamate"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Aramalar"
+          }
+        }
+      }
+    },
+    "Call Back Last Missed Call": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس برگشتی به آخرین تماس بی‌پاسخ"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معاودة آخر مكالمة فائتة"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devolver la última llamada perdida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappeler le dernier appel manqué"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiama l’ultima chiamata persa"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son cevapsız aramayı geri ara"
+          }
+        }
+      }
+    },
+    "EasyCall hasn’t recorded any missed calls yet.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هنوز تماس بی‌پاسخی در EasyCall ثبت نشده است."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يسجل EasyCall أي مكالمات فائتة بعد."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall aún no ha registrado llamadas perdidas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall n’a encore enregistré aucun appel manqué."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall non ha ancora registrato chiamate perse."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "EasyCall henüz cevapsız arama kaydetmedi."
+          }
+        }
+      }
+    },
+    "Call back %@?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به %@ زنگ بزنم؟"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل أعاود الاتصال بـ %@؟"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Devolver la llamada a %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rappeler %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiamare %@?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ geri aransın mı?"
+          }
+        }
+      }
+    },
+    "Contact": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مخاطب"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جهة اتصال"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contact"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contatto"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kişi"
+          }
+        }
+      }
+    },
+    "Find Contact": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیدا کردن مخاطب"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البحث عن جهة اتصال"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar contacto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trouver un contact"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerca contatto"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kişi Bul"
+          }
+        }
+      }
+    },
+    "Which contact would you like to find?": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دنبال کدام مخاطب می‌گردی؟"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عن أي جهة اتصال تريد البحث؟"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué contacto quieres buscar?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel contact veux-tu trouver ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quale contatto vuoi cercare?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hangi kişiyi bulmak istersin?"
+          }
+        }
+      }
+    },
+    "Confirm the phone number in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شمارهٔ تلفن را در EasyCall تأیید کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أكّد رقم الهاتف في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma el número de teléfono en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmez le numéro de téléphone dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma il numero di telefono in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon numarasını EasyCall’da onaylayın."
           }
         }
       }
