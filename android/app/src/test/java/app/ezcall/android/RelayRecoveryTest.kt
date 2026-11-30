@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RelayRecoveryTest {
+    @Test fun bluetoothPeerLabelKeepsNamesAndRemovesLayoutControls() {
+        assertEquals("iPhone 15", bluetoothPeerLabel(" iPhone 15 "))
+        assertEquals("گوشی‌ من", bluetoothPeerLabel("گوشی‌ من"))
+        assertEquals("iPhone 15", bluetoothPeerLabel("iPhone\n\u202E15"))
+        assertNull(bluetoothPeerLabel("\n\u202E "))
+        assertNull(bluetoothPeerLabel(null))
+    }
+
     @Test fun expiredDialCannotHangUpAnotherCall() {
         val dial = RelayService.Dial("dial", "1234567", 5_000)
         val incoming = RelayService.Call("incoming", "7654321", 1_000, "ringing")

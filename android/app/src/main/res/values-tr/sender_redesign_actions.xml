@@ -20,4 +20,6 @@
     <string name="s_redesign_wallets">Cüzdanlar</string>
     <string name="s_redesign_qr_countdown">%1$s sonra sona erer</string>
     <string name="s_redesign_report_privacy">Numara, kişi veya mesaj içermez.</string>
+    <string name="s_redesign_connected_to">%1$s cihazına bağlı</string>
+    <string name="s_redesign_bluetooth">Bluetooth</string>
 </resources>

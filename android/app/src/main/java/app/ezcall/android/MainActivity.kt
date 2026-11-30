@@ -26,6 +26,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
@@ -612,7 +613,7 @@ class MainActivity : AppCompatActivity() {
             else -> R.string.s_no_receiver
         }
         if (state.connected) {
-            panel.addView(connectedCard(state.tested), space())
+            panel.addView(connectedCard(state), space())
         } else if (!inGuide || paired || state.running || relayStarting || issue != null) {
             val card = stack().apply {
                 if (inGuide) gravity = Gravity.CENTER_HORIZONTAL
@@ -684,12 +685,24 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun connectedCard(tested: Boolean): View {
+    private fun connectedCard(state: RelayState): View {
+        val receiverName = state.receiverName?.let {
+            BidiFormatter.getInstance(resources.configuration.locales[0]).unicodeWrap(it)
+        }
+        val title = if (receiverName == null) getString(R.string.s_redesign_connected)
+            else getString(R.string.s_redesign_connected_to, receiverName)
         val message = stack().apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            addView(sectionTitle(getString(R.string.s_redesign_connected), R.style.TextAppearance_ezcall_SenderStatus)
-                .apply { setTextColor(Color.WHITE) }, space())
-            val description = if (tested) R.string.ez_test_passed else R.string.s_redesign_connected_detail
+            addView(sectionTitle(title, R.style.TextAppearance_ezcall_SenderStatus).apply {
+                setTextColor(Color.WHITE)
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+            }, space())
+            val description = when {
+                state.tested -> R.string.ez_test_passed
+                receiverName != null -> R.string.s_redesign_bluetooth
+                else -> R.string.s_redesign_connected_detail
+            }
             addView(text(getString(description), R.style.TextAppearance_ezcall_BodyMedium, Color.WHITE), space(top = 4))
         }
         val forget = actionButton(getString(R.string.ez_forget), ::forgetLink).apply {

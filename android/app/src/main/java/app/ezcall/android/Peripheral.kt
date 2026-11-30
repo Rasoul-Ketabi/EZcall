@@ -31,6 +31,11 @@ internal fun audioBeforeControl(controlIsSms: Boolean?, afterAudio: Boolean, que
 internal fun initialLinkMtu(negotiated: Int?, saved: Int?, carried: Boolean) =
     negotiated ?: saved?.takeIf { carried } ?: 23
 
+private val unsafePeerNameChars = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]+")
+
+internal fun bluetoothPeerLabel(name: String?): String? =
+    name?.replace(unsafePeerNameChars, " ")?.trim()?.takeIf { it.isNotEmpty() }
+
 internal fun leLinkDisconnected(transport: Int, gattConnected: () -> Boolean) = when (transport) {
     BluetoothDevice.TRANSPORT_LE -> true
     BluetoothDevice.TRANSPORT_BREDR -> false
@@ -43,7 +48,7 @@ internal class Peripheral(
     private val handler: Handler,
     private val key: () -> ByteArray,
     /** Receives the rotated key when the receiver opted in to key rotation. */
-    private val onReady: (ByteArray?) -> Boolean,
+    private val onReady: (ByteArray?, String?) -> Boolean,
     private val onRequest: (JSONObject) -> Unit,
     private val onAudio: (ByteArray) -> Unit,
     private val onDisconnect: () -> Unit,
@@ -509,7 +514,9 @@ internal class Peripheral(
             connection.audioPairs = message.optString("audio_pairs") == "1"
             connection.callProgress = message.optString("call_progress") == "1"
             val next = session.next.takeIf { message.optString("rekey") == "1" }
-            require(message.optString("type") == "ready" && onReady(next))
+            require(message.optString("type") == "ready")
+            val receiverName = bluetoothPeerLabel(runCatching { connection.device.name }.getOrNull())
+            require(onReady(next, receiverName))
             connection.ready = true
             rememberMtu(connection)
             trace("Secure link authenticated")

@@ -20,4 +20,6 @@
     <string name="s_redesign_wallets">Billeteras</string>
     <string name="s_redesign_qr_countdown">Caduca en %1$s</string>
     <string name="s_redesign_report_privacy">Sin números, contactos ni mensajes.</string>
+    <string name="s_redesign_connected_to">Conectado a %1$s</string>
+    <string name="s_redesign_bluetooth">Bluetooth</string>
 </resources>

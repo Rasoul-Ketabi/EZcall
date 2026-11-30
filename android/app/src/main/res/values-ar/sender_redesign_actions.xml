@@ -20,4 +20,6 @@
     <string name="s_redesign_wallets">المحافظ</string>
     <string name="s_redesign_qr_countdown">تنتهي الصلاحية بعد %1$s</string>
     <string name="s_redesign_report_privacy">لا يتضمن أرقام الهواتف أو جهات الاتصال أو الرسائل.</string>
+    <string name="s_redesign_connected_to">متصل بـ %1$s</string>
+    <string name="s_redesign_bluetooth">بلوتوث</string>
 </resources>

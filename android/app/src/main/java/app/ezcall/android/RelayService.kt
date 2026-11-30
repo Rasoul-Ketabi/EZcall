@@ -58,7 +58,8 @@ internal data class RelayState(
     val qr: String? = null,
     val detail: String? = null,
     val tested: Boolean = false,
-    val pairingExpiresAt: Long? = null
+    val pairingExpiresAt: Long? = null,
+    val receiverName: String? = null
 ) {
     companion object {
         var current = RelayState()
@@ -507,7 +508,7 @@ internal class RelayService : Service() {
         startVisible(RelayState.current.connected)
     }
 
-    private fun authenticated(next: ByteArray?): Boolean {
+    private fun authenticated(next: ByteArray?, receiverName: String?): Boolean {
         if (stopped) return false
         val current = secret ?: return false
         if (enrolling || next != null) {
@@ -521,7 +522,7 @@ internal class RelayService : Service() {
             if (saved && next != null) secret = next.copyOf()
             enrolling = false
         }
-        RelayState.set(RelayState(running = true, connected = true))
+        RelayState.set(RelayState(running = true, connected = true, receiverName = receiverName))
         startVisible(connected = true)
         val generation = activeGeneration
         handler.post {
