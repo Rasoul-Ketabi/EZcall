@@ -691,7 +691,17 @@ final class RelayController: NSObject, ObservableObject {
         clearCallPresentation(id)
         guard handshake == .authenticated else { return }
         logger.notice("Sending SIM hangup over Bluetooth")
+        sendHangUp(id)
+    }
+
+    private func sendHangUp(_ id: UUID) {
         send(type: "call_end", id: id.uuidString.lowercased())
+        // Cancelling before Android reports a SIM call can leave nothing to report as ended.
+        if handshake == .authenticated, sentOutgoingCall?.id == id,
+           activeCall.flatMap({ UUID(uuidString: $0.id) }) != id {
+            if callReconnecting { finishCallRecovery() }
+            closeOutgoingDial(id)
+        }
     }
 
     func callPresentationEnded(_ id: UUID) {
@@ -1352,7 +1362,7 @@ final class RelayController: NSObject, ObservableObject {
             self.pendingHangUp = nil
             if ContinuousClock.now < pendingHangUp.deadline {
                 logger.notice("Sending queued SIM hangup after Bluetooth recovery")
-                send(type: "call_end", id: pendingHangUp.id.uuidString.lowercased())
+                sendHangUp(pendingHangUp.id)
             }
         }
     }

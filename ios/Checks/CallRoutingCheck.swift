@@ -60,10 +60,14 @@ let assignmentPattern = try NSRegularExpression(pattern: #"pendingHangUp = (?!ni
 let assignments = assignmentPattern.matches(in: relay, range: NSRange(relay.startIndex..., in: relay))
     .map { (relay as NSString).substring(with: $0.range) }
 precondition(assignments == [queueAssignment])
-expect(hangup, #"send(type: "call_end", id: id.uuidString.lowercased())"#)
-precondition(relay.components(separatedBy: #""call_end""#).count == 3)
+expect(hangup, "sendHangUp(id)")
+let sendHangUp = method(relay, "func sendHangUp(")
+expectOrder(sendHangUp, #"send(type: "call_end", id: id.uuidString.lowercased())"#, "closeOutgoingDial(id)")
+expect(sendHangUp, "if handshake == .authenticated, sentOutgoingCall?.id == id,")
+expect(sendHangUp, "activeCall.flatMap({ UUID(uuidString: $0.id) }) != id")
+precondition(relay.components(separatedBy: #""call_end""#).count == 2)
 expect(relay, "if ContinuousClock.now < pendingHangUp.deadline {")
-expect(relay, #"send(type: "call_end", id: pendingHangUp.id.uuidString.lowercased())"#)
+expect(method(relay, "func completeHandshake("), "sendHangUp(pendingHangUp.id)")
 
 let dial = method(relay, "func dial(_ number: String,")
 let prepare = method(relay, "func prepareOutgoingDial(")
