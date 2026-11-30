@@ -37,7 +37,8 @@ internal class BleReceiver(
     private val message: (JSONObject) -> Unit,
     private val audio: (ByteArray) -> Unit,
     private val disconnected: () -> Unit,
-    private val testLog: () -> AudioTestLog?
+    private val testLog: () -> AudioTestLog?,
+    private val realCallLog: () -> AudioTestLog?
 ) {
     private data class Frame(val bytes: ByteArray, val diagnostic: String?, val queuedAt: Long)
     private data class MicrophonePacket(val bytes: ByteArray, val expiresAt: Long)
@@ -73,6 +74,7 @@ internal class BleReceiver(
         val channel = if (writing?.uuid == Wire.audioIn) "audio" else "control"
         val detail = "GATT $channel write timed out; frame=${frames.firstOrNull()?.diagnostic ?: "other"}, queuedControl=${frames.size}"
         Log.w("EzcallReceiver", detail)
+        realCallLog()?.add(detail)
         retry("The Bluetooth write timed out.", detail)
     }
 
@@ -106,7 +108,7 @@ internal class BleReceiver(
         // Keep up to 60 ms of speech across bursts of GATT write callbacks.
         if (microphonePackets.size == 3) {
             microphonePackets.removeFirst()
-            testLog()?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED)
+            (testLog() ?: realCallLog())?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED)
         }
         microphonePackets.addLast(MicrophonePacket(packet, expiresAt))
         if (writing == null && frames.isEmpty()) writeNextMicrophonePacket()
@@ -114,8 +116,8 @@ internal class BleReceiver(
     }
 
     fun clearMicrophonePackets() {
-        val log = testLog()
-        repeat(microphonePackets.size) { log?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED) }
+        val log = testLog() ?: realCallLog()
+        log?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, microphonePackets.size)
         microphonePackets.clear()
     }
 
@@ -151,13 +153,16 @@ internal class BleReceiver(
             expired++
         }
         if (expired > 0) {
-            testLog()?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, expired)
-            Log.d("EzcallReceiver", "Dropped $expired expired microphone packet(s) before Bluetooth write")
+            val detail = "Dropped $expired expired microphone packet(s) before Bluetooth write"
+            (testLog() ?: realCallLog())?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, expired)
+            realCallLog()?.add(detail)
+            Log.d("EzcallReceiver", detail)
         }
         val packet = microphonePackets.removeFirstOrNull()?.bytes ?: return
         val target = audioRx ?: return
         val gatt = peer ?: return
         val log = testLog()
+        val diagnostics = log ?: realCallLog()
         writeStarted = SystemClock.elapsedRealtime()
         val status = runCatching { write(gatt, target, packet, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) }
             .getOrDefault(BluetoothStatusCodes.ERROR_UNKNOWN)
@@ -165,10 +170,12 @@ internal class BleReceiver(
             writing = target
             microphoneSequence = if (log != null) Wire.AudioSeal.sequence(packet) else -1L
             log?.track(AudioTestMetric.UPLINK_WRITE_SUBMITTED, microphoneSequence)
-            if (log?.count(AudioTestMetric.UPLINK_WRITE_SUBMITTED) == 1) log.add("BLE first microphone write submitted (${packet.size} bytes)")
+            if (diagnostics?.count(AudioTestMetric.UPLINK_WRITE_SUBMITTED) == 1) {
+                diagnostics.add("BLE first microphone write submitted (${packet.size} bytes)")
+            }
             handler.postDelayed(writeTimeout, 5_000)
-        } else if (log?.count(AudioTestMetric.UPLINK_WRITE_FAILED) == 1) {
-            log.add("BLE microphone write submit failed: status=$status")
+        } else if (diagnostics?.count(AudioTestMetric.UPLINK_WRITE_FAILED) == 1) {
+            diagnostics.add("BLE microphone write submit failed: status=$status")
         }
     }
 
@@ -282,8 +289,11 @@ internal class BleReceiver(
                 val elapsed = callbackAt - writeStarted
                 val handlerDelay = SystemClock.elapsedRealtime() - callbackAt
                 val log = testLog()
+                val diagnostics = log ?: realCallLog()
                 if (characteristic.uuid == Wire.audioIn && (elapsed >= 100 || handlerDelay >= 80 || status != BluetoothGatt.GATT_SUCCESS)) {
-                    Log.d("EzcallReceiver", "Microphone BLE callback: status=$status gatt=${elapsed}ms handler=${handlerDelay}ms")
+                    val detail = "Microphone BLE callback: status=$status gatt=${elapsed}ms handler=${handlerDelay}ms"
+                    realCallLog()?.add(detail)
+                    Log.d("EzcallReceiver", detail)
                 }
                 if (characteristic.uuid == Wire.receive) {
                     val frame = frames.first()
@@ -300,11 +310,11 @@ internal class BleReceiver(
                     }
                 } else if (status == BluetoothGatt.GATT_SUCCESS) {
                     log?.track(AudioTestMetric.UPLINK_WRITE_COMPLETED, microphoneSequence)
-                    if (log?.count(AudioTestMetric.UPLINK_WRITE_COMPLETED) == 1) {
-                        log.add("BLE first microphone write callback: gatt=${elapsed}ms handler=${handlerDelay}ms")
+                    if (diagnostics?.count(AudioTestMetric.UPLINK_WRITE_COMPLETED) == 1) {
+                        diagnostics.add("BLE first microphone write callback: gatt=${elapsed}ms handler=${handlerDelay}ms")
                     }
-                } else if (log?.count(AudioTestMetric.UPLINK_WRITE_FAILED) == 1) {
-                    log.add("BLE microphone write callback failed: status=$status")
+                } else if (diagnostics?.count(AudioTestMetric.UPLINK_WRITE_FAILED) == 1) {
+                    diagnostics.add("BLE microphone write callback failed: status=$status")
                 }
                 pump()
             }

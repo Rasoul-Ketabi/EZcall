@@ -192,8 +192,11 @@ internal class ReceiverAudio(
                     filled += length
                     if (!running || filled != buffer.size) continue
                     val frameAt = SystemClock.elapsedRealtime()
-                    if (recording && frameAt - lastFrameAt >= 150) {
-                        Log.d("EzcallReceiver", "Microphone capture gap: ${frameAt - lastFrameAt}ms")
+                    val gap = frameAt - lastFrameAt
+                    if (recording && gap >= 60) {
+                        val detail = "Microphone capture gap: ${gap}ms"
+                        onTestDetail?.invoke(detail)
+                        if (gap >= 150) Log.d("EzcallReceiver", detail)
                     }
                     lastFrameAt = frameAt
                     if (framesUntilCheck == 0) {
@@ -225,7 +228,8 @@ internal class ReceiverAudio(
                 encoder.release()
             }
         } finally {
-            onTestDetail?.invoke("AudioRecord totals: recordedFrames=$recordedFrames encodedPackets=$encodedPackets silent=$silentMicrophoneFrames peak=$microphonePeak/32768")
+            val totals = "AudioRecord totals: recordedFrames=$recordedFrames encodedPackets=$encodedPackets"
+            onTestDetail?.invoke(if (testLog == null) totals else "$totals silent=$silentMicrophoneFrames peak=$microphonePeak/32768")
             source.release()
         }
     }

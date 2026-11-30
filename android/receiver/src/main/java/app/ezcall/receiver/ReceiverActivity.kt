@@ -1239,6 +1239,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
+                addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
+                    opensPage = true, click = ::shareCallAudioReport))
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,
                     click = ::openSupport).apply { updateDetail(getString(R.string.ez_support_optional)) })
             }, fullWidth(top = 6))
@@ -1443,6 +1445,19 @@ open class ReceiverActivity : AppCompatActivity() {
         settingsBack.isEnabled = true
         settingsScreen.scrollTo(0, 0)
         render()
+    }
+
+    private fun shareCallAudioReport() {
+        val report = lastCallAudioReport()
+        if (report == null) {
+            MaterialAlertDialogBuilder(this).setMessage(R.string.r_call_audio_report_empty)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val share = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.r_share_call_audio_report))
+            .putExtra(Intent.EXTRA_TEXT, report)
+        startActivity(Intent.createChooser(share, getString(R.string.r_share_call_audio_report)))
     }
 
     private fun buildAudioTestInstructions() = column().apply {
