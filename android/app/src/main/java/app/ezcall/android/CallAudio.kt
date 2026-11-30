@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
@@ -51,6 +52,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
         val uplink = BleAudioReception()
+        val expiredUplink = AtomicInteger()
         var encoder: Opus.Encoder? = null
         var decoder: Opus.Decoder? = null
         @Volatile var readiness = 0
@@ -106,11 +108,12 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     fun receive(packet: ByteArray) {
+        val receivedAt = SystemClock.elapsedRealtime()
         val current = stream ?: return
         val readiness = current.activeReadiness.takeIf { it > 0 } ?: return
         val payload = current.seal.open(packet) ?: return
         current.uplink.record(Wire.AudioSeal.sequence(packet))
-        decoding.execute { decode(current, readiness, payload) }
+        decoding.execute { decode(current, readiness, payload, receivedAt) }
     }
 
     fun close() {
@@ -200,18 +203,24 @@ internal class CallAudio(private val context: Context, private val events: Event
         for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet))
     }
 
-    private fun decode(current: Stream, readiness: Int, payload: ByteArray) {
+    private fun decode(current: Stream, readiness: Int, payload: ByteArray, receivedAt: Long) {
         if (current.activeReadiness != readiness) return
         val pcm = synchronized(current) {
-            if (!current.open) return
+            if (!current.open || current.uplinkExpired(receivedAt)) return
             runCatching { current.decoder?.decode(payload) }.getOrNull()
         } ?: return
         val output = link?.output ?: return
         synchronized(output) {
-            if (stream === current && current.activeReadiness == readiness) {
+            if (stream === current && current.activeReadiness == readiness && !current.uplinkExpired(receivedAt)) {
                 runCatching { AudioBridge.write(output, AudioBridge.PCM, AudioBridge.tagged(readiness, pcm)) }
             }
         }
+    }
+
+    private fun Stream.uplinkExpired(receivedAt: Long): Boolean {
+        if (SystemClock.elapsedRealtime() - receivedAt < AudioBridge.LIVE_QUEUE_MS) return false
+        expiredUplink.incrementAndGet()
+        return true
     }
 
     private fun endStream(reason: String?, routeFailed: Boolean = false) {
@@ -227,7 +236,8 @@ internal class CallAudio(private val context: Context, private val events: Event
             current.encoder = null
             current.decoder = null
         }
-        events.onAudioStopped(current.attempt, reason, routeFailed, "BLE uplink RX: ${current.uplink.report(20)}")
+        events.onAudioStopped(current.attempt, reason, routeFailed,
+            "BLE uplink RX: ${current.uplink.report(20)}, expired before helper=${current.expiredUplink.get()}")
     }
 
     private fun drop(current: Link) {

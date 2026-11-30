@@ -208,34 +208,55 @@ class CallAudioTest {
 
     @Test fun uplinkReusesTheNextFrameAfterBriefGapsAndRefillsAfterAStall() {
         val uplink = AudioBridge.UplinkPcm()
-        val queue = ArrayDeque<ByteArray>()
+        val queue = ArrayDeque<AudioBridge.QueuedPcm>()
         val first = byteArrayOf(1)
         val second = byteArrayOf(2)
         val third = byteArrayOf(3)
+        fun add(bytes: ByteArray) = queue.add(AudioBridge.QueuedPcm(bytes, 0))
+        fun poll() = uplink.poll(queue, 0)
 
-        queue.add(first)
-        queue.add(second)
-        assertNull(uplink.poll(queue))
-        queue.add(third)
-        assertArrayEquals(first, uplink.poll(queue))
-        assertArrayEquals(second, uplink.poll(queue))
-        assertArrayEquals(third, uplink.poll(queue))
-        assertNull(uplink.poll(queue))
-        queue.add(first)
-        assertArrayEquals(first, uplink.poll(queue))
+        add(first)
+        add(second)
+        assertNull(poll())
+        add(third)
+        assertArrayEquals(first, poll())
+        assertArrayEquals(second, poll())
+        assertArrayEquals(third, poll())
+        assertNull(poll())
+        add(first)
+        assertArrayEquals(first, poll())
 
-        repeat(2) { assertNull(uplink.poll(queue)) }
-        queue.add(second)
-        assertArrayEquals(second, uplink.poll(queue))
+        repeat(2) { assertNull(poll()) }
+        add(second)
+        assertArrayEquals(second, poll())
 
-        repeat(3) { assertNull(uplink.poll(queue)) }
-        queue.add(first)
-        queue.add(second)
-        assertNull(uplink.poll(queue))
-        queue.add(third)
-        assertArrayEquals(first, uplink.poll(queue))
-        assertArrayEquals(second, uplink.poll(queue))
-        assertArrayEquals(third, uplink.poll(queue))
+        repeat(3) { assertNull(poll()) }
+        add(first)
+        add(second)
+        assertNull(poll())
+        add(third)
+        assertArrayEquals(first, poll())
+        assertArrayEquals(second, poll())
+        assertArrayEquals(third, poll())
+    }
+
+    @Test fun expiredUplinkDoesNotPlayOrCountTowardTheReserve() {
+        val uplink = AudioBridge.UplinkPcm()
+        val now = 1_000L
+        val oldestFresh = now - AudioBridge.LIVE_QUEUE_MS + 1
+        val queue = ArrayDeque(listOf(
+            AudioBridge.QueuedPcm(byteArrayOf(1), oldestFresh - 1),
+            AudioBridge.QueuedPcm(byteArrayOf(2), oldestFresh),
+            AudioBridge.QueuedPcm(byteArrayOf(3), now - 20)
+        ))
+
+        assertNull(uplink.poll(queue, now))
+        assertEquals(1, uplink.expiredFrames)
+
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(4), now))
+        assertArrayEquals(byteArrayOf(2), uplink.poll(queue, now))
+        assertArrayEquals(byteArrayOf(3), uplink.poll(queue, now))
+        assertArrayEquals(byteArrayOf(4), uplink.poll(queue, now))
     }
 
     @Test fun uplinkBoostsQuietVoiceWithHeadroomForPeaks() {

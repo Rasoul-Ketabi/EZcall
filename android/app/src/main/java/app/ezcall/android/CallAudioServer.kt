@@ -110,8 +110,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         } catch (_: IOException) {
         } catch (_: IllegalArgumentException) {
         } finally {
-            owner?.let(::stop)
             runCatching { socket.close() }
+            owner?.let(::stop)
             clients.decrementAndGet()
         }
     }
@@ -154,7 +154,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     private inner class Media(private val output: DataOutputStream, private val attempt: Int,
                               val allowRedirect: Boolean, private val trialId: Int?) {
         @Volatile private var running = true
-        private val uplink = ArrayBlockingQueue<ByteArray>(AudioBridge.LIVE_QUEUE_FRAMES)
+        private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.LIVE_QUEUE_FRAMES)
+        private val uplinkOverflow = AtomicInteger()
         private val dtmf = ArrayBlockingQueue<Char>(12)
         private val workers = mutableListOf<Thread>()
         private val echoFilter = if (allowRedirect) null else CallEchoFilter()
@@ -193,9 +194,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         fun play(expected: Int, pcm: ByteArray) {
             if (pcm.isEmpty() || pcm.size % 2 != 0) return
+            val frame = AudioBridge.QueuedPcm(pcm, SystemClock.elapsedRealtime())
             synchronized(this@CallAudioServer) {
                 if (media !== this || !running || readiness == 0 || readiness != expected) return
-                while (!uplink.offer(pcm)) uplink.poll()
+                while (!uplink.offer(frame)) {
+                    if (uplink.poll() != null) uplinkOverflow.incrementAndGet()
+                }
             }
         }
 
@@ -258,11 +262,14 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             running = false
             pauseRelay()
             runCatching { record?.stop() }
-            workers.forEach { it.join(500) }
-            monitor?.join(500)
-            runCatching { record?.release() }
             runCatching { track?.stop() }
-            runCatching { track?.release() }
+            try {
+                workers.forEach { it.join(500) }
+                monitor?.join(500)
+            } finally {
+                runCatching { record?.release() }
+                runCatching { track?.release() }
+            }
         }
 
         private fun pauseRelay() {
@@ -353,7 +360,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             var tone: ByteArray? = null
             var toneOffset = 0
             var firstFrame = true
-            val stats = AudioStats("Receiver audio", "received")
+            val stats = AudioStats("Receiver audio", "received") {
+                ", PCM expired in activation=${voice.expiredFrames}, overflow in stream=${uplinkOverflow.get()}, " +
+                    "track underruns=${runCatching { sink.underrunCount }.getOrNull()}"
+            }
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             try {
                 while (running) {
@@ -363,6 +373,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         continue
                     }
                     if (generation != uplinkGeneration) {
+                        stats.flush()
                         generation = uplinkGeneration
                         voice = AudioBridge.UplinkPcm()
                         tone = null
@@ -374,7 +385,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     val signal = tone
                     // The blocking track write paces the stream even while Bluetooth supplies no PCM.
-                    val received = voice.poll(uplink)
+                    val received = voice.poll(uplink, SystemClock.elapsedRealtime())
                     stats.add(received)
                     if (received != null && firstFrame) {
                         firstFrame = false
@@ -405,7 +416,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         /** Shows, every 5 s, whether audio flows through this component in one direction and how loud it is. */
-        private inner class AudioStats(private val label: String, private val verb: String) {
+        private inner class AudioStats(private val label: String, private val verb: String,
+                                       private val details: () -> String = { "" }) {
             private var frames = 0
             private var voiced = 0
             private var gaps = 0
@@ -428,7 +440,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val ms = AudioBridge.FRAME_SAMPLES * 1000L / AudioBridge.SAMPLE_RATE
                 val average = if (frames == 0) 0 else (sum / frames).toInt()
                 log("$label: ${frames * ms}ms $verb, ${gaps * ms}ms missing, ${voiced * ms}ms voiced, " +
-                    "level=${average}dB peak=${peak.toInt()}dB, ${modeName()} mode, track=${track?.playState}")
+                    "level=${average}dB peak=${peak.toInt()}dB, ${modeName()} mode, track=${track?.playState}${details()}")
                 frames = 0
                 voiced = 0
                 gaps = 0

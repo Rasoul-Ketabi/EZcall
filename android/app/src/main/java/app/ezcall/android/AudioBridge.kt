@@ -116,6 +116,8 @@ internal object AudioBridge {
         }
     }
 
+    class QueuedPcm(val bytes: ByteArray, val queuedAt: Long)
+
     class UplinkPcm {
         private val gap = ByteArray(FRAME_BYTES)
         private val fade = SAMPLE_RATE / 250
@@ -124,8 +126,16 @@ internal object AudioBridge {
         private var buffering = true
         private var consecutiveMissing = 0
         private var gain = 2f
+        var expiredFrames = 0
+            private set
 
-        fun poll(queue: Queue<ByteArray>): ByteArray? {
+        fun poll(queue: Queue<QueuedPcm>, now: Long): ByteArray? {
+            // Only fresh speech can count toward the startup reserve after a stall.
+            while (true) {
+                val head = queue.peek() ?: break
+                if (now - head.queuedAt < LIVE_QUEUE_MS) break
+                if (queue.remove(head)) expiredFrames++
+            }
             // Keep two frames in reserve so an uneven arrival does not immediately become silence.
             if (buffering && queue.size < BUFFER_FRAMES) return null
             val pcm = queue.poll()
@@ -136,7 +146,7 @@ internal object AudioBridge {
                 // Resume directly after a short gap. Refill the reserve only during a sustained gap.
                 buffering = true
             }
-            return pcm
+            return pcm?.bytes
         }
 
         fun frame(pcm: ByteArray?, boost: Boolean = false): ByteArray {
