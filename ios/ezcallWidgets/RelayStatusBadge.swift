@@ -47,6 +47,15 @@ struct RelayStatusBadge: View {
     var hotspotIcon: some View {
         Image(systemName: hotspotSymbol)
             .font(.caption.weight(.semibold))
+            .overlay {
+                if #unavailable(iOS 18), state.hotspotEnabled == false {
+                    Capsule()
+                        .fill(.background)
+                        .frame(width: 3, height: 15)
+                        .overlay { Capsule().frame(width: 1, height: 15) }
+                        .rotationEffect(.degrees(-45))
+                }
+            }
             .foregroundStyle(state.hotspotEnabled == true ? Color(uiColor: .systemGreen) : Color.secondary)
             .accessibilityLabel(hotspotLabel)
     }
@@ -61,9 +70,11 @@ struct RelayStatusBadge: View {
 
     private var hotspotSymbol: String {
         switch state.hotspotEnabled {
-        case true?: "personalhotspot"
-        case false?: "personalhotspot.slash"
-        case nil: "questionmark.circle"
+        case true?: return "personalhotspot"
+        case false?:
+            if #available(iOS 18, *) { return "personalhotspot.slash" }
+            return "personalhotspot"
+        case nil: return "questionmark.circle"
         }
     }
 
