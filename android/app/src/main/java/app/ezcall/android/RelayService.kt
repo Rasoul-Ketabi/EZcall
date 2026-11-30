@@ -57,7 +57,8 @@ internal data class RelayState(
     val connected: Boolean = false,
     val qr: String? = null,
     val detail: String? = null,
-    val tested: Boolean = false
+    val tested: Boolean = false,
+    val pairingExpiresAt: Long? = null
 ) {
     companion object {
         var current = RelayState()
@@ -113,6 +114,7 @@ internal class RelayService : Service() {
     private var transport: Peripheral? = null
     private var secret: ByteArray? = null
     private var enrolling = false
+    private var pairingExpiresAt = 0L
     @Volatile private var activeGeneration = 0
     private var networkStatus: JSONObject? = null
     private var lastSenderStatus: String? = null
@@ -315,10 +317,13 @@ internal class RelayService : Service() {
             RelayState.refreshSharing = ::refreshSharing
             snapshotSharing = readableData()
             RelayState.simulateCall = ::startAudioTest
+            if (enrolling) {
+                pairingExpiresAt = SystemClock.uptimeMillis() + 120_000
+                handler.postAtTime({
+                    if (enrolling) stopWith("Pairing code expired. Start pairing again.")
+                }, pairingExpiresAt)
+            }
             openTransport()
-            if (enrolling) handler.postDelayed({
-                if (enrolling) stopWith("Pairing code expired. Start pairing again.")
-            }, 120_000)
         } catch (_: Exception) {
             stopWith("Could not start relay. Check Bluetooth and Nearby devices permissions.")
         }
@@ -360,7 +365,8 @@ internal class RelayService : Service() {
                 onDisconnect = ::disconnected,
                 onAdvertising = {
                     retryDelay = INITIAL_RETRY_MS
-                    RelayState.set(RelayState(running = true, qr = if (enrolling) PairKey.qr(key) else null))
+                    RelayState.set(RelayState(running = true, qr = if (enrolling) PairKey.qr(key) else null,
+                        pairingExpiresAt = pairingExpiresAt.takeIf { enrolling }))
                 },
                 onError = ::recoverTransport,
                 testLog = { RelayState.testLog.takeIf { simulatedCall != null } }

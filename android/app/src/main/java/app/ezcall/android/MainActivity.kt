@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.telecom.TelecomManager
 import android.text.InputType
@@ -30,6 +31,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -42,7 +44,9 @@ import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.widget.Toolbar
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
+import androidx.core.view.isNotEmpty
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
@@ -66,7 +70,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var screen: LinearLayout
     private lateinit var toolbar: MaterialToolbar
     private lateinit var brand: LinearLayout
-    private lateinit var guideProgress: MaterialTextView
+    private lateinit var guideHeader: FrameLayout
+    private lateinit var guideHelp: ImageButton
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
     private lateinit var guideAction: LinearLayout
@@ -92,9 +97,11 @@ class MainActivity : AppCompatActivity() {
     private var testPanel: LinearLayout? = null
     private var reportPanel: LinearLayout? = null
     private var settingsNotifications: SettingsRow? = null
+    private var permissionStatus: MaterialTextView? = null
     private var settingsBattery: SettingsRow? = null
     private var shownAudio: AudioDisplay? = null
     private var shownTest: TestDisplay? = null
+    private var shownGuideTest: GuideTestDisplay? = null
     private var shownReport: TestCallReport? = null
     private var testRequestFailed = false
     private var showTestRun = false
@@ -107,6 +114,7 @@ class MainActivity : AppCompatActivity() {
             relayBeforeStart = null
             connectionIssue = R.string.s_relay_open_app
             renderLink(RelayState.current)
+            renderGuideAudio()
         }
     }
     private var audioBusy = false
@@ -129,17 +137,17 @@ class MainActivity : AppCompatActivity() {
     private var pairingHint: String? = null
     private var qrImage: Bitmap? = null
     private var qrValue: String? = null
-    private enum class SetupPermission(val icon: Int, val title: Int, val description: Int) {
-        NOTIFICATIONS(R.drawable.ic_notifications, R.string.s_relay_notifications, R.string.s_notifications_in_status),
-        SCREEN_OFF(R.drawable.ic_battery, R.string.s_battery_action, R.string.s_battery_help),
-        OVERLAY(R.drawable.ic_call, R.string.s_call_overlay, R.string.s_call_overlay_info)
+    private enum class SetupPermission(val title: Int, val description: Int) {
+        NOTIFICATIONS(R.string.s_relay_notifications, R.string.s_notifications_in_status),
+        SCREEN_OFF(R.string.s_battery_action, R.string.s_battery_help),
+        OVERLAY(R.string.s_call_overlay, R.string.s_call_overlay_info)
     }
 
     internal enum class Step(val title: Int, val detail: Int, val help: Int) {
         SHARING(R.string.s_choose_sharing, R.string.s_ui_guide_sharing, R.string.s_ui_guide_help_sharing),
         LINK(R.string.ez_pair_phones, R.string.s_ui_guide_pairing, R.string.s_ui_guide_help_pairing),
         AUDIO(R.string.s_setup_audio, R.string.s_ui_guide_optional_audio, R.string.s_ui_guide_help_audio),
-        CALL_TEST(R.string.s_real_audio_title, R.string.s_guide_audio_test_intro, R.string.s_real_audio_instructions);
+        CALL_TEST(R.string.s_real_audio_title, R.string.s_redesign_real_call_intro, R.string.s_real_audio_instructions);
 
         val needsPstnAudio get() = this == AUDIO || this == CALL_TEST
 
@@ -220,10 +228,9 @@ class MainActivity : AppCompatActivity() {
             WindowInsets.CONSUMED
         }
         toolbar = MaterialToolbar(this).apply {
-            minimumHeight = dp(64)
+            minimumHeight = dp(68)
             setContentInsetsRelative(dp(24), dp(24))
             contentInsetStartWithNavigation = dp(60)
-            setTitleTextAppearance(this@MainActivity, R.style.TextAppearance_ezcall_TitleLarge)
             setNavigationOnClickListener { navigateBack() }
             menu.add(getString(R.string.ez_settings)).apply {
                 actionView = headerButton(R.drawable.ic_settings, getString(R.string.ez_settings)) {
@@ -236,8 +243,20 @@ class MainActivity : AppCompatActivity() {
         }
         brand = brandLockup(welcome = false)
         toolbar.addView(brand, Toolbar.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
-        guideProgress = text("", R.style.TextAppearance_ezcall_LabelMedium, color(MaterialR.attr.colorOnSurfaceVariant))
-        toolbar.addView(guideProgress, Toolbar.LayoutParams(-2, -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        guideHeader = FrameLayout(this).apply {
+            minimumHeight = dp(64)
+            addView(text(getString(R.string.s_guide), R.style.TextAppearance_ezcall_TitleMedium).apply {
+                gravity = Gravity.CENTER
+                isAccessibilityHeading = true
+                setPaddingRelative(dp(62), dp(12), dp(62), dp(12))
+            }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+            addView(headerButton(R.drawable.ic_sender_back, "", filled = false, action = ::navigateBack),
+                FrameLayout.LayoutParams(dp(48), dp(48), Gravity.START or Gravity.CENTER_VERTICAL)
+                    .apply { marginStart = dp(10) })
+            guideHelp = headerButton(R.drawable.ic_sender_help, "") { step?.let(::showGuideHelp) }
+            addView(guideHelp, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.END or Gravity.CENTER_VERTICAL)
+                .apply { marginEnd = dp(22) })
+        }
         content = stack()
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -253,6 +272,13 @@ class MainActivity : AppCompatActivity() {
             labelVisibilityMode = com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED
             setLabelMaxLines(2)
             setLabelFontScalingEnabled(true)
+            setItemTextAppearanceInactive(R.style.TextAppearance_ezcall_LabelMedium)
+            setItemTextAppearanceActive(R.style.TextAppearance_ezcall_LabelMedium)
+            setItemTextAppearanceActiveBoldEnabled(false)
+            minimumHeight = dp(70)
+            setItemPaddingTop(dp(8))
+            setItemPaddingBottom(dp(8))
+            setActiveIndicatorLabelPadding(dp(4))
             isItemHorizontalTranslationEnabled = false
             setBackgroundColor(color(MaterialR.attr.colorSurface))
             setItemActiveIndicatorColor(ColorStateList.valueOf(color(MaterialR.attr.colorPrimaryContainer)))
@@ -271,6 +297,7 @@ class MainActivity : AppCompatActivity() {
             setOnItemReselectedListener { scroll.smoothScrollTo(0, 0) }
         }
         column.addView(toolbar, space())
+        column.addView(guideHeader, space())
         column.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         column.addView(guideAction, space())
         navigationDivider = View(this).apply { setBackgroundColor(color(MaterialR.attr.colorOutlineVariant)) }
@@ -331,11 +358,12 @@ class MainActivity : AppCompatActivity() {
         content.addView(sectionTitle(getString(R.string.s_ui_welcome_title), R.style.TextAppearance_ezcall_SenderWelcome)
             .apply { setTextColor(Color.WHITE) }, space(top = 24))
         content.addView(text(getString(R.string.s_ui_welcome_detail), R.style.TextAppearance_ezcall_BodyLarge,
-            getColor(R.color.sender_welcome_description)), space(top = 12))
+            getColor(R.color.sender_welcome_description)).apply { translationZ = 1f }, space(top = 12))
         content.addView(artwork(R.drawable.sender_welcome_art).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }, space().apply {
-            height = dp(320)
+            height = dp(420)
+            topMargin = -dp(50)
             marginStart = -dp(24)
             marginEnd = -dp(24)
         })
@@ -353,7 +381,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun screenHeading(title: Int, description: Int? = null) {
-        content.addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_SenderHeadline), space())
+        content.addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_SenderHeadline).apply {
+            if (title == R.string.s_connection || title == R.string.s_ui_audio_setup_methods) textSize = 34f
+        }, space())
         description?.let { content.addView(body(getString(it)), space(top = 6)) }
     }
 
@@ -383,6 +413,8 @@ class MainActivity : AppCompatActivity() {
         settingsBattery = null
         shownAudio = null
         shownTest = null
+        shownGuideTest = null
+        permissionStatus = null
         shownReport = null
         content.removeAllViews()
         guideAction.removeAllViews()
@@ -397,22 +429,24 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
         }
-        toolbar.visibility = if (welcome) View.GONE else View.VISIBLE
-        toolbar.setPaddingRelative(0, 0, if (guide) 0 else dp(20), 0)
+        toolbar.visibility = if (welcome || guide) View.GONE else View.VISIBLE
+        guideHeader.visibility = if (guide) View.VISIBLE else View.GONE
+        toolbar.setPaddingRelative(0, 0, dp(22), 0)
         content.clipToPadding = !welcome
-        brand.visibility = if (guide) View.GONE else View.VISIBLE
-        guideProgress.visibility = if (guide) View.VISIBLE else View.GONE
-        toolbar.title = if (guide) getString(R.string.s_guide) else null
-        toolbar.setTitleMarginStart(0)
-        toolbar.setTitleMarginEnd(if (guide) dp(50) else 0)
+        val showSender = detail in setOf(Detail.AUDIO_SETUP, Detail.SETTINGS_AUDIO) ||
+            detail == null && page != Page.CONNECTION
+        brand.getChildAt(2)?.visibility = if (showSender) View.VISIBLE else View.GONE
         toolbar.navigationIcon = detail?.let { tinted(R.drawable.ic_sender_back) }
-        toolbar.setNavigationContentDescription(when {
-            detail == Detail.GUIDE && step != Step.SHARING -> R.string.s_guide_back
-            detail == Detail.GUIDE -> R.string.s_close_guide
+        val backLabel = when {
+            guide && step != Step.SHARING -> R.string.s_guide_back
+            guide -> R.string.s_close_guide
             else -> R.string.s_ui_back
-        })
-        toolbar.menu.setGroupVisible(0, detail == null || detail == Detail.SETTINGS)
-        content.setPaddingRelative(dp(24), dp(if (guide) 0 else 12), dp(24), dp(24))
+        }
+        guideHeader.getChildAt(1).contentDescription = getString(backLabel)
+        toolbar.setNavigationContentDescription(backLabel)
+        toolbar.menu.setGroupVisible(0, detail == null || detail == Detail.SETTINGS || detail == Detail.NOTIFICATIONS)
+        content.setPaddingRelative(dp(24), dp(if (guide) 0 else 8), dp(24), dp(24))
+
         content.accessibilityPaneTitle = getString(detail?.title ?: if (page == Page.SHARING) R.string.s_sharing else page.title)
         back.isEnabled = detail != null || page != Page.CONNECTION
 
@@ -421,11 +455,12 @@ class MainActivity : AppCompatActivity() {
             Detail.GUIDE -> renderGuide()
             Detail.SETTINGS -> renderSettings()
             Detail.SETTINGS_AUDIO -> renderAudioPage()
-            Detail.NOTIFICATIONS -> renderPermissionPage(R.string.s_relay_notifications, R.string.s_notifications_in_status) {
+            Detail.NOTIFICATIONS -> renderPermissionPage(R.drawable.ic_notifications, R.string.s_relay_notifications,
+                R.string.s_notifications_in_status) {
                 startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
             Detail.BATTERY -> renderBatteryPage()
-            Detail.OVERLAY -> renderPermissionPage(R.string.s_call_overlay, R.string.s_call_overlay_info) {
+            Detail.OVERLAY -> renderPermissionPage(R.drawable.ic_call, R.string.s_call_overlay, R.string.s_call_overlay_info) {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             }
             Detail.REPORT -> {
@@ -438,7 +473,10 @@ class MainActivity : AppCompatActivity() {
                 audioPanel = stack().also { content.addView(it, space(top = 12)) }
             }
             null -> when (page) {
-                Page.CONNECTION -> connectionPanel = content
+                Page.CONNECTION -> {
+                    screenHeading(R.string.s_connection)
+                    connectionPanel = stack().also { content.addView(it, space(top = 12)) }
+                }
                 Page.SHARING -> {
                     screenHeading(R.string.s_sharing, R.string.s_ui_sharing_intro)
                     sharingPanel = stack().also { content.addView(it, space(top = 12)) }
@@ -547,80 +585,78 @@ class MainActivity : AppCompatActivity() {
             qrImage = null
         }
         panel.removeAllViews()
-        if (inGuide && qr != null) {
-            renderGuideQr(panel, qr)
+        if (qr != null) {
+            renderPairingCode(panel, qr, state.pairingExpiresAt)
+            if (inGuide) {
+                guideAction.removeAllViews()
+                guideAction.visibility = View.VISIBLE
+                guideAction.addView(textButton(getString(R.string.ez_cancel_pairing), ::cancelGuidePairing), space())
+            } else {
+                panel.addView(textButton(getString(R.string.ez_cancel_pairing)) {
+                    RelayState.cancelPairing?.invoke()
+                }, space(top = 12))
+            }
             return
         }
+
         val welcome = !inGuide && !paired && !state.running && !relayStarting && state.detail == null && connectionIssue == null
-        if (!inGuide) screenHeading(R.string.s_connection, R.string.s_ui_connection_intro.takeIf { welcome })
         val expired = state.detail == "Pairing code expired. Start pairing again."
         val issue = connectionIssue?.let(::getString) ?: state.detail?.let(::senderNotice)
         val title = when {
-            relayStarting || state.detail == "Starting Bluetooth" -> getString(R.string.s_relay_start_bt)
-            qr != null -> getString(R.string.s_scan_to_pair)
-            state.connected -> getString(R.string.s_receiver_connected)
-            expired -> getString(R.string.s_ui_qr_expired)
-            state.running -> getString(R.string.s_waiting_receiver)
-            paired -> getString(R.string.s_receiver_disconnected)
-            welcome -> getString(R.string.ez_pair_phones)
-            else -> getString(R.string.s_no_receiver)
+            relayStarting || state.detail == "Starting Bluetooth" -> R.string.s_relay_start_bt
+            state.connected -> R.string.s_redesign_connected
+            expired -> R.string.s_ui_qr_expired
+            state.running -> R.string.s_waiting_receiver
+            paired -> R.string.s_receiver_disconnected
+            welcome -> R.string.ez_pair_phones
+            else -> R.string.s_no_receiver
         }
-        val description = when {
-            qr != null -> getString(R.string.s_scan_instruction)
-            state.connected -> getString(if (state.tested) R.string.ez_test_passed else R.string.s_relay_active)
-            relayStarting -> getString(R.string.s_nearby)
-            issue != null && issue != title -> issue
-            state.running -> getString(R.string.s_nearby)
-            paired -> getString(R.string.s_reconnect_detail)
-            welcome -> getString(R.string.s_nearby)
-            else -> getString(R.string.s_start_link)
-        }
-        val foreground = if (state.connected) MaterialR.attr.colorOnPrimaryContainer else MaterialR.attr.colorOnSurface
-        val card = stack().apply {
-            setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
-            if (!inGuide || state.running || relayStarting || issue != null) {
-                if (relayStarting) {
-                    addView(spinner(), LinearLayout.LayoutParams(-2, -2))
-                } else {
-                    addView(iconTile(if (qr != null) R.drawable.ic_qr else R.drawable.ic_bluetooth),
-                        LinearLayout.LayoutParams(dp(44), dp(44)))
+        if (state.connected) {
+            panel.addView(connectedCard(state.tested), space())
+        } else if (!inGuide || paired || state.running || relayStarting || issue != null) {
+            val card = stack().apply {
+                if (inGuide) gravity = Gravity.CENTER_HORIZONTAL
+                setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
+                if (relayStarting) addView(spinner(), LinearLayout.LayoutParams(-2, -2))
+                else addView(iconTile(R.drawable.ic_bluetooth), LinearLayout.LayoutParams(dp(44), dp(44)))
+                addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_TitleLarge).apply {
+                    if (inGuide) gravity = Gravity.CENTER
+                }, space(top = 10))
+                val description = when {
+                    relayStarting -> getString(R.string.s_nearby)
+                    issue != null && issue != getString(title) -> issue
+                    state.running -> getString(R.string.s_nearby)
+                    paired -> getString(R.string.s_reconnect_detail)
+                    welcome -> getString(R.string.s_ui_connection_intro)
+                    else -> getString(R.string.s_start_link)
                 }
-                addView(text(title, R.style.TextAppearance_ezcall_TitleLarge, color(foreground)).apply {
-                    isAccessibilityHeading = true
-                }, space(top = 14))
-            }
-            addView(text(description, R.style.TextAppearance_ezcall_BodyMedium,
-                color(if (state.connected) foreground else if (issue != null && !state.running && qr == null)
-                    androidx.appcompat.R.attr.colorError else MaterialR.attr.colorOnSurfaceVariant)),
-                space(top = 8))
-            if (welcome) {
-                addView(artwork(R.drawable.sender_connection_art).apply {
-                    background = rounded(getColor(R.color.ezcall_pairing_hero), 22)
-                    scaleType = ImageView.ScaleType.CENTER
-                    clipToOutline = true
-                }, space(top = 12).apply { height = dp(136) })
-            }
-            if (qr != null) {
-                pairingHint?.let { addView(secondaryText(senderNotice(it)), space(top = 12)) }
-                addView(qrView(qr), centered(top = 16))
-                addView(textButton(getString(R.string.ez_cancel_pairing)) { RelayState.cancelPairing?.invoke() }, space(top = 8))
-            }
-            if (!inGuide && qr == null && !state.running && !relayStarting) {
-                val action = when {
-                    welcome && step != null -> R.string.s_ui_resume_guide
-                    welcome -> R.string.s_ui_start_guide
-                    else -> linkAction(paired, expired)
+                addView(body(description).apply {
+                    if (inGuide) gravity = Gravity.CENTER
+                    if (issue != null && !state.running && !expired) {
+                        setTextColor(color(androidx.appcompat.R.attr.colorError))
+                    }
+                }, space(top = 4))
+                if (welcome) {
+                    addView(artwork(R.drawable.sender_connection_art).apply {
+                        background = rounded(getColor(R.color.ezcall_pairing_hero), 22)
+                        scaleType = ImageView.ScaleType.CENTER
+                        clipToOutline = true
+                    }, space(top = 12).apply { height = dp(136) })
                 }
-                addView(actionButton(getString(action)) {
-                    if (welcome) openGuide() else ensureBluetooth()
-                }, space(top = 14))
+                if (!inGuide && !state.running && !relayStarting) {
+                    val action = if (welcome) {
+                        if (step != null) R.string.s_ui_resume_guide else R.string.s_ui_start_guide
+                    } else linkAction(paired, expired)
+                    addView(actionButton(getString(action)) {
+                        if (welcome) openGuide() else ensureBluetooth()
+                    }, space(top = 12))
+                }
             }
-        }
-        if (!inGuide || paired || state.running || relayStarting || issue != null) {
-            panel.addView(surfaceCard(card, accent = state.connected).apply {
+            panel.addView(surfaceCard(card).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            }, space(top = if (inGuide) 0 else 12))
+            }, space())
         }
+
         if (inGuide) {
             if (state.running && !state.connected) {
                 guideAction.removeAllViews()
@@ -635,31 +671,106 @@ class MainActivity : AppCompatActivity() {
                     if (state.connected) moveTo(Step.AUDIO) else ensureBluetooth()
                 }
             }
-        } else if (!welcome) {
-            val guideLabel = if (step != null) R.string.s_ui_resume_guide else R.string.s_guide
-            panel.addView(surfaceCard(settingsRow(R.drawable.ic_devices, getString(guideLabel),
-                getString(R.string.s_reopen_guide), action = ::openGuide).view), space(top = 16))
-            if (paired) panel.addView(textButton(getString(R.string.s_forget_receiver), ::forgetLink), space(top = 8))
+        } else {
+            renderConnectionTips(panel)
+            if (!welcome) {
+                panel.addView(divider(0), space(top = 20))
+                val guideLabel = if (step != null) R.string.s_ui_resume_guide else R.string.s_guide
+                panel.addView(textButton(getString(guideLabel), ::openGuide), space(top = 2))
+            }
+            if (paired && !state.connected) {
+                panel.addView(textButton(getString(R.string.s_forget_receiver), ::forgetLink), space(top = 4))
+            }
         }
     }
 
-    private fun renderGuideQr(panel: LinearLayout, qr: String) {
-        pairingHint?.let { panel.addView(body(senderNotice(it)), space()) }
-        panel.addView(qrView(qr), centered(top = 24))
+    private fun connectedCard(tested: Boolean): View {
+        val message = stack().apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            addView(sectionTitle(getString(R.string.s_redesign_connected), R.style.TextAppearance_ezcall_SenderStatus)
+                .apply { setTextColor(Color.WHITE) }, space())
+            val description = if (tested) R.string.ez_test_passed else R.string.s_redesign_connected_detail
+            addView(text(getString(description), R.style.TextAppearance_ezcall_BodyMedium, Color.WHITE), space(top = 4))
+        }
+        val forget = actionButton(getString(R.string.ez_forget), ::forgetLink).apply {
+            backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+            setTextColor(getColor(R.color.sender_forget_ink))
+            rippleColor = ColorStateList.valueOf(0x24B42318)
+            minWidth = dp(88)
+            minimumWidth = dp(88)
+        }
+        return row().apply {
+            orientation = if (largeText) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            minimumHeight = dp(110)
+            background = rounded(getColor(R.color.sender_hero_blue), 24)
+            setPaddingRelative(dp(20), dp(16), dp(20), dp(16))
+            if (largeText) {
+                addView(message, space())
+                addView(forget, space(top = 12))
+            } else {
+                addView(message, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) })
+                addView(forget, LinearLayout.LayoutParams(-2, -2))
+            }
+        }
+    }
+
+    private fun renderConnectionTips(panel: LinearLayout) {
+        panel.addView(sectionTitle(getString(R.string.s_redesign_tips), R.style.TextAppearance_ezcall_TitleLarge),
+            space(top = 20))
+        if (supportsPstnCallAudio()) {
+            panel.addView(surfaceCard(stack().apply {
+                setPaddingRelative(dp(18), dp(14), dp(18), dp(16))
+                addView(sectionTitle(getString(R.string.s_redesign_cant_hear), R.style.TextAppearance_ezcall_TitleMedium)
+                    .apply { textSize = 18f }, space())
+                addView(body(getString(R.string.s_redesign_switch_normal)), space(top = 4))
+                addView(actionButton(getString(R.string.s_redesign_change_mode), ::chooseAudioMode),
+                    LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
+            }), space(top = 10))
+        }
+        panel.addView(settingsRow(R.drawable.ic_sender_update, getString(R.string.s_redesign_updates),
+            getString(R.string.s_redesign_updates_detail)) {
+            openWeb("https://github.com/ehsatn/EZcall/releases/latest")
+        }.view, space(top = 10))
+        panel.addView(divider(0), space())
+        panel.addView(settingsRow(R.drawable.ic_support, getString(R.string.s_audio_report),
+            getString(R.string.s_redesign_report_telegram), action = ::sendAudioReport).view, space())
+    }
+
+    private fun renderPairingCode(panel: LinearLayout, qr: String, expiresAt: Long?) {
+        pairingHint?.let { panel.addView(body(senderNotice(it)).apply { gravity = Gravity.CENTER }, space(top = 4)) }
+        panel.addView(setupHero(R.drawable.sender_pairing_art).apply {
+            setPaddingRelative(dp(20), dp(44), dp(20), dp(22))
+            addView(qrView(qr), centered(top = 0))
+            addView(text(getString(R.string.s_ui_guide_qr_expiry), R.style.TextAppearance_ezcall_LabelMedium, Color.WHITE).apply {
+                gravity = Gravity.CENTER
+                background = rounded(0x28FFFFFF, 18)
+                setPaddingRelative(dp(14), dp(8), dp(14), dp(8))
+                if (expiresAt != null) {
+                    post(object : Runnable {
+                        override fun run() {
+                            if (!isAttachedToWindow) return
+                            val remaining = expiresAt - SystemClock.uptimeMillis()
+                            val seconds = ((remaining + 999) / 1000).coerceAtLeast(0)
+                            text = getString(R.string.s_redesign_qr_countdown,
+                                android.text.format.DateUtils.formatElapsedTime(seconds))
+                            if (seconds > 0) postDelayed(this, 1000)
+                        }
+                    })
+                }
+            }, centered(top = 18))
+        }, space())
         panel.addView(row().apply {
             gravity = Gravity.CENTER
-            addView(View(this@MainActivity).apply {
-                background = rounded(color(androidx.appcompat.R.attr.colorPrimary), 4)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(7) })
-            addView(text(getString(R.string.s_ui_guide_qr_expiry), R.style.TextAppearance_ezcall_LabelMedium,
-                color(MaterialR.attr.colorOnSurfaceVariant)))
-        }, space(top = 12))
-        panel.addView(guideNotice(R.drawable.ic_bluetooth, R.string.s_ui_pairing_nearby, R.string.s_ui_pairing_bluetooth),
-            space(top = 32))
-        guideAction.removeAllViews()
-        guideAction.visibility = View.VISIBLE
-        guideAction.addView(textButton(getString(R.string.ez_cancel_pairing), ::cancelGuidePairing), space())
+            addView(artwork(R.drawable.ic_bluetooth).apply {
+                imageTintList = ColorStateList.valueOf(color(MaterialR.attr.colorOnSurface))
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+            addView(body(getString(R.string.s_redesign_pairing_nearby)).apply { gravity = Gravity.CENTER })
+        }, space(top = 32))
+    }
+
+    private fun openWeb(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+            .onFailure { alert(getString(R.string.ez_support_no_browser)) }
     }
 
     private fun cancelGuidePairing() {
@@ -699,18 +810,21 @@ class MainActivity : AppCompatActivity() {
         val callsEnabled = Feature.CALLS.active(this) || Feature.CALLS in selectedSharing
         val sections = listOf(
             R.string.s_ui_calls_group to listOf(Feature.CALLS, Feature.CALLER, Feature.CONTROL),
-            R.string.s_ui_messages_group to listOf(Feature.SMS, Feature.SEND_SMS),
-            R.string.s_ui_contacts_group to listOf(Feature.CONTACTS)
+            R.string.s_redesign_messages_contacts to listOf(Feature.SMS, Feature.SEND_SMS, Feature.CONTACTS)
         )
         for ((heading, features) in sections) {
-            panel.addView(groupLabel(heading), space(top = if (panel.childCount == 0) 0 else 12))
+            panel.addView(groupLabel(heading), space(top = if (panel.childCount == 0) 0 else 18))
             val group = stack()
             for (feature in features) {
                 if (group.childCount > 0) group.addView(divider(), space())
                 val enabled = sharingRequestFromGuide == null && (callsEnabled || !feature.needsCallAlerts)
                 group.addView(sharingRow(feature, enabled), space())
             }
-            panel.addView(surfaceCard(group), space(top = 6))
+            panel.addView(surfaceCard(group), space(top = 8))
+            if (heading == R.string.s_ui_calls_group && !callsEnabled) {
+                panel.addView(text(getString(R.string.s_ui_guide_call_dependency),
+                    R.style.TextAppearance_ezcall_BodySmall, color(MaterialR.attr.colorOnSurfaceVariant)), space(top = 6))
+            }
         }
         val applying = sharingRequestFromGuide != null
         panel.addView(groupLabel(R.string.s_setup_device_permissions), space(top = 12))
@@ -718,7 +832,7 @@ class MainActivity : AppCompatActivity() {
             for (setting in SetupPermission.entries) {
                 if (childCount > 0) addView(divider(), space())
                 val active = setupPermissionEnabled(setting)
-                addView(sharingToggle(setting.icon, getString(setting.title), getString(setting.description),
+                addView(sharingToggle(getString(setting.title), getString(setting.description), visibleSummary = null,
                     enabled = !applying, checked = setupChanges[setting] ?: active) { checked ->
                     if (checked == active) setupChanges.remove(setting) else setupChanges[setting] = checked
                     renderSharing()
@@ -728,7 +842,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(groupLabel(R.string.s_sender_network_group), space(top = 12))
         val title = getString(R.string.s_sender_network_allow)
         val summary = getString(R.string.s_sender_network_help)
-        panel.addView(surfaceCard(sharingToggle(R.drawable.ic_devices, title, summary, enabled = !applying,
+        panel.addView(surfaceCard(sharingToggle(title, summary, enabled = !applying,
             checked = SenderNetworkControl.allowed(this)) {
             SenderNetworkControl.allow(this, it)
             RelayState.refreshSharing?.invoke()
@@ -761,13 +875,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun sharingRow(feature: Feature, enabled: Boolean): View {
-        val (icon, description) = when (feature) {
-            Feature.CALLS -> R.drawable.ic_call to R.string.s_incoming_call_alert
-            Feature.CALLER -> R.drawable.ic_caller to R.string.s_incoming_number
-            Feature.CONTROL -> R.drawable.ic_answer to R.string.s_control_description
-            Feature.SMS -> R.drawable.ic_sms to R.string.s_sms_description
-            Feature.SEND_SMS -> R.drawable.ic_sender_send_sms to R.string.s_share_send
-            Feature.CONTACTS -> R.drawable.ic_contacts to R.string.s_contacts_description
+        val description = when (feature) {
+            Feature.CALLS -> R.string.s_incoming_call_alert
+            Feature.CALLER -> R.string.s_incoming_number
+            Feature.CONTROL -> R.string.s_control_description
+            Feature.SMS -> R.string.s_sms_description
+            Feature.SEND_SMS -> R.string.s_share_send
+            Feature.CONTACTS -> R.string.s_contacts_description
         }
         val title = getString(feature.title)
         val active = feature.active(this)
@@ -777,7 +891,12 @@ class MainActivity : AppCompatActivity() {
             selected || feature.optedIn(this) && !active -> getString(R.string.s_ui_permission_needed)
             else -> getString(description)
         }
-        return sharingToggle(icon, title, if (enabled) summary else getString(description), enabled,
+        val visibleSummary = when {
+            selected || feature.optedIn(this) && !active && enabled -> getString(R.string.s_ui_permission_needed)
+            feature == Feature.SEND_SMS -> getString(R.string.s_redesign_carrier_charges)
+            else -> null
+        }
+        return sharingToggle(title, summary, visibleSummary, enabled,
             selected || active && (enabled || sharingRequestFromGuide != null)) { checked ->
             if (checked) {
                 if (feature.permissions.all { hasPermission(it) }) feature.allow(this, true)
@@ -791,8 +910,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun sharingToggle(icon: Int, title: String, summary: String, enabled: Boolean, checked: Boolean,
-                              change: (Boolean) -> Unit): View {
+    private fun sharingToggle(title: String, summary: String, visibleSummary: String? = summary,
+                              enabled: Boolean, checked: Boolean, change: (Boolean) -> Unit): View {
         val toggle = MaterialSwitch(this).apply {
             contentDescription = getString(R.string.s_feature_summary, title, summary)
             isEnabled = enabled
@@ -802,22 +921,22 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { change(isChecked) }
         }
         return row().apply {
-            minimumHeight = dp(59)
-            setPaddingRelative(dp(12), dp(5), dp(12), dp(5))
+            minimumHeight = dp(56)
+            setPaddingRelative(dp(16), dp(4), dp(16), dp(4))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             if (enabled) {
                 setBackgroundResource(selectableBackground())
                 setOnClickListener { toggle.performClick() }
                 isFocusable = false
             }
-            if (!largeText) {
-                addView(iconTile(icon, size = 34), LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(10) })
-            }
             addView(stack().apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(text(title, R.style.TextAppearance_ezcall_TitleMedium))
-                addView(text(summary, R.style.TextAppearance_ezcall_BodySmall,
-                    color(MaterialR.attr.colorOnSurfaceVariant)))
+                val ink = if (enabled) color(MaterialR.attr.colorOnSurface) else color(MaterialR.attr.colorOnSurfaceVariant)
+                addView(text(title, R.style.TextAppearance_ezcall_TitleMedium, ink))
+                visibleSummary?.let {
+                    addView(text(it, R.style.TextAppearance_ezcall_BodySmall,
+                        color(MaterialR.attr.colorOnSurfaceVariant)), space(top = 2))
+                }
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
             addView(toggle, LinearLayout.LayoutParams(-2, -2))
         }
@@ -844,7 +963,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun finishGuide() {
         saveStep(null)
-        closeGuide()
+        guideFromSettings = false
+        page = Page.CONNECTION
+        detail = null
+        if (navigation.selectedItemId == Page.CONNECTION.ordinal + 1) renderPage()
+        else navigation.selectedItemId = Page.CONNECTION.ordinal + 1
     }
 
     private fun saveStep(next: Step?) {
@@ -859,43 +982,69 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderGuide() {
         val current = checkNotNull(step)
-        guideProgress.text = getString(R.string.s_ui_guide_progress, current.ordinal + 1, Step.entries.size)
+        val title = getString(current.title)
+        guideHelp.contentDescription = getString(R.string.s_ui_guide_help_for, title)
         content.addView(row().apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            gravity = Gravity.CENTER
             for (segment in Step.entries) {
                 addView(View(this@MainActivity).apply {
                     val tint = if (segment.ordinal <= current.ordinal) androidx.appcompat.R.attr.colorPrimary
                         else MaterialR.attr.colorOutlineVariant
                     background = rounded(color(tint), 2)
-                }, LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(dp(22), dp(3)).apply {
                     if (segment != Step.SHARING) marginStart = dp(4)
                 })
             }
-        }, space())
-        if (current == Step.AUDIO && PairKey(this).exists()) {
-            content.addView(guideNotice(R.drawable.ic_sender_check, R.string.s_ui_guide_paired), space(top = 26))
-        }
-        val title = getString(current.title)
-        val helpLabel = getString(R.string.s_ui_guide_help_for, title)
-        content.addView(row().apply {
-            addView(sectionTitle(title, R.style.TextAppearance_ezcall_SenderHeadline).apply {
-                if (current == Step.SHARING) textSize = 30f
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(headerButton(R.drawable.ic_sender_help, helpLabel) { showGuideHelp(current) },
-                LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(2) })
-        }, space(top = 16))
+            addView(text(getString(R.string.s_ui_guide_progress, current.ordinal + 1, Step.entries.size),
+                R.style.TextAppearance_ezcall_LabelMedium, color(MaterialR.attr.colorOnSurfaceVariant)),
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        }, space(top = 2))
         val description = getString(if (current.needsPstnAudio && !supportsPstnCallAudio())
             R.string.s_audio_requires_android_13 else current.detail)
-        content.addView(if (current == Step.SHARING) body(description) else secondaryText(description), space(top = 6))
+        focusedHeading(title, description, top = 12)
         when (current) {
-            Step.SHARING -> sharingPanel = stack().also { content.addView(it, space(top = 16)) }
-            Step.LINK -> connectionPanel = stack().also { content.addView(it, space(top = 20)) }
-            Step.AUDIO -> {
-                content.addView(AudioGuideArtwork(this, color(androidx.appcompat.R.attr.colorPrimary),
-                    color(MaterialR.attr.colorOutlineVariant), color(MaterialR.attr.colorOnSurface)),
-                    space(top = 24).apply { height = dp(174) })
+            Step.SHARING -> sharingPanel = stack().also { content.addView(it, space(top = 18)) }
+            Step.LINK -> connectionPanel = stack().also { content.addView(it, space(top = 16)) }
+            Step.AUDIO -> content.addView(setupHero(R.drawable.sender_audio_art).apply {
+                if (PairKey(this@MainActivity).exists()) {
+                    addView(stack().apply {
+                        setPaddingRelative(dp(12), dp(6), dp(14), dp(6))
+                        background = rounded(color(MaterialR.attr.colorPrimaryContainer), 24)
+                        addView(row().apply {
+                            val ink = color(MaterialR.attr.colorOnPrimaryContainer)
+                            addView(artwork(R.drawable.ic_sender_check).apply {
+                                imageTintList = ColorStateList.valueOf(ink)
+                            }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(5) })
+                            addView(text(getString(R.string.s_ui_guide_paired), R.style.TextAppearance_ezcall_LabelMedium, ink),
+                                LinearLayout.LayoutParams(-2, -2))
+                        })
+                    }, centered(top = 300).apply { bottomMargin = dp(39) })
+                } else addView(android.widget.Space(this@MainActivity), space().apply { height = dp(375) })
+            }, space(top = 16))
+            Step.CALL_TEST -> guideTestPanel = stack().also { content.addView(it, space(top = 34)) }
+        }
+    }
+
+    private fun focusedHeading(title: String, description: String, top: Int = 0) {
+        content.addView(sectionTitle(title, R.style.TextAppearance_ezcall_SenderHeadline)
+            .apply { gravity = Gravity.CENTER }, space(top))
+        content.addView(secondaryText(description).apply { gravity = Gravity.CENTER }, space(top = 10))
+    }
+
+    private fun setupHero(art: Int) = stack().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        background = rounded(getColor(R.color.sender_hero_blue), 30)
+        clipToOutline = true
+        val graphic = AppCompatResources.getDrawable(this@MainActivity, art)
+        if (graphic is android.graphics.drawable.BitmapDrawable) {
+            background = android.graphics.drawable.LayerDrawable(arrayOf(background, graphic))
+                .apply { setLayerGravity(1, Gravity.TOP or Gravity.CENTER_HORIZONTAL) }
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, dp(30).toFloat())
+                }
             }
-            Step.CALL_TEST -> guideTestPanel = stack().also { content.addView(it, space(top = 16)) }
         }
     }
 
@@ -926,7 +1075,7 @@ class MainActivity : AppCompatActivity() {
                 addView(row().apply {
                     addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_TitleLarge),
                         LinearLayout.LayoutParams(0, -2, 1f))
-                    val close = headerButton(R.drawable.ic_sender_close, getString(R.string.ez_close), dialog::dismiss)
+                    val close = headerButton(R.drawable.ic_sender_close, getString(R.string.ez_close), action = dialog::dismiss)
                     addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
                 }, space(top = 6))
                 val help = when {
@@ -1020,39 +1169,58 @@ class MainActivity : AppCompatActivity() {
             else -> test.stage.label
         }
         val report = row().apply {
-            setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
-            addView(iconTile(R.drawable.ic_bluetooth), LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(10) })
+            minimumHeight = dp(108)
+            setPaddingRelative(dp(18), dp(16), dp(18), dp(16))
+            val ink = if (test.verified) Color.WHITE else color(MaterialR.attr.colorOnSurface)
+            addView(iconTile(if (test.verified) R.drawable.ic_sender_check else R.drawable.ic_bluetooth, size = 48),
+                LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) })
             addView(stack().apply {
-                val titleInk = if (test.verified) MaterialR.attr.colorOnPrimaryContainer else MaterialR.attr.colorOnSurface
-                addView(sectionTitle(getString(outcome), R.style.TextAppearance_ezcall_TitleMedium).apply {
-                    setTextColor(color(titleInk))
+                addView(sectionTitle(getString(outcome), R.style.TextAppearance_ezcall_TitleLarge).apply {
+                    setTextColor(ink)
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 })
-                val detail = when {
+                val message = when {
                     test.playbackConfirmed -> R.string.ez_test_tone_played
                     test.inProgress -> R.string.s_simulate_wait
                     test.audioStarted -> R.string.s_test_playback_unconfirmed
                     else -> null
                 }
-                detail?.let { addView(body(getString(it)), space(top = 4)) }
+                message?.let {
+                    addView(text(getString(it), R.style.TextAppearance_ezcall_BodyMedium,
+                        if (test.verified) Color.WHITE else color(MaterialR.attr.colorOnSurfaceVariant)), space(top = 4))
+                }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        panel.addView(surfaceCard(report, accent = test.verified), space())
+        panel.addView(surfaceCard(report).apply {
+            if (test.verified) setCardBackgroundColor(getColor(R.color.sender_hero_blue))
+        }, space())
         if (!test.audioStarted) return
         val live = test.stage == TestCallReport.Stage.AUDIO
         RelayState.testLog?.let { log ->
             val ink = color(androidx.appcompat.R.attr.colorPrimary)
-            panel.addView(body(getString(R.string.ez_test_sent_tone_wave)), space(top = 12))
-            panel.addView(AudioWaveformView(this, log.localWaveform, ink, live).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, space().apply { height = dp(38) })
-            panel.addView(body(getString(R.string.ez_test_remote_mic_wave)), space(top = 8))
-            panel.addView(AudioWaveformView(this, log.remoteWaveform, ink, live).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, space().apply { height = dp(38) })
+            panel.addView(groupLabel(R.string.s_redesign_audio_signals), space(top = 20))
+            panel.addView(surfaceCard(stack().apply {
+                setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
+                addView(sectionTitle(getString(R.string.ez_test_sent_tone_wave), R.style.TextAppearance_ezcall_TitleSmall))
+                addView(AudioWaveformView(this@MainActivity, log.localWaveform, ink, live).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, space(top = 6).apply { height = dp(38) })
+                addView(divider(0), space(top = 12))
+                addView(sectionTitle(getString(R.string.ez_test_remote_mic_wave), R.style.TextAppearance_ezcall_TitleSmall), space(top = 12))
+                addView(AudioWaveformView(this@MainActivity, log.remoteWaveform, ink, live).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, space(top = 6).apply { height = dp(38) })
+            }), space(top = 8))
         }
-        panel.addView(body(getString(if (test.microphoneReceived) R.string.s_test_mic_received else R.string.s_test_mic_missing)), space(top = 8))
-        panel.addView(body(getString(if (test.echoQueued) R.string.s_test_echo_queued else R.string.s_test_echo_missing)), space(top = 8))
+        panel.addView(reportCheck(test.microphoneReceived, R.string.s_test_mic_received, R.string.s_test_mic_missing), space(top = 20))
+        panel.addView(reportCheck(test.echoQueued, R.string.s_test_echo_queued, R.string.s_test_echo_missing), space(top = 8))
+    }
+
+    private fun reportCheck(passed: Boolean, positive: Int, negative: Int) = row().apply {
+        val icon = if (passed) R.drawable.ic_sender_check else R.drawable.ic_sender_help
+        addView(artwork(icon).apply { setImageDrawable(tinted(icon)) },
+            LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) })
+        addView(body(getString(if (passed) positive else negative)), LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun chooseAudioTest(display: TestDisplay) {
@@ -1104,43 +1272,61 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderSettings() {
         screenHeading(R.string.ez_settings)
-        content.addView(groupLabel(R.string.s_ui_app_group), space(top = 12))
+        content.addView(groupLabel(R.string.s_ui_app_group), space(top = 18))
         val language = settingsRow(R.drawable.ic_language, getString(R.string.ez_language), languageName()) {
             showEzcallLanguage(getString(R.string.ez_language))
         }
-        content.addView(surfaceCard(language.view), space(top = 8))
         val appearanceOptions = R.array.ez_appearance_modes
-        content.addView(surfaceCard(settingsRow(R.drawable.ic_settings, getString(R.string.ez_appearance),
+        val appearance = settingsRow(R.drawable.ic_settings, getString(R.string.ez_appearance),
             appearanceName(appearanceOptions)) {
             showEzcallAppearance(R.string.ez_appearance, appearanceOptions, ::renderPage)
-        }.view), space(top = 8))
-        content.addView(surfaceCard(settingsRow(R.drawable.ic_devices,
-            getString(if (step == null) R.string.s_guide else R.string.s_ui_resume_guide),
-            getString(R.string.s_reopen_guide), action = ::openGuide).view), space(top = 8))
-        content.addView(surfaceCard(settingsRow(R.drawable.ic_headset, getString(R.string.s_call_audio),
-            getString(R.string.s_ui_settings_audio)) { showDetail(Detail.SETTINGS_AUDIO) }.view), space(top = 12))
-        content.addView(groupLabel(R.string.s_relay), space(top = 12))
-        settingsNotifications = settingsRow(R.drawable.ic_notifications, getString(R.string.s_relay_notifications), "") {
-            showDetail(Detail.NOTIFICATIONS)
-        }.also {
-            content.addView(surfaceCard(it.view), space(top = 8))
         }
-        settingsBattery = settingsRow(R.drawable.ic_battery, getString(R.string.s_battery_action), "",
-            action = { showDetail(Detail.BATTERY) }).also { content.addView(surfaceCard(it.view), space(top = 8)) }
-        content.addView(surfaceCard(settingsRow(R.drawable.ic_support, getString(R.string.ez_support_title),
-            getString(R.string.ez_support_optional), action = ::openSupport).view), space(top = 12))
+        val guide = settingsRow(R.drawable.ic_devices,
+            getString(if (step == null) R.string.s_guide else R.string.s_ui_resume_guide),
+            getString(R.string.s_reopen_guide), action = ::openGuide)
+        val audio = settingsRow(R.drawable.ic_headset, getString(R.string.s_call_audio),
+            getString(R.string.s_ui_settings_audio)) { showDetail(Detail.SETTINGS_AUDIO) }
+        content.addView(settingsGroup(language, appearance, guide, audio), space(top = 8))
+        content.addView(groupLabel(R.string.s_relay), space(top = 18))
+        val notifications = settingsRow(R.drawable.ic_notifications, getString(R.string.s_relay_notifications), "") {
+            showDetail(Detail.NOTIFICATIONS)
+        }
+        val battery = settingsRow(R.drawable.ic_battery, getString(R.string.s_battery_action), "") {
+            showDetail(Detail.BATTERY)
+        }
+        settingsNotifications = notifications
+        settingsBattery = battery
+        content.addView(settingsGroup(notifications, battery), space(top = 8))
+        content.addView(settingsGroup(settingsRow(R.drawable.ic_support, getString(R.string.ez_support_title),
+            getString(R.string.ez_support_optional), action = ::openSupport)), space(top = 16))
         renderSettingsStatus()
     }
 
-    private fun renderPermissionPage(title: Int, description: Int, action: () -> Unit) {
-        screenHeading(title, description)
-        content.addView(actionButton(getString(R.string.s_ok), action), space(top = 12))
+    private fun renderPermissionPage(icon: Int, title: Int, description: Int, action: () -> Unit) {
+        focusedHeading(getString(title), getString(description), top = 12)
+        content.addView(surfaceCard(stack().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPaddingRelative(dp(16), dp(24), dp(16), dp(24))
+            addView(artwork(icon).apply {
+                background = rounded(color(MaterialR.attr.colorSurface), 55)
+                setPadding(dp(33), dp(33), dp(33), dp(33))
+                imageTintList = ColorStateList.valueOf(color(MaterialR.attr.colorOnSurface))
+            }, LinearLayout.LayoutParams(dp(110), dp(110)))
+            permissionStatus = text("", R.style.TextAppearance_ezcall_TitleMedium,
+                color(MaterialR.attr.colorOnPrimaryContainer)).apply {
+                gravity = Gravity.CENTER
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            addView(permissionStatus, space(top = 16))
+        }, accent = true), space(top = 24))
+        renderSettingsStatus()
+        setGuideAction(R.string.s_redesign_open_android_settings, action = action)
     }
 
-    private fun openSupport() = support.open(R.layout.support_wallets)
+    private fun openSupport() = support.open(R.layout.sender_support, SenderSupportActivity::class.java)
 
     private fun renderBatteryPage() {
-        renderPermissionPage(R.string.s_battery_action, R.string.s_battery_help, ::requestBatteryExemption)
+        renderPermissionPage(R.drawable.ic_battery, R.string.s_battery_action, R.string.s_battery_help, ::requestBatteryExemption)
         if (!XiaomiBackground.applies()) return
         content.addView(body(getString(R.string.s_xiaomi_background_help)), space(top = 16))
         content.addView(actionButton(getString(R.string.s_xiaomi_autostart)) {
@@ -1156,8 +1342,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderSettingsStatus() {
-        settingsNotifications?.detail?.text = getString(if (notificationsEnabled()) R.string.s_allowed else R.string.s_android_off)
-        settingsBattery?.detail?.text = getString(if (batteryExempt()) R.string.s_battery_off else R.string.s_battery_may_pause)
+        if (settingsNotifications == null && settingsBattery == null && permissionStatus == null) return
+        val notifications = getString(if (notificationsEnabled()) R.string.s_allowed else R.string.s_android_off)
+        val battery = getString(if (batteryExempt()) R.string.s_battery_off else R.string.s_battery_may_pause)
+        settingsNotifications?.detail?.text = notifications
+        settingsBattery?.detail?.text = battery
+        permissionStatus?.text = when (detail) {
+            Detail.NOTIFICATIONS -> notifications
+            Detail.BATTERY -> battery
+            Detail.OVERLAY -> getString(if (Settings.canDrawOverlays(this)) R.string.s_allowed else R.string.s_android_off)
+            else -> null
+        }
     }
 
     private fun notificationsEnabled() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -1204,7 +1399,6 @@ class MainActivity : AppCompatActivity() {
         val paired: Boolean,
         val canStart: Boolean,
         val method: CallAudio.Setup.Method?,
-        val overlayEnabled: Boolean,
         val error: Int?,
         val rootGranted: Boolean,
         val uplinkConfirmed: Boolean,
@@ -1223,7 +1417,7 @@ class MainActivity : AppCompatActivity() {
         val active = liveAudio()
         val display = AudioDisplay(audioTitle(), active, configured, audioBusy, RelayState.current.running, paired,
             paired || (configured && LocalAdb.hasKey()),
-            CallAudio.Setup.method(this), Settings.canDrawOverlays(this),
+            CallAudio.Setup.method(this),
             setupAudioError, rootGranted, UplinkHealth.confirmed(this, redirect = !CallAudio.Setup.useNormalCallMode(this)),
             audioReporting, CallAudio.Setup.normalCallMode(this))
         if (shownAudio == display) return
@@ -1296,7 +1490,7 @@ class MainActivity : AppCompatActivity() {
                 addView(actionButton(getString(label), ::openAudioSetup), space(top = 12))
             }
         }
-        if (!methods || !supportsPstn || display.active != null || display.busy || display.error != null) {
+        if (!methods || !supportsPstn || display.busy || display.error != null) {
             panel.addView(surfaceCard(state, accent = ready).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, space())
@@ -1308,51 +1502,62 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (offersRoot) {
-            panel.addView(surfaceCard(settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
-                getString(R.string.s_audio_root_detail), enabled = !display.busy) {
-                setupAudio(method = CallAudio.Setup.Method.ROOT)
-            }.view), space(top = if (panel.childCount == 0) 0 else 12))
-        }
-
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_link, getString(if (display.shizuku) R.string.s_audio_shizuku_restart
-            else R.string.s_audio_shizuku), getString(R.string.s_audio_shizuku_detail),
-            enabled = !display.busy, action = ::setupShizukuAudio).view), space(top = if (panel.childCount == 0) 0 else 12))
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_link, getString(R.string.s_ui_wireless_method),
+        run {
+            val rows = mutableListOf<SettingsRow>()
+            if (offersRoot) {
+                rows.add(settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
+                    getString(R.string.s_audio_root_detail), enabled = !display.busy) {
+                    setupAudio(method = CallAudio.Setup.Method.ROOT)
+                })
+            }
+            rows.add(settingsRow(R.drawable.ic_link, getString(if (display.shizuku) R.string.s_audio_shizuku_restart
+                else R.string.s_audio_shizuku), getString(R.string.s_audio_shizuku_detail),
+                enabled = !display.busy, action = ::setupShizukuAudio))
+            rows.add(settingsRow(R.drawable.ic_bluetooth, getString(R.string.s_ui_wireless_method),
                 getString(if (display.paired) R.string.s_wireless_paired else R.string.s_ui_wireless_method_detail),
                 enabled = !display.busy) {
                 if (display.canStart) setupAudio() else showWirelessInstructions()
-            }.view), space(top = 12))
-        if (display.canStart) {
-            panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
-                .apply { isEnabled = !display.busy }, space())
-        }
-        if (display.error == R.string.s_audio_port_missing || display.error == R.string.s_audio_failure) {
-            panel.addView(surfaceCard(settingsRow(R.drawable.ic_bluetooth, getString(R.string.s_audio_enter_port),
-                getString(R.string.s_audio_port_help), enabled = !display.busy, action = ::showAudioPort).view), space(top = 12))
-        }
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
-            getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio).view), space(top = 12))
-        addAudioReport(panel, display)
-        panel.addView(groupLabel(R.string.s_ui_call_controls_group), space(top = 12))
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_answer, getString(R.string.s_call_control),
-            getString(R.string.s_ui_call_control_detail)) {
-            if (audioSetupFromGuide) {
-                audioSetupParent = null
-                detail = Detail.GUIDE
-                moveTo(Step.SHARING)
-            } else {
-                page = Page.SHARING
-                detail = null
-                navigation.selectedItemId = page.ordinal + 1
-                renderPage()
+            })
+            if (display.error == R.string.s_audio_port_missing || display.error == R.string.s_audio_failure) {
+                rows.add(settingsRow(R.drawable.ic_bluetooth, getString(R.string.s_audio_enter_port),
+                    getString(R.string.s_audio_port_help), enabled = !display.busy, action = ::showAudioPort))
             }
-        }.view), space(top = 12))
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_call, getString(R.string.s_call_overlay),
-            getString(R.string.s_call_overlay_info)) {
-            showDetail(Detail.OVERLAY)
-        }.view, accent = display.overlayEnabled), space(top = 12))
+            rows.add(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
+                getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio))
+            panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
+            if (display.canStart) {
+                panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
+                    .apply { isEnabled = !display.busy }, space())
+            }
+        }
+        panel.addView(groupLabel(R.string.s_ui_call_controls_group), space(top = 18))
+        panel.addView(settingsGroup(
+            settingsRow(R.drawable.ic_answer, getString(R.string.s_call_control), getString(R.string.s_ui_call_control_detail)) {
+                if (audioSetupFromGuide) {
+                    audioSetupParent = null
+                    detail = Detail.GUIDE
+                    moveTo(Step.SHARING)
+                } else {
+                    detail = null
+                    navigation.selectedItemId = Page.SHARING.ordinal + 1
+                }
+            },
+            settingsRow(R.drawable.ic_call, getString(R.string.s_call_overlay), getString(R.string.s_redesign_floating_detail)) {
+                showDetail(Detail.OVERLAY)
+            }
+        ), space(top = 8))
+        addAudioReport(panel, display)
     }
+
+    private data class GuideTestDisplay(
+        val trial: RealCallAudioTest.Trial?,
+        val redirect: RealCallAudioTest.Result?,
+        val normal: RealCallAudioTest.Result?,
+        val sharingReady: Boolean,
+        val connected: Boolean,
+        val relayStarting: Boolean,
+        val audio: CallAudio.Status?
+    )
 
     private fun renderGuideAudio() {
         if (detail != Detail.GUIDE) return
@@ -1374,22 +1579,40 @@ class MainActivity : AppCompatActivity() {
         val redirect = UplinkHealth.heard(this, RealCallAudioTest.Mode.REDIRECT)
         val normal = UplinkHealth.heard(this, RealCallAudioTest.Mode.NORMAL)
         val recommended = RealCallAudioTest.recommendation(redirect, normal)
-        val nextTest = when {
-            redirect == null -> RealCallAudioTest.Mode.REDIRECT
-            normal == null -> RealCallAudioTest.Mode.NORMAL
-            else -> null
-        }
+        val display = GuideTestDisplay(trial, redirect, normal, callSharingReady(), RelayState.current.connected,
+            relayStarting, liveAudio())
+        if (shownGuideTest == display) return
+        shownGuideTest = display
         panel.removeAllViews()
-        panel.addView(body(realAudioTestSummary(trial)).apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }, space())
+        val waiting = trial == null && redirect == null && normal == null &&
+            display.sharingReady && display.connected && display.audio == CallAudio.Status.TWO_WAY
+        if (waiting) {
+            panel.addView(row().apply {
+                gravity = Gravity.CENTER
+                background = rounded(color(MaterialR.attr.colorSurfaceContainerLow), 18)
+                minimumHeight = dp(36)
+                setPaddingRelative(dp(13), dp(6), dp(13), dp(6))
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                addView(View(this@MainActivity).apply {
+                    background = rounded(color(androidx.appcompat.R.attr.colorPrimary), 3)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginEnd = dp(8) })
+                addView(text(getString(R.string.s_redesign_test_waiting), R.style.TextAppearance_ezcall_TitleSmall,
+                    color(MaterialR.attr.colorOnSurfaceVariant)))
+            }, centered(top = 0))
+        } else if (trial != null || redirect != null || normal != null) {
+            panel.addView(body(realAudioTestSummary(trial)).apply {
+                gravity = Gravity.CENTER
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, space())
+        }
         when {
             trial != null -> setGuideAction(if (trial.ended) R.string.s_real_audio_answer else R.string.s_guide_audio_test_details,
                 action = ::openRealAudioTest)
             recommended != null -> {
                 val normalMode = recommended == RealCallAudioTest.Mode.NORMAL
                 val mode = getString(if (normalMode) R.string.s_audio_mode_normal else R.string.s_audio_mode_auto)
-                panel.addView(body(getString(R.string.s_guide_audio_test_recommended, mode)), space(top = 12))
+                panel.addView(body(getString(R.string.s_guide_audio_test_recommended, mode)).apply { gravity = Gravity.CENTER }, space(top = 12))
                 setGuideAction(getString(R.string.s_guide_audio_test_use, mode)) {
                     CallAudio.Setup.setNormalCallMode(this, normalMode)
                     finishGuide()
@@ -1397,23 +1620,21 @@ class MainActivity : AppCompatActivity() {
                 guideAction.addView(textButton(getString(R.string.s_guide_audio_test_retry), ::openRealAudioTest), space(top = 8))
                 return
             }
-            !callSharingReady() -> {
-                panel.addView(body(getString(R.string.s_real_audio_setup)), space(top = 12))
+            !display.sharingReady -> {
+                panel.addView(body(getString(R.string.s_real_audio_setup)).apply { gravity = Gravity.CENTER }, space(top = 12))
                 setGuideAction(R.string.s_guide_audio_test_sharing) { moveTo(Step.SHARING) }
             }
-            !RelayState.current.connected -> {
-                panel.addView(body(getString(R.string.s_reconnect_detail)), space(top = 12))
+            !display.connected -> {
+                panel.addView(body(getString(R.string.s_reconnect_detail)).apply { gravity = Gravity.CENTER }, space(top = 12))
                 setGuideAction(R.string.s_reconnect, !relayStarting) {
                     if (!PairKey(this).exists()) moveTo(Step.LINK)
                     ensureBluetooth()
                 }
             }
-            liveAudio() != CallAudio.Status.TWO_WAY -> setGuideAction(R.string.s_setup_audio, action = ::openAudioSetup)
-            nextTest != null -> setGuideAction(getString(R.string.s_guide_audio_test_mode, audioTrialMode(nextTest))) {
-                armRealAudioTest(nextTest)
-            }
+            display.audio != CallAudio.Status.TWO_WAY -> setGuideAction(R.string.s_setup_audio, action = ::openAudioSetup)
+            redirect == null || normal == null -> setGuideAction(R.string.s_guide_audio_test_details, action = ::openRealAudioTest)
             else -> {
-                panel.addView(body(getString(R.string.s_guide_audio_test_unclear)), space(top = 12))
+                panel.addView(body(getString(R.string.s_guide_audio_test_unclear)).apply { gravity = Gravity.CENTER }, space(top = 12))
                 setGuideAction(R.string.s_guide_audio_test_retry, action = ::openRealAudioTest)
             }
         }
@@ -1560,9 +1781,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addAudioReport(panel: LinearLayout, display: AudioDisplay) {
-        panel.addView(surfaceCard(settingsRow(R.drawable.ic_sender_help, getString(R.string.s_audio_report),
-            getString(R.string.s_audio_report_detail), enabled = !display.busy && !display.reporting,
-            action = ::sendAudioReport).view), space(top = if (panel.childCount == 0) 0 else 12))
+        val methods = detail == Detail.AUDIO_SETUP
+        val icon = if (methods) R.drawable.ic_support else R.drawable.ic_sender_help
+        val description = if (methods) R.string.s_redesign_report_privacy else R.string.s_audio_report_detail
+        panel.addView(settingsGroup(settingsRow(icon, getString(R.string.s_audio_report), getString(description),
+            enabled = !display.busy && !display.reporting, action = ::sendAudioReport)),
+            space(top = if (panel.childCount == 0) 0 else 12))
     }
 
     private fun sendAudioReport() {
@@ -2033,7 +2257,7 @@ class MainActivity : AppCompatActivity() {
         text(value, appearance).apply { isAccessibilityHeading = true }
 
     private fun groupLabel(label: Int) = sectionTitle(getString(label), R.style.TextAppearance_ezcall_LabelMedium)
-        .apply { setTextColor(color(androidx.appcompat.R.attr.colorPrimary)) }
+        .apply { setTextColor(color(MaterialR.attr.colorOnSurfaceVariant)) }
 
     private fun artwork(resource: Int) = ImageView(this).apply {
         setImageResource(resource)
@@ -2057,26 +2281,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun headerButton(icon: Int, label: String, action: () -> Unit) = ImageButton(this).apply {
+    private fun headerButton(icon: Int, label: String, filled: Boolean = true, action: () -> Unit) = ImageButton(this).apply {
         setImageDrawable(tinted(icon))
         scaleType = ImageView.ScaleType.CENTER
         background = RippleDrawable(ColorStateList.valueOf(color(MaterialR.attr.colorOutlineVariant)),
-            rounded(color(MaterialR.attr.colorSurfaceContainerLow), 24), null)
+            rounded(if (filled) color(MaterialR.attr.colorSurfaceContainerLow) else Color.TRANSPARENT, 24), null)
         contentDescription = label
         setOnClickListener { action() }
-    }
-
-    private fun guideNotice(icon: Int, title: Int, description: Int? = null) = row().apply {
-        val ink = color(MaterialR.attr.colorOnPrimaryContainer)
-        background = rounded(color(MaterialR.attr.colorPrimaryContainer), 16)
-        minimumHeight = dp(53)
-        setPaddingRelative(dp(14), dp(10), dp(14), dp(10))
-        addView(artwork(icon).apply { imageTintList = ColorStateList.valueOf(ink) },
-            LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
-        addView(stack().apply {
-            addView(text(getString(title), R.style.TextAppearance_ezcall_TitleMedium, ink), space())
-            description?.let { addView(text(getString(it), R.style.TextAppearance_ezcall_BodySmall, ink), space()) }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
     private fun centered(top: Int) = LinearLayout.LayoutParams(-2, -2).apply {
@@ -2098,10 +2309,10 @@ class MainActivity : AppCompatActivity() {
         addView(content)
     }
 
-    private fun divider() = MaterialDivider(this).apply {
+    private fun divider(inset: Int = 16) = MaterialDivider(this).apply {
         dividerColor = color(MaterialR.attr.colorOutlineVariant)
-        dividerInsetStart = dp(54)
-        dividerInsetEnd = dp(15)
+        dividerInsetStart = dp(inset)
+        dividerInsetEnd = dp(inset)
     }
 
     private fun spinner() = CircularProgressIndicator(this).apply {
@@ -2142,13 +2353,21 @@ class MainActivity : AppCompatActivity() {
             view.setBackgroundResource(selectableBackground())
             view.setOnClickListener { action() }
             view.addView(ImageView(this@MainActivity).apply {
-                setImageDrawable(tinted(R.drawable.ic_sender_chevron))
+                setImageResource(R.drawable.ic_sender_chevron)
+                imageTintList = ColorStateList.valueOf(color(androidx.appcompat.R.attr.colorPrimary))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
         }
 
+    private fun settingsGroup(vararg rows: SettingsRow) = surfaceCard(stack().apply {
+        for (item in rows) {
+            if (isNotEmpty()) addView(divider(), space())
+            addView(item.view, space())
+        }
+    })
+
     private fun statusRow(icon: Int, title: String, detail: String): SettingsRow {
-        val description = body(detail)
+        val description = body(detail).apply { textSize = 14f }
         val view = row().apply {
             minimumHeight = dp(68)
             setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
@@ -2183,7 +2402,7 @@ class MainActivity : AppCompatActivity() {
         MaterialTextView(this).apply {
             text = label
             setTextAppearance(appearance)
-            letterSpacing = 0f
+            if (appearance != R.style.TextAppearance_ezcall_SenderHeadline) letterSpacing = 0f
             setTextColor(ink)
         }
 
@@ -2198,7 +2417,7 @@ class MainActivity : AppCompatActivity() {
         val inset = dp((size - 22) / 2)
         setPadding(inset, inset, inset, inset)
         setImageResource(icon)
-        background = rounded(color(MaterialR.attr.colorPrimaryContainer), 12)
+        background = rounded(color(MaterialR.attr.colorSecondaryContainer), size / 2)
         imageTintList = ColorStateList.valueOf(color(MaterialR.attr.colorOnSurface))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
