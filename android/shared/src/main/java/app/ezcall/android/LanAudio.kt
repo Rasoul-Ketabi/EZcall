@@ -185,7 +185,9 @@ internal class LanAudio private constructor(
                 .filter { it.isUp && isWifiInterface(it.name) }
                 .flatMap { it.inetAddresses.toList().asSequence() }
                 .filterIsInstance<Inet4Address>().filter(::localAddress).map { Binding(it, null) }.toList()
-            val bindings = (wifi + hotspot).distinctBy { it.address }.take(MAX_HOSTS)
+            // Tethering can expose the same IP as a managed Wi-Fi Network. Keep the address-only
+            // option in case Android refuses to attach an app socket to that Network.
+            val bindings = (wifi + hotspot).distinct()
             if (bindings.isEmpty()) return null
             open(emptyList(), bindings, key, onAudio, onFallback)
         }.getOrNull()
@@ -212,6 +214,8 @@ internal class LanAudio private constructor(
             var port = 0
             try {
                 for (binding in bindings) {
+                    if (channels.size == MAX_HOSTS) break
+                    if (channels.any { (it.localAddress as InetSocketAddress).address == binding.address }) continue
                     val channel = DatagramChannel.open()
                     try {
                         binding.network?.bindSocket(channel.socket())
