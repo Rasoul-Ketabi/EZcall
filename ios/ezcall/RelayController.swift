@@ -1249,11 +1249,13 @@ final class RelayController: NSObject, ObservableObject {
         }
         tryConnect()
         let deadline = ContinuousClock.now + .seconds(8)
-        while !liveStatusState.isConnected || senderStatus == nil {
-            guard status.inProgress || status == .connected, ContinuousClock.now < deadline else {
-                throw HotspotControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
-            }
+        while status.inProgress || (status == .connected &&
+                                    senderStatus?.internetEnabled == nil && senderStatus?.network_allowed != false) {
+            guard ContinuousClock.now < deadline else { break }
             try await Task.sleep(for: .milliseconds(200))
+        }
+        guard status == .connected, handshake == .authenticated else {
+            throw HotspotControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
         }
         guard senderStatus?.internetEnabled != nil else {
             throw HotspotControlError(localizedStringResource: "Hotspot control is unavailable on the paired Android.")
