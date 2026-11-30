@@ -57,7 +57,9 @@ internal data class RelayState(
     val connected: Boolean = false,
     val qr: String? = null,
     val detail: String? = null,
-    val tested: Boolean = false
+    val tested: Boolean = false,
+    val pairingExpiresAt: Long? = null,
+    val receiverName: String? = null
 ) {
     companion object {
         var current = RelayState()
@@ -113,6 +115,7 @@ internal class RelayService : Service() {
     private var transport: Peripheral? = null
     private var secret: ByteArray? = null
     private var enrolling = false
+    private var pairingExpiresAt = 0L
     @Volatile private var activeGeneration = 0
     private var networkStatus: JSONObject? = null
     private var lastSenderStatus: String? = null
@@ -315,10 +318,13 @@ internal class RelayService : Service() {
             RelayState.refreshSharing = ::refreshSharing
             snapshotSharing = readableData()
             RelayState.simulateCall = ::startAudioTest
+            if (enrolling) {
+                pairingExpiresAt = SystemClock.uptimeMillis() + 120_000
+                handler.postAtTime({
+                    if (enrolling) stopWith("Pairing code expired. Start pairing again.")
+                }, pairingExpiresAt)
+            }
             openTransport()
-            if (enrolling) handler.postDelayed({
-                if (enrolling) stopWith("Pairing code expired. Start pairing again.")
-            }, 120_000)
         } catch (_: Exception) {
             stopWith("Could not start relay. Check Bluetooth and Nearby devices permissions.")
         }
@@ -360,7 +366,8 @@ internal class RelayService : Service() {
                 onDisconnect = ::disconnected,
                 onAdvertising = {
                     retryDelay = INITIAL_RETRY_MS
-                    RelayState.set(RelayState(running = true, qr = if (enrolling) PairKey.qr(key) else null))
+                    RelayState.set(RelayState(running = true, qr = if (enrolling) PairKey.qr(key) else null,
+                        pairingExpiresAt = pairingExpiresAt.takeIf { enrolling }))
                 },
                 onError = ::recoverTransport,
                 testLog = { RelayState.testLog.takeIf { simulatedCall != null } }
@@ -501,7 +508,7 @@ internal class RelayService : Service() {
         startVisible(RelayState.current.connected)
     }
 
-    private fun authenticated(next: ByteArray?): Boolean {
+    private fun authenticated(next: ByteArray?, receiverName: String?): Boolean {
         if (stopped) return false
         val current = secret ?: return false
         if (enrolling || next != null) {
@@ -515,7 +522,7 @@ internal class RelayService : Service() {
             if (saved && next != null) secret = next.copyOf()
             enrolling = false
         }
-        RelayState.set(RelayState(running = true, connected = true))
+        RelayState.set(RelayState(running = true, connected = true, receiverName = receiverName))
         startVisible(connected = true)
         val generation = activeGeneration
         handler.post {
