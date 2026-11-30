@@ -7,6 +7,7 @@ import UIKit
 enum SiriDestination: Equatable {
     case call, message, missedCalls
     case search(String)
+    case confirmCallback(String)
 }
 
 struct EzcallSiriShortcuts: AppShortcutsProvider {
@@ -91,8 +92,14 @@ struct CallBackMissedCallIntent: AppIntent {
         guard let number = siriPhoneNumber(call.address) else {
             return .result(dialog: "This recent call doesn’t have a phone number.")
         }
-        let caller = relay.contactName(for: number).map { "\($0), \(number)" } ?? number
-        try await requestConfirmation(dialog: "Call back \(caller)?")
+        if #available(iOS 18, *) {
+            let caller = relay.contactName(for: number).map { "\($0), \(number)" } ?? number
+            try await requestConfirmation(dialog: "Call back \(caller)?")
+        } else {
+            _ = try await connectedSiriRelay()
+            relay.siriDestination = .confirmCallback(number)
+            return .result(dialog: "Confirm the phone number in EasyCall.")
+        }
         _ = try await connectedSiriRelay()
         guard relay.canDial else {
             return .result(dialog: "Allow call control in ezcall on Android.")

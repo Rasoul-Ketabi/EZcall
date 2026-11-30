@@ -27,6 +27,7 @@ struct EzcallApp: App {
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
     @State private var choosingCallRecipient = false
+    @State private var pendingCallbackNumber: String?
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
@@ -79,6 +80,7 @@ struct EzcallApp: App {
                 contactQuery = ""
                 composingMessage = false
                 choosingCallRecipient = false
+                pendingCallbackNumber = nil
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
@@ -108,9 +110,19 @@ struct EzcallApp: App {
             } message: {
                 Text(ezText(redialError))
             }
+            .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
+                Button("Call") { relay.dial(number) }
+                Button("Cancel", role: .cancel) {}
+            } message: { number in
+                Text(number)
+            }
             .environment(\.locale, language.locale)
             .environment(\.layoutDirection, language.direction)
             .preferredColorScheme(appearance.colorScheme)
+    }
+
+    private var callbackShown: Binding<Bool> {
+        Binding(get: { pendingCallbackNumber != nil }, set: { if !$0 { pendingCallbackNumber = nil } })
     }
 
     private var routedContent: some View {
@@ -177,6 +189,8 @@ struct EzcallApp: App {
             contactQuery = name
             searchListID = UUID()
             tab = .search
+        case .confirmCallback(let number):
+            pendingCallbackNumber = number
         }
     }
 

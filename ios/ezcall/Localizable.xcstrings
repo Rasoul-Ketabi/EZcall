@@ -14015,6 +14015,46 @@
           }
         }
       }
+    },
+    "Confirm the phone number in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شمارهٔ تلفن را در EasyCall تأیید کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أكّد رقم الهاتف في EasyCall."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma el número de teléfono en EasyCall."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmez le numéro de téléphone dans EasyCall."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma il numero di telefono in EasyCall."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon numarasını EasyCall’da onaylayın."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

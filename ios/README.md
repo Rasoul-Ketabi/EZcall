@@ -39,7 +39,7 @@ Open EasyCall once after installing or updating it. With Siri set to English, yo
 Say **“Hey Siri, make a call with EasyCall”** to open a contact picker. Tap a number to call it through Android. Say **“Hey Siri, send a message with EasyCall”** to open a new SMS. Choose a contact or enter a number, then write and send the message. The picker shows shared Android contacts and iPhone contacts you’ve allowed EasyCall to access.
 
 - **“Show my missed calls in EasyCall”** opens the missed-call list. EasyCall records missed calls it sees ringing and ending unanswered over the relay.
-- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android.
+- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android. On iOS 17, confirm the number in EasyCall.
 - **“Check my Android connection with EasyCall”** runs the same Bluetooth round-trip test as Settings and reports the result.
 - **“Find Sara in EasyCall”** searches contacts by name. You can also say **“Find a contact in EasyCall”** and give the name when Siri asks. Open EasyCall once after changing contact access or syncing contacts so Siri can refresh the available names.
 
