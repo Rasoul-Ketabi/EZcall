@@ -36,7 +36,7 @@ struct SimLinePicker: View {
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                .capsuleGlass()
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -106,24 +106,28 @@ struct Avatar: View {
     let name: String?
     var size: CGFloat = 40
 
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.30)
-            .fill(Color.accentColor.opacity(0.13))
-            .overlay {
-                if let initials = Self.initials(name) {
-                    Text(initials)
-                        .font(.system(size: size * 0.4, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .minimumScaleFactor(0.5)
-                        .padding(size * 0.1)
-                } else {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: size * 0.5))
-                        .foregroundStyle(.tint)
-                }
+    @ViewBuilder var body: some View {
+        let label = Group {
+            if let initials = Self.initials(name) {
+                Text(initials)
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .minimumScaleFactor(0.5)
+                    .padding(size * 0.1)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.5))
+                    .foregroundStyle(.tint)
             }
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+
+        if #available(iOS 26, *) {
+            label.glassEffect(.regular.tint(Color.accentColor.opacity(0.20)), in: Circle())
+        } else {
+            label.background(Color.accentColor.opacity(0.13), in: Circle())
+        }
     }
 
     static func initials(_ name: String?) -> String? {

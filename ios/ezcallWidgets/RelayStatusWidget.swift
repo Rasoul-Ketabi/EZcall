@@ -86,16 +86,9 @@ struct RelayStatusWidget: Widget {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(levels.indices, id: \.self) { index in
-                    HStack(alignment: .bottom, spacing: 1.5) {
-                        ForEach(0..<4) { bar in
-                            Capsule()
-                                .fill(Color.primary.opacity(bar < levels[index] ? 1 : 0.28))
-                                .frame(width: 2.5, height: CGFloat(4 + 2 * bar))
-                        }
-                    }
+                    RelaySignalBars(level: levels[index])
                 }
             }
-            .environment(\.layoutDirection, .leftToRight)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("Android Cellular Signal"))
             .accessibilityValue(Text(verbatim: levels.map { "\($0)/4" }.joined(separator: ", ")))

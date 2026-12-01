@@ -257,6 +257,7 @@ struct ContactCopiesSettings: View {
     var body: some View {
         Section {
             Toggle("Copy to iPhone Contacts", isOn: Binding(get: { copies.enabled }, set: change))
+                .tint(Color(uiColor: .systemGreen))
                 .disabled(requesting || (!copies.enabled && (!relay.sharesContacts || relay.status != .connected)))
             switch copies.status {
             case .idle: EmptyView()

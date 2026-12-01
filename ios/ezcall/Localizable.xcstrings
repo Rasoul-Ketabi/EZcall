@@ -1,6 +1,26 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "SIM cards": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت‌ها" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بطاقات SIM" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tarjetas SIM" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cartes SIM" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "SIM kartları" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Schede SIM" } }
+      }
+    },
+    "Preferred network": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ ترجیحی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الشبكة المفضلة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Red preferida" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réseau préféré" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tercih edilen ağ" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Rete preferita" } }
+      }
+    },
     "Add to Contacts": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "افزودن به مخاطبان" } },

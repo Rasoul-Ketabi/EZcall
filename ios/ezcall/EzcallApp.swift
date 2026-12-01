@@ -1021,7 +1021,7 @@ private struct RecentsView: View {
             Button { relay.dial(call.address) } label: {
                 Image(systemName: "phone.fill").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    .capsuleGlass()
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Call")
@@ -1113,12 +1113,14 @@ private struct KeypadKeyStyle: ButtonStyle {
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: size * 0.28)
-        configuration.label
-            .frame(width: size, height: size)
-            .background(tint ?? Color(uiColor: .tertiarySystemFill), in: shape)
-            .contentShape(shape)
-            .opacity(configuration.isPressed ? 0.65 : 1)
+        let label = configuration.label.frame(width: size, height: size).contentShape(Circle())
+        if #available(iOS 26, *) {
+            label.glassEffect(.regular.tint(tint).interactive(), in: Circle())
+                .opacity(configuration.isPressed ? 0.75 : 1)
+        } else {
+            label.background(tint ?? Color(uiColor: .tertiarySystemFill), in: Circle())
+                .opacity(configuration.isPressed ? 0.65 : 1)
+        }
     }
 }
 
@@ -1134,8 +1136,10 @@ private struct KeypadView: View {
     @State private var tones = KeypadTones()
     @State private var showingMatches = false
     @State private var enteredPlus = false
-    @State private var carrierEntry: KeypadCarrierEntry?
     @State private var contactAction: ContactAction?
+    @State private var carrierSIM: Int?
+    @State private var showsCarrierResult = false
+    @State private var carrierProblem: LocalizedStringKey?
 
     private enum ContactAction: Hashable, Identifiable {
         case iPhone(String)
@@ -1155,7 +1159,19 @@ private struct KeypadView: View {
 
     private var canSaveNumber: Bool {
         let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
-        return !digits.isEmpty && digits.allSatisfy(\.isNumber)
+        return relay.carrierSession == nil && !digits.isEmpty && digits.allSatisfy(\.isNumber)
+    }
+
+    private var isCarrierMode: Bool { CarrierEntry.isCode(number) || relay.carrierSession != nil }
+    private var carrierBusy: Bool { relay.phoneToolPending || relay.networkPending }
+    private var carrierLines: [PhoneToolsStatus.Line] {
+        relay.senderStatus?.phone_tools?.lines?.filter { $0.ussd == true } ?? []
+    }
+
+    private var carrierLine: PhoneToolsStatus.Line? {
+        if let selected = carrierSIM ?? sim { return carrierLines.first { $0.id == selected } }
+        let preferred = relay.senderStatus?.sim_routes?.defaultLine(calls: true)
+        return carrierLines.first { $0.id == preferred } ?? (carrierLines.count == 1 ? carrierLines.first : nil)
     }
 
     var body: some View {
@@ -1163,11 +1179,12 @@ private struct KeypadView: View {
             let key = Self.keySize(for: proxy.size)
             ScrollView {
                 VStack(spacing: 0) {
-                    SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
+                    lineSelector
                         .frame(maxWidth: key * 3.72, minHeight: 44, alignment: .leading)
                         .padding(.top, 8)
                     Spacer(minLength: 16)
                     display
+                    carrierResponse
                     Spacer(minLength: 16)
                     Grid(horizontalSpacing: key * 0.36, verticalSpacing: key * 0.2) {
                         ForEach(0..<4, id: \.self) { row in
@@ -1185,15 +1202,6 @@ private struct KeypadView: View {
                         }
                     }
                     .padding(.bottom, 24)
-                    if relay.senderStatus?.phone_tools?.phone_allowed == true || relay.carrierSession != nil {
-                        Button {
-                            carrierEntry = KeypadCarrierEntry(code: CarrierEntry.isCode(number) ? number : "")
-                        } label: {
-                            Label("Carrier code (USSD)", systemImage: "number")
-                        }
-                        .buttonStyle(.bordered)
-                        .padding(.bottom, 24)
-                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
@@ -1201,6 +1209,10 @@ private struct KeypadView: View {
         }
         .onChange(of: relay.phoneCall?.id) { _ in
             if relay.phoneCall != nil { number = "" }
+        }
+        .onChange(of: relay.carrierSession) { _ in
+            number = ""
+            carrierProblem = nil
         }
         .sheet(item: $contactAction) { action in
             switch action {
@@ -1211,25 +1223,6 @@ private struct KeypadView: View {
                 }
             case .sender(let number):
                 ContactEditor(relay: relay, original: nil, initialNumber: number)
-            }
-        }
-        .sheet(item: $carrierEntry) { entry in
-            NavigationStack {
-                Form {
-                    if let status = relay.senderStatus?.phone_tools, status.phone_allowed {
-                        CarrierToolSection(relay: relay, lines: status.lines ?? [], initialCode: entry.code,
-                                           preferredSIM: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true))
-                    } else {
-                        Text(relay.status == .connected
-                             ? LocalizedStringKey("Allow Phone Tools in Sharing on the sending phone.")
-                             : LocalizedStringKey("Connect to the sending phone to use these tools."))
-                    }
-                }
-                .navigationTitle("Carrier code (USSD)")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Done") { carrierEntry = nil } }
-                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange)) { _ in
@@ -1272,6 +1265,69 @@ private struct KeypadView: View {
         let byWidth = (min(size.width, 400) - 64) / 3.72
         let byHeight = (size.height - 185) / 5.8
         return max(52, min(76, byWidth, byHeight))
+    }
+
+    @ViewBuilder private var lineSelector: some View {
+        if !isCarrierMode {
+            SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
+        } else if relay.carrierSession == nil, !carrierLines.isEmpty {
+            Menu {
+                ForEach(carrierLines) { line in
+                    Button(line.label) {
+                        carrierSIM = line.id
+                        carrierProblem = nil
+                    }
+                }
+            } label: {
+                Label(carrierLine?.label ?? ezText("Choose SIM"), systemImage: "simcard")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .capsuleGlass()
+            }
+            .accessibilityLabel("Choose SIM")
+            .accessibilityValue(carrierLine?.label ?? "")
+            .disabled(carrierBusy)
+        }
+    }
+
+    @ViewBuilder private var carrierResponse: some View {
+        if let carrierProblem {
+            Text(carrierProblem)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 24)
+        }
+        if showsCarrierResult || relay.carrierSession != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if relay.carrierPending {
+                    ProgressView("Waiting for the sending phone…")
+                } else {
+                    if let answer = relay.carrierText {
+                        ScrollView {
+                            Text(answer).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 96)
+                    }
+                    if let result = relay.carrierResult, relay.carrierText == nil || result.outcome != "ok" {
+                        Text(result.description).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let session = relay.carrierSession {
+                        Button("Cancel carrier menu", role: .destructive) {
+                            relay.usePhoneTool(PhoneToolsCommand(action: "ussd_cancel", session: session))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(carrierBusy)
+                    } else {
+                        Button("Done") { showsCarrierResult = false }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .frame(maxWidth: 320, alignment: .leading)
+            .padding(.horizontal, 24)
+        }
     }
 
     private var display: some View {
@@ -1328,7 +1384,7 @@ private struct KeypadView: View {
 
     private var matches: [Match] {
         let typed = Self.digits(in: number)
-        guard typed.count >= 4, !number.contains("*"), !number.contains("#") else { return [] }
+        guard !isCarrierMode, typed.count >= 4, !number.contains("*"), !number.contains("#") else { return [] }
         let international = number.hasPrefix("+") || typed.hasPrefix("00")
         let prefix = typed.hasPrefix("00") ? String(typed.dropFirst(2)) : typed
         let localPrefix = !international && typed.hasPrefix("0") ? String(typed.dropFirst()) : nil
@@ -1408,17 +1464,18 @@ private struct KeypadView: View {
     }
 
     private func callKey(size: CGFloat) -> some View {
-        let isCarrierCode = CarrierEntry.isCode(number)
+        let replying = relay.carrierSession != nil
         return Button(action: call) {
-            Image(systemName: isCarrierCode ? "number" : "phone.fill")
+            Image(systemName: replying ? "arrow.up" : isCarrierMode ? "number" : "phone.fill")
                 .font(.system(size: size * 0.36))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
         }
         .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen).opacity(0.85)))
-        .accessibilityLabel(isCarrierCode ? Text("Carrier code (USSD)") : Text("Call"))
-        .disabled(relay.phoneCall != nil ||
-                  (!isCarrierCode && !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim)))
+        .accessibilityLabel(replying ? Text("Reply") : isCarrierMode ? Text("Send code") : Text("Call"))
+        .disabled(relay.phoneCall != nil || relay.carrierPending ||
+                  (isCarrierMode ? carrierBusy || number.isEmpty :
+                    !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim)))
     }
 
     private func addContactKey(size: CGFloat) -> some View {
@@ -1426,7 +1483,8 @@ private struct KeypadView: View {
             .font(.title3.weight(.semibold))
             .foregroundStyle(Color.accentColor)
             .frame(width: size, height: size)
-            .contentShape(Rectangle())
+            .capsuleGlass()
+            .contentShape(Circle())
         return Group {
             if relay.canWriteContacts {
                 Menu {
@@ -1459,6 +1517,7 @@ private struct KeypadView: View {
     private func deleteKey(size: CGFloat) -> some View {
         let button = Button {
             if !number.isEmpty { number.removeLast() }
+            carrierProblem = nil
         } label: {
             Image(systemName: "delete.left.fill")
                 .font(.system(size: size * 0.3))
@@ -1479,12 +1538,12 @@ private struct KeypadView: View {
 
     /// Like Phone, an empty call press brings back the last number dialed here.
     private func call() {
-        guard !number.isEmpty else {
-            number = lastDialed
+        if isCarrierMode {
+            sendCarrierEntry()
             return
         }
-        if CarrierEntry.isCode(number) {
-            carrierEntry = KeypadCarrierEntry(code: number)
+        guard !number.isEmpty else {
+            number = lastDialed
             return
         }
         lastDialed = number
@@ -1493,14 +1552,44 @@ private struct KeypadView: View {
 
     private func appendDigit(_ digit: String) {
         guard number.count < 64, digit != "+" || number.isEmpty else { return }
+        carrierProblem = nil
+        if relay.carrierSession == nil && !relay.carrierPending { showsCarrierResult = false }
         number += digit
         if relay.canPlayKeypadTones { tones.play(digit) }
     }
-}
 
-private struct KeypadCarrierEntry: Identifiable {
-    let id = UUID()
-    let code: String
+    private func sendCarrierEntry() {
+        carrierProblem = nil
+        guard relay.status == .connected else {
+            carrierProblem = "Connect to the sending phone to use these tools."
+            return
+        }
+        guard relay.senderStatus?.phone_tools?.phone_allowed == true else {
+            carrierProblem = "Allow Phone Tools in Sharing on the sending phone."
+            return
+        }
+        if relay.carrierSession == nil, relay.senderStatus?.phone_tools?.ussd_permission == false {
+            carrierProblem = "Allow Phone permissions on the sending phone to send a carrier code."
+            return
+        }
+        let entry: CarrierEntry
+        if let session = relay.carrierSession {
+            entry = CarrierEntry(session: session)
+        } else if let line = carrierLine {
+            entry = CarrierEntry(sim: line.id, interactive: line.menu == true)
+        } else {
+            carrierProblem = carrierLines.isEmpty
+                ? "No active SIMs are available." : "Choose SIM"
+            return
+        }
+        guard let command = entry.command(for: number) else {
+            carrierProblem = "Enter a valid carrier code or menu option."
+            return
+        }
+        showsCarrierResult = true
+        number = ""
+        relay.usePhoneTool(command)
+    }
 }
 
 @MainActor
@@ -1949,14 +2038,10 @@ private struct RelaySettings: View {
                     }
                 }
                 AppReviewLink()
-                Link(destination: IOSUpdatePolicy.testFlightURL) {
-                    Label("EasyCall on TestFlight", systemImage: "arrow.down.circle")
-                }
             } header: {
                 Text("Support")
-            } footer: {
-                Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
             }
+            .tint(Color(uiColor: .systemBlue))
 
             Section {
                 if let saved = relay.retainedData {
@@ -1971,6 +2056,7 @@ private struct RelaySettings: View {
                 }
             }
         }
+        .tint(Color.primary)
         .navigationTitle("Settings")
         .ezcallDestination(item: $phoneToolDestination) { destination in
             PhoneToolsView(relay: relay, focus: destination)

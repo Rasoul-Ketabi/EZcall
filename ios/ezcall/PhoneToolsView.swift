@@ -97,8 +97,7 @@ struct PhoneToolsView: View {
                 } else if let status {
                     let lines = Array((status.lines ?? []).prefix(8))
                     handsetSection(status)
-                    radioSection(status, lines: lines)
-                        .id(PhoneToolDestination.mobileNetwork)
+                    radioSections(status, lines: lines)
                     if status.phone_allowed {
                         CarrierToolSection(relay: relay, lines: lines)
                             .id(PhoneToolDestination.carrier)
@@ -107,6 +106,7 @@ struct PhoneToolsView: View {
                     Text("Update ezcall on the sending phone to use Phone Tools.")
                 }
             }
+            .tint(Color.primary)
             .task(id: status == nil && focus != .power && focus != .internet ? nil : focus) {
                 guard focus != .overview else { return }
                 reader.scrollTo(focus, anchor: .top)
@@ -158,6 +158,7 @@ struct PhoneToolsView: View {
             )) {
                 Label("Enable Internet", systemImage: PhoneToolDestination.internet.symbol)
             }
+            .tint(Color(uiColor: .systemGreen))
             .disabled(relay.status != .connected || busy || relay.senderStatus?.internetEnabled == nil)
             .id(PhoneToolDestination.internet)
         } footer: {
@@ -173,33 +174,51 @@ struct PhoneToolsView: View {
         }
     }
 
-    private func radioSection(_ status: PhoneToolsStatus, lines: [PhoneToolsStatus.Line]) -> some View {
-        Section("Mobile network") {
+    @ViewBuilder private func radioSections(_ status: PhoneToolsStatus, lines: [PhoneToolsStatus.Line]) -> some View {
+        Section {
             if !status.radio_allowed {
-                Text("Allow remote radio controls in Sharing on the sending phone.")
+                Label("Allow remote radio controls in Sharing on the sending phone.",
+                      systemImage: "antenna.radiowaves.left.and.right")
             } else {
-                if lines.isEmpty { Text("No active SIMs are available.") }
-                ForEach(lines) { line in lineStatus(line, currentDataSIM: line.id == status.data_sim) }
                 let dataLabel = lines.first { $0.id == status.data_sim }?.label
                 if status.can_data_sim == true, lines.count > 1 {
                     Menu {
                         ForEach(lines) { line in
-                            Button(line.label) {
+                            Button {
                                 confirm(PhoneToolsCommand(action: "data_sim", sim: line.id))
+                            } label: {
+                                if line.id == status.data_sim { Label(line.label, systemImage: "checkmark") }
+                                else { Text(line.label) }
                             }.disabled(line.id == status.data_sim)
                         }
-                    } label: { radioValue("Default data SIM", value: dataLabel) }
+                    } label: { radioValue("Default data SIM", icon: "simcard", value: dataLabel, isMenu: true) }
                     .disabled(busy)
                 } else {
-                    radioValue("Default data SIM", value: dataLabel)
+                    radioValue("Default data SIM", icon: "simcard", value: dataLabel)
                 }
-                radioSwitch("Bluetooth tethering", enabled: status.bt_tether, action: "bt_tether")
+                radioSwitch("Bluetooth tethering", icon: PhoneToolDestination.bluetoothTethering.symbol,
+                            enabled: status.bt_tether, action: "bt_tether")
                     .id(PhoneToolDestination.bluetoothTethering)
-                radioSwitch("Airplane mode", enabled: status.airplane, action: "airplane")
+                radioSwitch("Airplane mode", icon: PhoneToolDestination.airplane.symbol,
+                            enabled: status.airplane, action: "airplane")
                     .id(PhoneToolDestination.airplane)
-                if !status.radio_ready, !relay.phoneToolPending {
-                    Text("Start or restart the call audio component on the sending phone to use network controls.")
-                        .font(.footnote).foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Mobile network")
+        } footer: {
+            if status.radio_allowed, !status.radio_ready, !relay.phoneToolPending {
+                Text("Start or restart the call audio component on the sending phone to use network controls.")
+            }
+        }
+        .id(PhoneToolDestination.mobileNetwork)
+
+        if status.radio_allowed {
+            Section("SIM cards") {
+                if lines.isEmpty {
+                    Label("No active SIMs are available.", systemImage: "simcard")
+                }
+                ForEach(lines) { line in
+                    lineStatus(line, currentDataSIM: line.id == status.data_sim)
                 }
             }
         }
@@ -207,32 +226,53 @@ struct PhoneToolsView: View {
 
     @ViewBuilder private func lineStatus(_ line: PhoneToolsStatus.Line, currentDataSIM: Bool) -> some View {
         let choices = (line.choices ?? []).filter { (2...5).contains($0) }
-        VStack(alignment: .leading, spacing: 5) {
-            Text(line.label).font(.headline)
-            if let signal = line.signal, (0...4).contains(signal) {
-                Text(ezText("Signal %lld of 4", Int64(signal))).monospacedDigit()
-            } else {
-                Text("Signal unknown")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "simcard")
+                    .frame(width: 30, height: 30)
+                    .capsuleGlass()
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(line.label).font(.headline)
+                    Text(networkLabel(line.network)).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if let signal = line.signal, (0...4).contains(signal) {
+                    RelaySignalBars(level: signal)
+                        .accessibilityLabel(ezText("Signal %lld of 4", Int64(signal)))
+                } else {
+                    Image(systemName: "minus")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Signal unknown")
+                }
+                if currentDataSIM {
+                    Image(systemName: "checkmark.circle.fill")
+                        .accessibilityLabel("Default data SIM")
+                }
             }
-            Text(networkLabel(line.network))
-            if currentDataSIM { Text("Default data SIM") }
+            .accessibilityElement(children: .combine)
             if let maximum = line.maximum, (2...5).contains(maximum) {
+                let value = ezText("%lldG", Int64(maximum))
                 if choices.count > 1 {
                     Menu {
                         ForEach(choices, id: \.self) { choice in
-                            Button(ezText("%lldG", Int64(choice))) {
+                            Button {
                                 confirm(PhoneToolsCommand(action: "network_type", sim: line.id, value: choice))
+                            } label: {
+                                let title = ezText("%lldG", Int64(choice))
+                                if choice == maximum { Label(title, systemImage: "checkmark") }
+                                else { Text(title) }
                             }.disabled(choice == maximum)
                         }
-                    } label: { Text(ezText("Preferred network up to %lldG", Int64(maximum))) }
+                    } label: { radioValue("Preferred network", icon: "antenna.radiowaves.left.and.right", value: value, isMenu: true) }
                     .disabled(busy)
                 } else {
-                    Text(ezText("Preferred network up to %lldG", Int64(maximum)))
+                    radioValue("Preferred network", icon: "antenna.radiowaves.left.and.right", value: value)
                 }
             }
         }
-        .font(.subheadline)
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
     }
 
     private func handsetSection(_ status: PhoneToolsStatus) -> some View {
@@ -271,19 +311,32 @@ struct PhoneToolsView: View {
         }
     }
 
-    private func radioValue(_ label: LocalizedStringKey, value: String?) -> some View {
-        LabeledContent(label) {
-            if let value { Text(value) } else { Text("Unknown") }
+    private func radioValue(_ label: LocalizedStringKey, icon: String, value: String?, isMenu: Bool = false) -> some View {
+        LabeledContent {
+            HStack(spacing: 5) {
+                if let value { Text(value) } else { Text("Unknown") }
+                if isMenu {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+            }
+        } label: {
+            Label(label, systemImage: icon)
         }
     }
 
-    @ViewBuilder private func radioSwitch(_ label: LocalizedStringKey, enabled: Bool?, action: String) -> some View {
+    @ViewBuilder private func radioSwitch(_ label: LocalizedStringKey, icon: String, enabled: Bool?, action: String) -> some View {
         if let enabled {
-            Toggle(label, isOn: Binding(get: { enabled }, set: {
+            Toggle(isOn: Binding(get: { enabled }, set: {
                 confirm(PhoneToolsCommand(action: action, enabled: $0))
-            })).disabled(busy)
+            })) {
+                Label(label, systemImage: icon)
+            }
+            .tint(Color(uiColor: .systemGreen))
+            .disabled(busy)
         } else {
-            radioValue(label, value: nil)
+            radioValue(label, icon: icon, value: nil)
         }
     }
 
@@ -318,10 +371,7 @@ struct PhoneToolsView: View {
 struct CarrierToolSection: View {
     @ObservedObject var relay: RelayController
     let lines: [PhoneToolsStatus.Line]
-    var initialCode = ""
-    var preferredSIM: Int?
     @State private var entry: CarrierEntry?
-    @State private var started = false
 
     private var eligible: [PhoneToolsStatus.Line] { lines.filter { $0.ussd == true } }
     private var busy: Bool { relay.phoneToolPending || relay.networkPending }
@@ -367,23 +417,12 @@ struct CarrierToolSection: View {
             }
         }
         .sheet(item: $entry) { entry in
-            CarrierCodeSheet(entry: entry) { text in
-                send(entry, text: text)
-            }
-        }
-        .onAppear {
-            guard !started, !initialCode.isEmpty, !busy, relay.carrierSession == nil,
-                  let line = eligible.first(where: { $0.id == preferredSIM }) ?? (eligible.count == 1 ? eligible.first : nil)
-            else { return }
-            started = true
-            let initial = CarrierEntry(sim: line.id, interactive: line.menu == true, code: initialCode)
-            if let code = initial.validated(initialCode) { send(initial, text: code) }
-            else { entry = initial }
+            CarrierCodeSheet(entry: entry, send: relay.usePhoneTool)
         }
     }
 
     private func compose(on line: PhoneToolsStatus.Line, interactive: Bool) {
-        entry = CarrierEntry(sim: line.id, interactive: interactive, code: initialCode)
+        entry = CarrierEntry(sim: line.id, interactive: interactive)
     }
 
     private func response(_ answer: String) -> some View {
@@ -394,11 +433,6 @@ struct CarrierToolSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func send(_ entry: CarrierEntry, text: String) {
-        relay.usePhoneTool(PhoneToolsCommand(action: entry.session == nil ? "ussd_send" : "ussd_reply",
-                                             sim: entry.sim, text: text, interactive: entry.interactive,
-                                             session: entry.session))
-    }
 }
 
 struct CarrierEntry: Identifiable {
@@ -406,13 +440,12 @@ struct CarrierEntry: Identifiable {
     var sim: Int? = nil
     var interactive = false
     var session: String? = nil
-    var code = ""
 
     static func isCode(_ value: String) -> Bool {
         value.hasSuffix("#") && (value.hasPrefix("*") || value.hasPrefix("#"))
     }
 
-    func validated(_ input: String) -> String? {
+    func command(for input: String) -> PhoneToolsCommand? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines).map { character -> String in
             if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1,
                CharacterSet.decimalDigits.contains(scalar), let digit = character.wholeNumberValue {
@@ -421,7 +454,9 @@ struct CarrierEntry: Identifiable {
             return String(character)
         }.joined()
         let pattern = session == nil ? "^[*#][0-9*#]{1,30}#$" : "^[0-9*#]{1,32}$"
-        return text.range(of: pattern, options: .regularExpression) == nil ? nil : text
+        guard text.range(of: pattern, options: .regularExpression) != nil else { return nil }
+        return PhoneToolsCommand(action: session == nil ? "ussd_send" : "ussd_reply",
+                                 sim: sim, text: text, interactive: interactive, session: session)
     }
 
     var title: LocalizedStringKey {
@@ -434,16 +469,10 @@ struct CarrierEntry: Identifiable {
 @MainActor
 private struct CarrierCodeSheet: View {
     let entry: CarrierEntry
-    let send: (String) -> Void
+    let send: (PhoneToolsCommand) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var input: String
+    @State private var input = ""
     @State private var invalid = false
-
-    init(entry: CarrierEntry, send: @escaping (String) -> Void) {
-        self.entry = entry
-        self.send = send
-        _input = State(initialValue: entry.code)
-    }
 
     var body: some View {
         NavigationStack {
@@ -482,8 +511,8 @@ private struct CarrierCodeSheet: View {
     }
 
     private func submit() {
-        guard let text = entry.validated(input) else { invalid = true; return }
-        send(text)
+        guard let command = entry.command(for: input) else { invalid = true; return }
+        send(command)
         dismiss()
     }
 }

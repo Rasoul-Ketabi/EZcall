@@ -28,6 +28,7 @@ func expectOrder(_ source: String, _ first: String, _ second: String, line: UInt
 let bridge = try read("CallBridge")
 let relay = try read("RelayController")
 let app = try read("EzcallApp")
+let phoneTools = try read("PhoneToolsView")
 let view = try read("InCallView")
 let siri = try read("SiriShortcuts")
 
@@ -149,5 +150,10 @@ expectOrder(openSiri, "case .search(let name):", "contactQuery = name")
 let hotspotControl = method(relay, "func setSenderInternetFromControl(")
 expectOrder(hotspotControl, "senderStatus?.internetEnabled == nil", "requestSenderInternet(enabled)")
 expectOrder(hotspotControl, "requestSenderInternet(enabled)", "senderStatus?.internetEnabled == enabled")
+
+expectOrder(method(app, "private func call()"), "sendCarrierEntry()", "relay.dial(number,")
+expectOrder(method(app, "private func sendCarrierEntry()"), "entry.command(for: number)", "relay.usePhoneTool(command)")
+let carrierCommand = method(phoneTools, "func command(for input:")
+expectOrder(carrierCommand, "guard text.range(of: pattern", #""ussd_send" : "ussd_reply""#)
 
 print("Call routing checks passed.")

@@ -67,3 +67,19 @@ struct RelayStatusBadge: View {
         }
     }
 }
+
+struct RelaySignalBars: View {
+    let level: Int
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 1.5) {
+            ForEach(0..<4) { bar in
+                Capsule()
+                    .fill(Color.primary.opacity(bar < level ? 1 : 0.28))
+                    .frame(width: 2.5, height: CGFloat(4 + 2 * bar))
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .ignore)
+    }
+}

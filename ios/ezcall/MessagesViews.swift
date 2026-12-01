@@ -691,7 +691,7 @@ struct NewMessageView: View {
             .padding(.leading, 12)
             .padding(.trailing, 4)
             .frame(minHeight: 48)
-            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+            .capsuleGlass()
             Text("SMS is sent from your Android’s SIM. Carrier charges may apply.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
