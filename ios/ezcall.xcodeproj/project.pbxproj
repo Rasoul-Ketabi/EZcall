@@ -440,7 +440,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 60;
+                CURRENT_PROJECT_VERSION = 61;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.34;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -453,7 +453,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 60;
+                CURRENT_PROJECT_VERSION = 61;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.34;
                 SWIFT_COMPILATION_MODE = wholemodule;

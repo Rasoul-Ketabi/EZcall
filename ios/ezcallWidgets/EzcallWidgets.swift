@@ -112,14 +112,16 @@ struct EzcallWidgets: Widget {
                     badge.compactBattery
                 }
                 .font(.caption.weight(.semibold))
-                HStack(spacing: 6) {
-                    badge.hotspotIcon.accessibilityHidden(true)
-                    badge.hotspotLabel
-                        .font(.caption)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                if state.showsHotspot {
+                    HStack(spacing: 6) {
+                        badge.hotspotIcon.accessibilityHidden(true)
+                        Text("Hotspot On")
+                            .font(.caption)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.secondary)
             } else {
                 Label("Status Unavailable", systemImage: "questionmark.circle")
                     .font(.caption.weight(.semibold))

@@ -19,42 +19,36 @@ struct RelayStatusWidget: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if context.state.showsHotspot { batteryMetric(context.state) }
+                    RelayStatusBadge(state: context.state).compactBattery
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    details(context.state, inIsland: true)
+                    details(context.state)
                         .padding(.top, 6)
                 }
             } compactLeading: {
                 signal(context.state, limit: 2)
             } compactTrailing: {
-                if context.state.showsHotspot {
-                    let badge = RelayStatusBadge(state: context.state)
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) {
-                            badge.hotspotIcon
-                            badge.compactBattery
-                        }
-                        .fixedSize()
-                        badge.hotspotIcon
-                    }
-                }
+                accessory(context.state)
             } minimal: {
-                if context.state.showsHotspot {
-                    let hotspot = RelayStatusBadge(state: context.state).hotspotIcon
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 3) {
-                            if !context.state.signalLevels.isEmpty { signal(context.state, limit: 2) }
-                            hotspot
-                        }
-                        .fixedSize()
-                        hotspot
-                    }
+                if context.state.batteryPercent != nil || context.state.showsHotspot {
+                    accessory(context.state)
                 } else {
                     signal(context.state, limit: 2)
                 }
             }
             .widgetURL(WidgetDestination.status.url)
+        }
+    }
+
+    private func accessory(_ state: RelayLiveState) -> some View {
+        let badge = RelayStatusBadge(state: state)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                badge.hotspotIcon
+                badge.compactBattery
+            }
+            .fixedSize()
+            badge.compactBattery
         }
     }
 
@@ -106,13 +100,9 @@ struct RelayStatusWidget: Widget {
         }
     }
 
-    private func batteryMetric(_ state: RelayLiveState) -> some View {
-        metric("Android Battery", value: RelayStatusBadge(state: state).battery, alignment: .trailing)
-    }
-
-    private func details(_ state: RelayLiveState, inIsland: Bool = false) -> some View {
+    private func details(_ state: RelayLiveState) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            if !inIsland || state.showsHotspot {
+            if state.showsHotspot {
                 metric("Hotspot", value: switchLabel(state.hotspotEnabled))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -123,8 +113,8 @@ struct RelayStatusWidget: Widget {
         }
     }
 
-    private func metric(_ title: LocalizedStringKey, value: Text, alignment: HorizontalAlignment = .leading) -> some View {
-        VStack(alignment: alignment, spacing: 4) {
+    private func metric(_ title: LocalizedStringKey, value: Text) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             value.font(.subheadline.weight(.semibold))
         }

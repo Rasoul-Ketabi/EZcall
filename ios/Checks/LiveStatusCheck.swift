@@ -20,9 +20,10 @@ enum LiveStatusCheck {
                                         internetEnabled: nil, hotspotEnabled: nil)
         precondition(unreported.internetEnabled == nil && unreported.hotspotEnabled == nil)
         precondition(!unreported.showsHotspot && unreported.signalLevels.isEmpty)
-        let hotspotOff = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
+        let hotspotOff = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 100,
                                         internetEnabled: true, hotspotEnabled: false, cellularSignals: [2, 1])
         precondition(!hotspotOff.showsHotspot && hotspotOff.signalLevels == [2, 1])
+        precondition(hotspotOff.batteryPercent == 100)
         let previousBuild = Data(#"{"isConnected":true,"bluetooth":"on","batteryPercent":83,"internetEnabled":true}"#.utf8)
         let restored = try JSONDecoder().decode(RelayLiveState.self, from: previousBuild)
         precondition(restored.batteryPercent == 83 && restored.hotspotEnabled == nil)
