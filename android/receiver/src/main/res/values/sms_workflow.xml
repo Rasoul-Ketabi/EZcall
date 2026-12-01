@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_options">Message options</string>
+    <string name="sms_filter_active">Filter messages</string>
+    <string name="sms_manage_selected">Manage selection</string>
+    <string name="sms_selected">Selected</string>
+    <string name="sms_done">Done</string>
+    <string name="sms_inbox">Inbox</string>
+    <string name="sms_unread">Unread</string>
+    <string name="sms_starred">Starred</string>
+    <string name="sms_blocked">Blocked</string>
+    <string name="sms_select_conversations">Select conversations</string>
+    <string name="sms_mark_read">Mark as read</string>
+    <string name="sms_mark_unread">Mark as unread</string>
+    <string name="sms_delete">Delete</string>
+    <string name="sms_delete_local">Delete from this phone? The messages remain on the sending Android.</string>
+    <string name="sms_no_match">No conversations in this filter</string>
+    <string name="sms_copy_code">Copy code</string>
+    <string name="sms_forward">Forward</string>
+    <string name="sms_mute">Mute conversation</string>
+    <string name="sms_unmute">Unmute conversation</string>
+    <string name="sms_block">Block sender</string>
+    <string name="sms_unblock">Unblock sender</string>
+    <string name="sms_block_local">Hide this conversation and silence its alerts on this phone?</string>
+    <string name="sms_star">Star message</string>
+    <string name="sms_unstar">Remove star</string>
+    <string name="sms_folder">Move to folder</string>
+    <string name="sms_new_folder">New folder</string>
+    <string name="sms_schedule">Schedule SMS</string>
+    <string name="sms_scheduled">Scheduled SMS</string>
+    <string name="sms_schedule_empty">No scheduled SMS</string>
+    <string name="sms_schedule_loading">Loading scheduled SMS…</string>
+    <string name="sms_schedule_canceled">Canceled</string>
+    <string name="sms_cancel_schedule">Cancel this scheduled SMS?</string>
+    <string name="sms_future_time">Choose a future time.</string>
+    <string name="sms_reply">Reply</string>
+    <string name="sms_reply_unavailable">Reply could not be sent. Open Messages when the sending phone is connected.</string>
+    <string name="sms_read_local">Read changes apply on this phone. Android only allows the default SMS app to update its inbox.</string>
+    <string name="sms_schedule_uncertain">Schedule was not confirmed. Refresh scheduled messages before trying again.</string>
+    <string name="sms_schedule_failed">Could not change scheduled messages on the sending phone.</string>
+    <string name="sms_schedule_saved">SMS scheduled on the sending phone.</string>
+    <string name="sms_schedule_delay">Android may send later than the selected time. The sending phone must be on and have SMS permission.</string>
+</resources>

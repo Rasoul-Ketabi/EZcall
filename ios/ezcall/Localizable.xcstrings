@@ -1,6 +1,131 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "This sender can’t receive replies.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "این فرستنده نمی‌تواند پاسخ دریافت کند." } }
+      }
+    },
+    "No Conversations in This Filter": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در این فیلتر گفتگویی نیست" } }
+      }
+    },
+    "Delete from This iPhone?": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "از این آیفون حذف شود؟" } }
+      }
+    },
+    "Delete Messages": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "حذف پیام‌ها" } }
+      }
+    },
+    "The messages remain on the sending Android.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پیام‌ها در گوشی اندرویدی فرستنده باقی می‌مانند." } }
+      }
+    },
+    "Mark as Read": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "علامت‌زدن به‌عنوان خوانده‌شده" } }
+      }
+    },
+    "Mark as Unread": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "علامت‌زدن به‌عنوان خوانده‌نشده" } }
+      }
+    },
+    "Inbox": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "صندوق ورودی" } }
+      }
+    },
+    "Unread": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "خوانده‌نشده" } }
+      }
+    },
+    "Blocked": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مسدودشده" } }
+      }
+    },
+    "Filter Messages": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فیلتر پیام‌ها" } }
+      }
+    },
+    "Manage Selection": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مدیریت انتخاب‌ها" } }
+      }
+    },
+    "Select Conversations": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "انتخاب گفتگوها" } }
+      }
+    },
+    "Copy Code": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "کپی کد" } }
+      }
+    },
+    "Forward": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ارسال مجدد" } }
+      }
+    },
+    "Mute Conversation": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "بی‌صداکردن گفتگو" } }
+      }
+    },
+    "Unmute Conversation": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فعال‌کردن صدای گفتگو" } }
+      }
+    },
+    "Block Sender": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مسدودکردن فرستنده" } }
+      }
+    },
+    "Unblock Sender": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "رفع مسدودی فرستنده" } }
+      }
+    },
+    "Reply": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پاسخ" } }
+      }
+    },
+    "Message Options": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گزینه‌های پیام" } }
+      }
+    },
+    "Block Sender in EZcall?": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فرستنده در ایزی‌کال مسدود شود؟" } }
+      }
+    },
+    "This hides the conversation and silences alerts on this iPhone.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گفتگو در این آیفون پنهان و اعلان‌های آن بی‌صدا می‌شوند." } }
+      }
+    },
+    "Quick reply was not sent. Open Messages and try again when Android is connected.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پاسخ ارسال نشد. پس از اتصال گوشی فرستنده، پیام‌ها را باز کنید." } }
+      }
+    },
+    "Read changes apply on this iPhone. Android only allows the default SMS app to update its inbox.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تغییر وضعیت خواندن در همین گوشی اعمال می‌شود. در Android فقط برنامهٔ پیش‌فرض پیامک می‌تواند صندوق ورودی را تغییر دهد." } }
+      }
+    },
     "SIM": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },

@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import ActivityKit
 import AVFoundation
 import CallKit
@@ -116,6 +117,9 @@ final class RelayController: NSObject, ObservableObject {
         let contacts: Bool?
         let send_sms: Bool?
         let incremental_sync: Bool?
+        let sms_workflow: Int?
+        let sms_read_write: Bool?
+        let sms_status: Bool?
     }
 
     private struct AudioStart: Decodable {
@@ -168,6 +172,7 @@ final class RelayController: NSObject, ObservableObject {
         var started = false
         var smsRevoked = false
         var contactsRevoked = false
+        var unreadRows: Set<Int64> = []
         var bytes = 0
         var messages: [RelaySMS] = []
         var contacts: [RelayContact] = []
@@ -177,6 +182,7 @@ final class RelayController: NSObject, ObservableObject {
         let type = "sync"
         let id: String
         let watch = true
+        let smsWorkflow: Int?
         let smsCursor: String?
         let contactsVersion: String?
     }
@@ -184,6 +190,8 @@ final class RelayController: NSObject, ObservableObject {
     private struct SyncEnd: Decodable {
         let smsCursor: String?
         let moreSMS: Bool?
+        let smsReadFloor: String?
+        let smsReadCeiling: String?
         let contactsVersion: String?
     }
 
@@ -315,6 +323,10 @@ final class RelayController: NSObject, ObservableObject {
     private var recoveryTask = UIBackgroundTaskIdentifier.invalid
     private var pendingHangUp: (id: UUID, deadline: ContinuousClock.Instant)?
     private var dialDeadlines = [UUID: Timer]()
+    private var smsWorkflow = false
+    private var smsReadRequest: SMSReadRequest?
+    private var smsStatusLookup = false
+    private var smsChecking = false
     private var smsRequest: String?
     private var smsDeadline: Timer?
     private var smsCompletion: ((Bool, String) -> Void)?
@@ -488,6 +500,14 @@ final class RelayController: NSObject, ObservableObject {
             EzcallSiriShortcuts.updateAppShortcutParameters()
             namedContacts.removeAll()
             namedSuffixes.removeAll()
+            smsDeadline?.invalidate()
+            smsDeadline = nil
+            smsRequest = nil
+            smsCompletion = nil
+            smsStatus = nil
+            smsChecking = false
+            smsStatusLookup = false
+            sendingSMS = false
             outgoingSMS = nil
             openedSMSNotifications.removeAll()
             let notifications = UNUserNotificationCenter.current()
@@ -527,10 +547,10 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     var canSync: Bool {
-        status == .connected && receivedCapabilities && !callReconnecting && audioCallID == nil && !syncing
+        status == .connected && receivedCapabilities && !callReconnecting && audioCallID == nil && !syncing && smsReadRequest == nil
     }
 
-    var importingSMS: Bool { incrementalSync && sharing?.texts == true && data.smsImportComplete != true }
+    var importingSMS: Bool { incrementalSync && sharing?.texts == true && (data.smsImportComplete != true || (smsWorkflow && data.smsWorkflow != true)) }
 
     func checkForUpdates() {
         guard incrementalSync || lastSyncedAt == nil else { return }
@@ -561,10 +581,10 @@ final class RelayController: NSObject, ObservableObject {
         syncing = true
         syncResult = nil
         let id = UUID().uuidString
-        let cursor = incrementalSync ? data.smsCursor ?? "0:0" : nil
+        let cursor = incrementalSync ? (smsWorkflow && data.smsWorkflow != true ? "0:0" : data.smsCursor ?? "0:0") : nil
         sync = StagedSync(id: id, smsCursor: cursor)
         needsSync = false
-        send(SyncRequest(id: id, smsCursor: cursor, contactsVersion: incrementalSync ? data.contactsVersion : nil))
+        send(SyncRequest(id: id, smsWorkflow: smsWorkflow ? 1 : nil, smsCursor: cursor, contactsVersion: incrementalSync ? data.contactsVersion : nil))
         armSyncDeadline()
     }
 
@@ -645,20 +665,121 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func sendSMS(to address: String, body: String, sim: Int? = nil, completion: ((Bool, String) -> Void)? = nil) -> String? {
-        guard status == .connected, canSendSMS, smsRequest == nil else { return nil }
+        guard status == .connected, canSendSMS, smsRequest == nil,
+              data.smsLocal?.blocked.contains(address) != true,
+              let destination = smsDestination(address),
+              data.smsLocal?.blocked.contains(where: { smsDestination($0) == destination }) != true,
+              !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              body.utf8.count <= 1_024 else { return nil }
         let id = UUID().uuidString.lowercased()
         smsStatus = nil
+        smsChecking = false
         smsRequest = id
         smsCompletion = completion
         outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date(), sim: sim)
         sendingSMS = true
-        send(OutgoingRequest(type: "sms_send", id: id, address: address, body: body, sim: sim))
+        send(OutgoingRequest(type: "sms_send", id: id, address: destination, body: body, sim: sim))
         if smsRequest != nil {
             smsDeadline = after(35) { relay in
-                relay.finishSMS(id, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
+                relay.checkSMS(id)
             }
         }
         return id
+    }
+
+    private func checkSMS(_ id: String) {
+        guard id == smsRequest else { return }
+        guard smsStatusLookup, !smsChecking else {
+            finishSMS(id, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
+            return
+        }
+        smsChecking = true
+        if status == .connected { send(type: "sms_status", id: id) }
+        smsDeadline?.invalidate()
+        smsDeadline = after(20) { relay in
+            relay.finishSMS(id, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
+        }
+    }
+
+    func markSMS(_ ids: Set<String>, read: Bool, manual: Bool = true) {
+        var next = data
+        var local = next.smsLocal ?? SMSLocal()
+        let changed = next.messages.filter { sms in
+            ids.contains(sms.id) && sms.direction == "in" &&
+            (local.unread(sms) == read || (manual && sms.read == nil && local.overrides[sms.id] == nil))
+        }
+        guard !changed.isEmpty else { return }
+        for sms in changed {
+            local.overrides[sms.id] = read
+            if local.mirrorRead { local.pending.insert(sms.id) }
+        }
+        next.smsLocal = local
+        if saveSMSData(next) {
+            if read { removeSMSNotifications(for: changed) }
+            if manual, !local.mirrorRead {
+                notice = ezText("Read changes apply on this iPhone. Android only allows the default SMS app to update its inbox.")
+            }
+            flushSMSRead()
+        }
+    }
+
+    func editSMSLocal(_ edit: (inout SMSLocal) -> Void) {
+        var next = data
+        var local = next.smsLocal ?? SMSLocal()
+        let visible = local.muted.union(local.blocked)
+        edit(&local)
+        let suppressed = local.muted.union(local.blocked).subtracting(visible)
+        let affected = next.messages.filter { local.deleted.contains($0.id) || suppressed.contains($0.address) }
+        next.messages.removeAll { local.deleted.contains($0.id) }
+        next.smsLocal = local
+        if saveSMSData(next) { removeSMSNotifications(for: affected) }
+    }
+
+    private func saveSMSData(_ next: RelayData) -> Bool {
+        guard let pairing else { return false }
+        do {
+            try LocalVault.saveData(next, using: pairing.cacheKey)
+            data = next
+            return true
+        } catch {
+            feedback = "Couldn’t save recent activity on this iPhone."
+            return false
+        }
+    }
+
+    private func flushSMSRead() {
+        guard status == .connected, smsWorkflow, smsReadRequest == nil, !syncing,
+              let local = data.smsLocal, local.mirrorRead else { return }
+        let eligible = data.messages.filter { $0.row != nil && local.pending.contains($0.id) }
+        guard let first = eligible.first, let read = local.overrides[first.id] else { return }
+        let items = eligible.filter { local.overrides[$0.id] == read }.prefix(50).compactMap { sms in
+            sms.row.map { SMSReadRequest.Item(id: sms.id, row: $0) }
+        }
+        let request = SMSReadRequest(id: UUID().uuidString.lowercased(), read: read, items: items)
+        smsReadRequest = request
+        send(request)
+        _ = after(15) { relay in
+            if relay.smsReadRequest?.id == request.id {
+                relay.smsReadRequest = nil
+                if relay.needsSync { relay.checkForUpdates() }
+            }
+        }
+    }
+
+    private func finishSMSRead(_ result: SMSReadResult) {
+        guard let request = smsReadRequest, request.id == result.id, var local = data.smsLocal else { return }
+        smsReadRequest = nil
+        let acknowledged = Set(request.items.map(\.id).filter { local.overrides[$0] == request.read })
+        let accepted = acknowledged.intersection(result.applied.prefix(50))
+        var next = data
+        for index in next.messages.indices where accepted.contains(next.messages[index].id) {
+            next.messages[index].read = request.read
+        }
+        local.pending.subtract(acknowledged)
+        for id in accepted { local.overrides.removeValue(forKey: id) }
+        next.smsLocal = local
+        if saveSMSData(next) { flushSMSRead() }
+        if needsSync { checkForUpdates() }
     }
 
     private func finishSMS(_ id: String, sent: Bool, message: String) {
@@ -666,6 +787,7 @@ final class RelayController: NSObject, ObservableObject {
         smsDeadline?.invalidate()
         smsDeadline = nil
         smsRequest = nil
+        smsChecking = false
         let completion = smsCompletion
         smsCompletion = nil
         sendingSMS = false
@@ -1121,9 +1243,12 @@ final class RelayController: NSObject, ObservableObject {
         if networkPending { finishNetwork(false) }
         receivedCapabilities = false
         incrementalSync = false
+        smsWorkflow = false
+        smsReadRequest = nil
         sharing = nil
         if let id = smsRequest {
-            finishSMS(id, sent: false, message: "The link dropped. Check Android before sending again.")
+            if smsStatusLookup, !smsChecking { checkSMS(id) }
+            else if !smsStatusLookup { finishSMS(id, sent: false, message: "The link dropped. Check Android before sending again.") }
         }
         audioMode = .off
         if testing { finishTest("The Bluetooth link was interrupted.") }
@@ -1448,14 +1573,25 @@ final class RelayController: NSObject, ObservableObject {
             guard let pendingNetworkID, pendingNetworkID == header.id else { return }
             finishNetwork((try? decoder.decode(NetworkResult.self, from: payload))?.ok == true)
         case "sms":
-            let message = try decoder.decode(RelaySMS.self, from: payload)
+            var message = try decoder.decode(RelaySMS.self, from: payload)
+            if message.direction == "in", message.read == nil { message.read = false }
             guard valid(message) else { throw WireError.malformed }
             guard sharing?.texts != false else { return }
-            if data.receiveSMS(message), persist(), message.direction == "in" {
+            if data.receiveSMS(message), persist(), data.unread(message),
+               data.smsLocal?.muted.contains(message.address) != true,
+               data.smsLocal?.blocked.contains(message.address) != true {
                 let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? ezText("New message on Android") : message.body
                 alert(body, title: name(for: message.address), id: notificationID("message", message.id),
-                      messageID: message.id)
+                      messageID: message.id, hasCode: SMSCode.extract(message.body) != nil,
+                      canReply: canSendSMS && smsDestination(message.address) != nil)
+            }
+        case "sms_read_result":
+            finishSMSRead(try decoder.decode(SMSReadResult.self, from: payload))
+        case "sms_status":
+            if header.id == smsRequest, let id = smsRequest,
+               (try? decoder.decode([String: String].self, from: payload))?["state"] == "unknown" {
+                finishSMS(id, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
             }
         case "sync_changed":
             needsSync = true
@@ -1530,12 +1666,16 @@ final class RelayController: NSObject, ObservableObject {
             audioMode = AudioMode(rawValue: capabilities.audio) ?? .off
             canSendSMS = capabilities.send_sms ?? false
             incrementalSync = capabilities.incremental_sync == true
+            smsWorkflow = capabilities.sms_workflow == 1
+            if smsWorkflow && capabilities.texts == true && data.smsWorkflow != true { needsSync = true }
+            smsStatusLookup = capabilities.sms_status == true
+            if smsStatusLookup, smsChecking, let id = smsRequest { send(type: "sms_status", id: id) }
             receivedCapabilities = true
             if let texts = capabilities.texts {
                 let contacts = capabilities.contacts ?? sharing?.contacts ?? false
                 let previous = sharing
                 sharing = (texts, contacts)
-                if !texts && (!data.messages.isEmpty || data.smsCursor != nil || previous?.texts == true) {
+                if !texts && (!data.messages.isEmpty || data.smsCursor != nil || data.smsLocal != nil || previous?.texts == true) {
                     revokeSMSSharing()
                 }
                 if !contacts && (!data.contacts.isEmpty || data.contactsVersion != nil || previous?.contacts == true) {
@@ -1549,6 +1689,15 @@ final class RelayController: NSObject, ObservableObject {
                     needsSync = true
                 }
             }
+            let mirror = smsWorkflow && capabilities.sms_read_write == true && capabilities.texts == true
+            if !mirror { smsReadRequest = nil }
+            if (data.smsLocal?.mirrorRead ?? false) != mirror {
+                editSMSLocal {
+                    $0.mirrorRead = mirror
+                    if !mirror { $0.pending = [] }
+                }
+            }
+            flushSMSRead()
             if needsSync, UIApplication.shared.applicationState == .active { checkForUpdates() }
         case "sms_result":
             let result = try decoder.decode(SMSResult.self, from: payload)
@@ -1596,7 +1745,7 @@ final class RelayController: NSObject, ObservableObject {
             calls.ended(id, reason: .failed)
             if data.endCalls(matching: notice.id) { persist() }
             report(String((notice.message ?? "Android couldn’t complete the call action.").prefix(200)))
-        case "sync_begin", "sms_batch", "contacts_batch", "sync_end", "error":
+        case "sync_begin", "sms_batch", "sms_unread_batch", "contacts_batch", "sync_end", "error":
             try handleSync(header, payload: payload)
         default:
             throw WireError.malformed
@@ -1818,6 +1967,12 @@ final class RelayController: NSObject, ObservableObject {
                   rows.allSatisfy(valid) else { throw WireError.malformed }
             stage.messages.append(contentsOf: rows)
             sync = stage
+        case "sms_unread_batch":
+            let rows = try decoder.decode(SMSUnreadBatch.self, from: payload).rows
+            guard smsWorkflow, stage.started, rows.count <= 250, stage.unreadRows.count + rows.count <= 5_000,
+                  rows.allSatisfy({ $0 > 0 }) else { throw WireError.malformed }
+            stage.unreadRows.formUnion(rows)
+            sync = stage
         case "contacts_batch":
             let rows = try decoder.decode(Batch<RelayContact>.self, from: payload).items
             guard stage.started, stage.contacts.count + rows.count <= 5_000,
@@ -1832,11 +1987,13 @@ final class RelayController: NSObject, ObservableObject {
             let end = try decoder.decode(SyncEnd.self, from: payload)
             let more = end.moreSMS == true && !stage.smsRevoked && sharing?.texts != false
             if let cursor = end.smsCursor {
-                let parts = cursor.split(separator: ":", omittingEmptySubsequences: false)
-                guard stage.smsCursor != nil, cursor.utf8.count <= 39, parts.count == 2,
-                      let date = Int64(parts[0]), date >= 0, let row = Int64(parts[1]), row >= 0 else {
-                    throw WireError.malformed
-                }
+                guard let previous = stage.smsCursor.flatMap(SMSPosition.init),
+                      let next = SMSPosition(cursor), next >= previous else { throw WireError.malformed }
+            }
+            let floor = end.smsReadFloor.flatMap(SMSPosition.init)
+            let ceiling = end.smsReadCeiling.flatMap(SMSPosition.init)
+            if end.smsReadFloor != nil || end.smsReadCeiling != nil {
+                guard smsWorkflow, let floor, let ceiling, floor <= ceiling, !more else { throw WireError.malformed }
             }
             if more, end.smsCursor == nil || end.smsCursor == stage.smsCursor || stage.messages.isEmpty {
                 throw WireError.malformed
@@ -1844,21 +2001,40 @@ final class RelayController: NSObject, ObservableObject {
             if let version = end.contactsVersion, version.utf8.count != 64 { throw WireError.malformed }
             let completingImport = end.smsCursor != nil && !more && data.smsImportComplete != true
             let updateSMS = !stage.smsRevoked && sharing?.texts != false &&
-                (!stage.messages.isEmpty || end.smsCursor != data.smsCursor || completingImport)
+                (!stage.messages.isEmpty || end.smsCursor != data.smsCursor || completingImport || floor != nil)
             let updateContacts = !stage.contactsRevoked && sharing?.contacts != false &&
                 (stage.smsCursor == nil || end.contactsVersion != nil)
             guard let pairing else { throw WireError.malformed }
             do {
                 if updateSMS || updateContacts {
                     var newData = data
-                    if updateSMS { newData.mergeSMS(stage.messages, cursor: end.smsCursor, more: more) }
+                    if updateSMS {
+                        newData.mergeSMS(stage.messages, cursor: end.smsCursor, more: more)
+                        if smsWorkflow && end.smsCursor != nil { newData.smsWorkflow = true }
+                        if let floor, let ceiling {
+                            for index in newData.messages.indices {
+                                let sms = newData.messages[index]
+                                if sms.direction == "in", let row = sms.row,
+                                   (floor...ceiling).contains(SMSPosition(date: Int64(sms.date), row: row)) {
+                                    newData.messages[index].read = !stage.unreadRows.contains(row)
+                                }
+                            }
+                        }
+                    }
                     if updateContacts {
                         newData.replaceContacts(stage.contacts)
                         newData.contactsVersion = end.contactsVersion
                     }
-                    try LocalVault.saveData(newData, using: pairing.cacheKey)
-                    data = newData
-                    if updateContacts { indexContacts() }
+                    if updateContacts || newData.smsCursor != data.smsCursor || newData.messages != data.messages ||
+                       newData.smsImportComplete != data.smsImportComplete || newData.smsWorkflow != data.smsWorkflow {
+                        try LocalVault.saveData(newData, using: pairing.cacheKey)
+                        let unread = floor == nil ? Set<String>() : Set(data.messages.filter(data.unread).map(\.id))
+                        data = newData
+                        if !unread.isEmpty {
+                            removeSMSNotifications(for: data.messages.filter { unread.contains($0.id) && !data.unread($0) })
+                        }
+                        if updateContacts { indexContacts() }
+                    }
                 }
                 if more {
                     needsSync = true
@@ -1889,7 +2065,7 @@ final class RelayController: NSObject, ObservableObject {
 
     private func valid(_ message: RelaySMS) -> Bool {
         validID(message.id) && message.address.utf8.count <= 256 && message.body.utf8.count <= 16_384 &&
-            validDate(message.date) && ["in", "out"].contains(message.direction)
+            validDate(message.date) && (message.row ?? 1) > 0 && ["in", "out"].contains(message.direction)
     }
 
     @discardableResult
@@ -1933,7 +2109,8 @@ final class RelayController: NSObject, ObservableObject {
         return value.lowercased()
     }
 
-    private func alert(_ body: String, title: String = "", id: String, messageID: String? = nil) {
+    private func alert(_ body: String, title: String = "", id: String, messageID: String? = nil,
+                       hasCode: Bool = false, canReply: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -1942,7 +2119,8 @@ final class RelayController: NSObject, ObservableObject {
         }
         content.threadIdentifier = "android-relay"
         if let messageID {
-            content.categoryIdentifier = "relay-sms"
+            let category = hasCode ? "relay-sms-code" : "relay-sms"
+            content.categoryIdentifier = canReply ? category : category + "-read-only"
             content.userInfo["messageID"] = messageID
             content.threadIdentifier = "android-sms"
         }
@@ -1970,6 +2148,28 @@ final class RelayController: NSObject, ObservableObject {
             }
         }
         return nil
+    }
+
+    func performSMSNotification(_ action: String, identifier: String, reply: String?) {
+        guard action != UNNotificationDefaultActionIdentifier else { enqueueSMSNotification(identifier); return }
+        guard sharing?.texts != false, let sms = data.messages.first(where: { $0.id == identifier }),
+              data.smsLocal?.blocked.contains(sms.address) != true else { return }
+        switch action {
+        case "relay-sms-read": markSMS([sms.id], read: true)
+        case "relay-sms-copy":
+            if let code = SMSCode.extract(sms.body) {
+                UIPasteboard.general.setItems([[UTType.plainText.identifier: code]],
+                    options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+            }
+        case "relay-sms-reply":
+            if let reply, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, reply.utf8.count <= 1_024,
+               sendSMS(to: sms.address, body: reply) != nil {
+                markSMS([sms.id], read: true)
+            } else {
+                feedback = "Quick reply was not sent. Open Messages and try again when Android is connected."
+            }
+        default: break
+        }
     }
 
     func enqueueSMSNotification(_ identifier: String) {
@@ -2026,6 +2226,7 @@ final class RelayController: NSObject, ObservableObject {
         sync = nil
         syncing = false
         syncResult = result
+        flushSMSRead()
         if needsSync, UIApplication.shared.applicationState == .active || (refreshingInBackground && !importingSMS) {
             checkForUpdates()
         }

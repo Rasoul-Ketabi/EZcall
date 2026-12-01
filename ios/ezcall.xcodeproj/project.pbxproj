@@ -17,6 +17,7 @@
         AA0000000000000000000009 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A /* CallAudio.swift */; };
         C71000000000000000000001 /* LanAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* LanAudio.swift */; };
         AA000000000000000000000A /* MessagesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* MessagesViews.swift */; };
+        A817B02C12F9434EA37AF605 /* SmsWorkflow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */; };
         AA000000000000000000000B /* SharedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001C /* SharedViews.swift */; };
         AA000000000000000000000C /* InCallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D /* InCallView.swift */; };
         AA000000000000000000000D /* EzcallLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001E /* EzcallLanguage.swift */; };
@@ -77,6 +78,7 @@
         AA000000000000000000001A /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
         C71000000000000000000002 /* LanAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanAudio.swift; sourceTree = "<group>"; };
         AA000000000000000000001B /* MessagesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesViews.swift; sourceTree = "<group>"; };
+        A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmsWorkflow.swift; sourceTree = "<group>"; };
         AA000000000000000000001C /* SharedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedViews.swift; sourceTree = "<group>"; };
         AA000000000000000000001D /* InCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InCallView.swift; sourceTree = "<group>"; };
         AA000000000000000000001E /* EzcallLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EzcallLanguage.swift; sourceTree = "<group>"; };
@@ -128,6 +130,7 @@
                 AA000000000000000000001A /* CallAudio.swift */,
                 C71000000000000000000002 /* LanAudio.swift */,
                 AA000000000000000000001B /* MessagesViews.swift */,
+                A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */,
                 AA000000000000000000001C /* SharedViews.swift */,
                 AA000000000000000000001D /* InCallView.swift */,
                 AA000000000000000000001E /* EzcallLanguage.swift */,
@@ -264,6 +267,7 @@
                 AA0000000000000000000009 /* CallAudio.swift in Sources */,
                 C71000000000000000000001 /* LanAudio.swift in Sources */,
                 AA000000000000000000000A /* MessagesViews.swift in Sources */,
+                A817B02C12F9434EA37AF605 /* SmsWorkflow.swift in Sources */,
                 AA000000000000000000000B /* SharedViews.swift in Sources */,
                 AA000000000000000000000C /* InCallView.swift in Sources */,
                 AA000000000000000000000D /* EzcallLanguage.swift in Sources */,

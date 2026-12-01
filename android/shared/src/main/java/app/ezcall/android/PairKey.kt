@@ -19,9 +19,15 @@ internal class PairKey(context: Context) {
 
     /** [slot] "next" holds a receiver's rotated key until the sender proves it switched. */
     fun load(slot: String = "secret"): ByteArray? {
+        val value = loadPrivate(slot) ?: return null
+        require(value.size == 32)
+        return value
+    }
+
+    fun loadPrivate(slot: String): ByteArray? {
         val encoded = preferences.getString(slot, null) ?: return null
         val blob = Base64.decode(encoded, Base64.NO_WRAP)
-        require(blob.size == 60)
+        require(blob.size >= 28)
         val key = store.getKey(ALIAS, null) as SecretKey
         return Cipher.getInstance("AES/GCM/NoPadding").run {
             init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob.copyOfRange(0, 12)))
@@ -30,13 +36,18 @@ internal class PairKey(context: Context) {
     }
 
     fun save(value: ByteArray, next: ByteArray? = null) {
+        require(value.size == 32 && (next == null || next.size == 32))
         val changes = preferences.edit().putString("secret", encrypt(value)).remove("relayEnabled")
         if (next != null) changes.putString("next", encrypt(next))
         check(changes.commit())
     }
 
+    fun savePrivate(slot: String, data: ByteArray) {
+        check(exists())
+        check(preferences.edit().putString(slot, encrypt(data)).commit())
+    }
+
     private fun encrypt(value: ByteArray): String {
-        require(value.size == 32)
         val key = store.getKey(ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"
         ).apply {
@@ -53,7 +64,7 @@ internal class PairKey(context: Context) {
 
     fun forget() {
         store.deleteEntry(ALIAS)
-        check(preferences.edit().remove("secret").remove("next").remove("relayEnabled").commit())
+        check(preferences.edit().remove("secret").remove("next").remove("relayEnabled").remove("smsOutbox").commit())
     }
 
     companion object {

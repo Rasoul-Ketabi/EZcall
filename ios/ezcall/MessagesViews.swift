@@ -1,6 +1,7 @@
 import Contacts
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct MessageDestination: Hashable {
     let address: String
@@ -12,6 +13,10 @@ struct MessagesView: View {
     @ObservedObject var relay: RelayController
     @Binding var composing: Bool
     @State private var search = ""
+    @State private var filter = "inbox"
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirmDelete = false
 
     let composerDismissed: () -> Void
     let showCalls: () -> Void
@@ -20,25 +25,40 @@ struct MessagesView: View {
     private struct Thread: Identifiable {
         let id: String
         let latest: RelaySMS
+        let unread: Bool
     }
 
     private var threads: [Thread] {
         Dictionary(grouping: relay.data.messages, by: \.address).compactMap { address, messages in
-            guard let latest = messages.max(by: { $0.date < $1.date }) else { return nil }
+            let blocked = relay.data.smsLocal?.blocked.contains(address) == true
+            let unread = messages.contains(where: relay.data.unread)
+            guard (filter == "blocked") == blocked, filter != "unread" || unread,
+                  let latest = messages.max(by: { $0.date < $1.date }) else { return nil }
             let matches = search.isEmpty || relay.name(for: address).localizedCaseInsensitiveContains(search)
                 || address.localizedCaseInsensitiveContains(search)
                 || messages.contains { $0.body.localizedCaseInsensitiveContains(search) }
-            return matches ? Thread(id: address, latest: latest) : nil
+            return matches ? Thread(id: address, latest: latest, unread: unread) : nil
         }.sorted { $0.latest.date > $1.latest.date }
     }
 
     var body: some View {
         let threads = self.threads
         List(threads) { thread in
-            // A hidden link keeps the row tappable while the chevron sits beside the date, as in Messages.
-            ZStack {
-                NavigationLink(value: MessageDestination(address: thread.id)) { EmptyView() }.opacity(0)
-                row(thread)
+            if selecting {
+                Button {
+                    if selected.contains(thread.id) { selected.remove(thread.id) }
+                    else { selected.insert(thread.id) }
+                } label: {
+                    HStack {
+                        Image(systemName: selected.contains(thread.id) ? "checkmark.circle.fill" : "circle")
+                            .accessibilityHidden(true)
+                        row(thread)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected.contains(thread.id) ? .isSelected : [])
+            } else {
+                NavigationLink(value: MessageDestination(address: thread.id)) { row(thread) }
             }
         }
         .listStyle(.plain)
@@ -47,7 +67,8 @@ struct MessagesView: View {
                 ContentUnavailableView("No Messages", systemImage: "message",
                     description: Text("SMS shared from your Android will appear here."))
             } else if threads.isEmpty {
-                ContentUnavailableView.search(text: search)
+                if search.isEmpty { ContentUnavailableView("No Conversations in This Filter", systemImage: "line.3.horizontal.decrease") }
+                else { ContentUnavailableView.search(text: search) }
             }
         }
         .navigationTitle("Messages")
@@ -91,7 +112,37 @@ struct MessagesView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
+        .confirmationDialog("Delete from This iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Messages", role: .destructive) {
+                relay.editSMSLocal { $0.delete(selectedIDs) }
+                finishSelection()
+            }
+        } message: { Text("The messages remain on the sending Android.") }
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    if selecting {
+                        Button("Mark as Read", systemImage: "envelope.open") { relay.markSMS(selectedIDs, read: true); finishSelection() }
+                            .disabled(selected.isEmpty)
+                        Button("Mark as Unread", systemImage: "envelope.badge") { relay.markSMS(selectedIDs, read: false); finishSelection() }
+                            .disabled(selected.isEmpty)
+                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Messages", systemImage: "trash") }
+                            .disabled(selected.isEmpty)
+                        Button("Done") { finishSelection() }
+                    } else {
+                        Picker("Filter Messages", selection: $filter) {
+                            Text("Inbox").tag("inbox")
+                            Text("Unread").tag("unread")
+                            Text("Blocked").tag("blocked")
+                        }
+                        Button("Select Conversations", systemImage: "checkmark.circle") { selecting = true }
+                    }
+                } label: {
+                    Label(selecting ? "Manage Selection" : "Filter Messages",
+                          systemImage: selecting ? "checklist" : "line.3.horizontal.decrease.circle")
+                        .labelStyle(.iconOnly)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     searching = false
@@ -111,9 +162,22 @@ struct MessagesView: View {
         .refreshable { await relay.refresh() }
     }
 
+    private var selectedIDs: Set<String> {
+        Set(relay.data.messages.filter { selected.contains($0.address) }.map(\.id))
+    }
+
+    private func finishSelection() {
+        selecting = false
+        selected = []
+    }
+
     private func row(_ thread: Thread) -> some View {
         HStack(spacing: 12) {
             Avatar(name: relay.contactName(for: thread.id), size: 44)
+                .overlay(alignment: .bottomTrailing) {
+                    if thread.unread { Circle().fill(Color.accentColor).frame(width: 10, height: 10) }
+                }
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(relay.name(for: thread.id))
@@ -146,6 +210,13 @@ struct ConversationView: View {
     private let messageID: String?
     @State private var showContact = false
     @State private var confirmRetry = false
+    @State private var confirmBlock = false
+    @State private var deleting: String?
+    @State private var forward: ForwardDraft?
+    private struct ForwardDraft: Identifiable {
+        let id = UUID()
+        let text: String
+    }
     @State private var scrollPosition: String?
 
     init(relay: RelayController, address: String, messageID: String? = nil) {
@@ -192,6 +263,10 @@ struct ConversationView: View {
         return rows
     }
 
+    private var threadIDs: Set<String> { Set(relay.data.messages.filter { $0.address == address }.map(\.id)) }
+    private var blocked: Bool { relay.data.smsLocal?.blocked.contains(address) == true }
+    private var muted: Bool { relay.data.smsLocal?.muted.contains(address) == true }
+
     private var contact: RelayContact? { relay.contact(for: address) }
     private var contactName: String? { contact.flatMap { $0.name.isEmpty ? nil : $0.name } }
 
@@ -205,6 +280,12 @@ struct ConversationView: View {
                         bubbleRow(row)
                             .font(.body)
                             .padding(.top, row.separator ? 0 : 10)
+                        if row.received, let code = SMSCode.extract(row.body) {
+                            Button("Copy Code", systemImage: "doc.on.doc") { copyCode(code) }
+                                .buttonStyle(.borderless)
+                                .frame(minHeight: 44)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     .id(row.id)
                 }
@@ -238,11 +319,48 @@ struct ConversationView: View {
                 .accessibilityLabel(relay.name(for: address))
                 .accessibilityHint("Shows contact details")
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Call", systemImage: "phone") { relay.dial(address) }
                     .tint(Color.primary)
+                Menu {
+                    Button("Mark as Read", systemImage: "envelope.open") { relay.markSMS(threadIDs, read: true) }
+                    Button("Mark as Unread", systemImage: "envelope.badge") { relay.markSMS(threadIDs, read: false) }
+                    Button(muted ? "Unmute Conversation" : "Mute Conversation", systemImage: muted ? "bell" : "bell.slash") {
+                        relay.editSMSLocal {
+                            if muted { $0.muted.remove(address) } else { $0.muted.insert(address) }
+                        }
+                    }
+                    if blocked {
+                        Button("Unblock Sender", systemImage: "person.crop.circle.badge.checkmark") {
+                            relay.editSMSLocal { $0.blocked.remove(address) }
+                        }
+                    } else {
+                        Button(role: .destructive) { confirmBlock = true } label: { Label("Block Sender", systemImage: "hand.raised") }
+                    }
+                } label: { Label("Message Options", systemImage: "ellipsis.circle") }
+                .tint(Color.primary)
             }
         }
+        .task(id: address) {
+            if !blocked { relay.markSMS(threadIDs, read: true, manual: false) }
+        }
+        .onChange(of: threadIDs) { previous, current in
+            if !blocked { relay.markSMS(current.subtracting(previous), read: true, manual: false) }
+        }
+        .sheet(item: $forward) { draft in
+            NavigationStack { NewMessageView(relay: relay, initialText: draft.text) }
+        }
+        .confirmationDialog("Delete from This iPhone?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible) {
+            Button("Delete Message", role: .destructive) {
+                if let deleting { relay.editSMSLocal { $0.delete([deleting]) } }
+                deleting = nil
+            }
+        } message: { Text("The messages remain on the sending Android.") }
+        .confirmationDialog("Block Sender in EZcall?", isPresented: $confirmBlock, titleVisibility: .visible) {
+            Button("Block Sender", role: .destructive) { relay.editSMSLocal { $0.blocked.insert(address) } }
+        } message: { Text("This hides the conversation and silences alerts on this iPhone.") }
         .safeAreaInset(edge: .top, spacing: 0) {
             header
                 .padding(.bottom, 8)
@@ -254,11 +372,18 @@ struct ConversationView: View {
                         showsMessage: false)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SMSComposer(relay: relay, address: address, isNewMessage: false)
+            if blocked {
+                Label("Blocked", systemImage: "hand.raised").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding()
+            } else {
+                SMSComposer(relay: relay, address: address, isNewMessage: false)
+            }
         }
         .confirmationDialog("Your message was not delivered.", isPresented: $confirmRetry,
                             titleVisibility: .visible) {
-            Button("Try Again") { retry() }
+            if let message = relay.smsStatus?.message, !message.contains("Check Android before") {
+                Button("Try Again") { retry() }
+            }
             if let pending {
                 Button("Delete Message", role: .destructive) { relay.discardOutgoingSMS(pending.id) }
             }
@@ -328,7 +453,20 @@ struct ConversationView: View {
                 .background(shape.fill(row.received || webLink ? Color(uiColor: .systemGray5) : Color(uiColor: .systemGreen)))
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.body }
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        if SMSCode.extract(row.body) != nil { copyCode(row.body) }
+                        else { UIPasteboard.general.string = row.body }
+                    }
+                    Button("Forward", systemImage: "arrowshape.turn.up.right") { forward = ForwardDraft(text: row.body) }
+                    if !row.pending {
+                        if let sms = relay.data.messages.first(where: { $0.id == row.id }), row.received {
+                            let unread = relay.data.unread(sms)
+                            Button(unread ? "Mark as Read" : "Mark as Unread", systemImage: "envelope") {
+                                relay.markSMS([row.id], read: unread)
+                            }
+                        }
+                        Button(role: .destructive) { deleting = row.id } label: { Label("Delete Message", systemImage: "trash") }
+                    }
                 }
                 .accessibilityLabel(row.received ? relay.name(for: address) + ", " + row.body : ezText("You") + ", " + row.body)
                 .containerRelativeFrame(.horizontal, count: 4, span: 3, spacing: 0,
@@ -365,6 +503,11 @@ struct ConversationView: View {
             .padding(.trailing, pendingFailed ? 34 : 4)
             .padding(.top, 3)
         }
+    }
+
+    private func copyCode(_ code: String) {
+        UIPasteboard.general.setItems([[UTType.plainText.identifier: code]],
+            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
     }
 
     private func retry() {
@@ -416,6 +559,7 @@ private struct BubbleShape: Shape {
 @MainActor
 struct NewMessageView: View {
     @ObservedObject var relay: RelayController
+    var initialText = ""
     @Environment(\.dismiss) private var dismiss
     @State private var recipient = ""
     @State private var choosing = false
@@ -472,7 +616,7 @@ struct NewMessageView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { recipientField }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SMSComposer(relay: relay, address: recipient, isNewMessage: true) { dismiss() }
+            SMSComposer(relay: relay, address: recipient, isNewMessage: true, initialText: initialText) { dismiss() }
         }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("New Message")
@@ -635,17 +779,18 @@ private struct SMSComposer: View {
     @State private var problem: String?
     @State private var sim: Int?
 
-    init(relay: RelayController, address: String, isNewMessage: Bool, sent: @escaping () -> Void = {}) {
+    init(relay: RelayController, address: String, isNewMessage: Bool, initialText: String = "", sent: @escaping () -> Void = {}) {
         self.relay = relay
         self.address = address
         self.isNewMessage = isNewMessage
+        _text = State(initialValue: initialText)
         self.sent = sent
     }
 
     private var waiting: Bool { relay.sendingSMS && requestID != nil && isNewMessage }
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var ready: Bool {
-        relay.status == .connected && relay.canSendSMS &&
+        relay.status == .connected && relay.canSendSMS && (isNewMessage || smsDestination(address) != nil) &&
             SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: false, selected: sim)
     }
 
@@ -684,6 +829,7 @@ private struct SMSComposer: View {
         if let problem { return problem }
         if relay.status != .connected { return ezText("Waiting for your Android to connect") }
         if !relay.canSendSMS { return ezText("Turn on Send SMS in ezcall on the sending phone.") }
+        if !isNewMessage && smsDestination(address) == nil { return ezText("This sender can’t receive replies.") }
         return nil
     }
 
@@ -733,7 +879,7 @@ private struct SMSComposer: View {
             problem = ezText("Enter a phone number or choose a contact.")
             return
         }
-        if isNewMessage, !recipient.allSatisfy({ $0.isNumber || " +-().".contains($0) }) || !recipient.contains(where: \.isNumber) {
+        if smsDestination(recipient) == nil {
             problem = ezText("Choose a contact or enter a phone number.")
             return
         }
