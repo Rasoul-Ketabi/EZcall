@@ -19,6 +19,9 @@ struct IOSUpdatePolicy: Decodable {
     }
 
     static func fetchMinimumSupportedBuild() async -> Int? {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing-offline") { return nil }
+        #endif
         let request = URLRequest(url: policyURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let response = response as? HTTPURLResponse, response.statusCode == 200,

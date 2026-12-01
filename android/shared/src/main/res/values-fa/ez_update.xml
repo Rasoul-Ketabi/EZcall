@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ez_update_title">به‌روزرسانی برنامه</string>
+    <string name="ez_update_check">بررسی به‌روزرسانی برنامه</string>
+    <string name="ez_update_detail">آخرین نسخه را در گیت‌هاب بررسی کنید.</string>
+    <string name="ez_update_checking">در حال بررسی به‌روزرسانی در گیت‌هاب…</string>
+    <string name="ez_update_current">برنامه به‌روز است.</string>
+    <string name="ez_update_available">نسخهٔ %1$s در دسترس است. به‌روزرسانی دانلود و بررسی شود؟</string>
+    <string name="ez_update_download">دانلود</string>
+    <string name="ez_update_downloading">در حال دانلود و بررسی به‌روزرسانی…</string>
+    <string name="ez_update_unavailable">گیت‌هاب به‌روزرسانی قابل‌تأییدی برای این برنامه ارائه نکرد. بعداً دوباره امتحان کنید.</string>
+    <string name="ez_update_network">اتصال به گیت‌هاب یا دانلود کامل نشد. اتصال اینترنت را بررسی کنید و دوباره امتحان کنید.</string>
+    <string name="ez_update_invalid">اعتبار فایل دانلودشده تأیید نشد و به‌روزرسانی نصب نشد.</string>
+    <string name="ez_update_signature">کلید امضای فایل APK با کلید برنامهٔ نصب‌شده فرق دارد.</string>
+    <string name="ez_update_incompatible">این به‌روزرسانی با نسخهٔ اندروید یا دستگاه شما سازگار نیست.</string>
+    <string name="ez_update_permission">در تنظیمات اندروید، به این برنامه اجازهٔ نصب بدهید. سپس اینجا برگردید و دوباره بررسی کنید.</string>
+    <string name="ez_update_settings">باز کردن تنظیمات اندروید</string>
+    <string name="ez_update_install">باز کردن نصب‌کننده</string>
+    <string name="ez_update_ready">نسخهٔ %1$s تأیید شد. برای بررسی و تأیید نصب، نصب‌کنندهٔ اندروید را باز کنید.</string>
+    <string name="ez_update_install_failed">باز کردن نصب‌کننده یا تنظیمات اندروید ممکن نشد.</string>
+</resources>

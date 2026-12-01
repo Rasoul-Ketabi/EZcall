@@ -6,6 +6,7 @@
     objects = {
 
 /* Begin PBXBuildFile section */
+        BD5100000000000000000001 /* PairingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5100000000000000000002; };
         AA0000000000000000000001 /* EzcallApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* EzcallApp.swift */; };
         AA0000000000000000000002 /* RelayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* RelayController.swift */; };
         AA0000000000000000000003 /* RelayWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* RelayWire.swift */; };
@@ -42,6 +43,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+        BD5100000000000000000008 = {
+            isa = PBXContainerItemProxy;
+            containerPortal = AA0000000000000000000041 /* Project object */;
+            proxyType = 1;
+            remoteGlobalIDString = AA0000000000000000000040;
+            remoteInfo = ezcall;
+        };
         AA0000000000000000000083 = {
             isa = PBXContainerItemProxy;
             containerPortal = AA0000000000000000000041 /* Project object */;
@@ -64,6 +72,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+        BD5100000000000000000002 /* PairingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingUITests.swift; sourceTree = "<group>"; };
+        BD5100000000000000000003 /* ezcallUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ezcallUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000010 /* ezcall.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ezcall.app; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000011 /* EzcallApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EzcallApp.swift; sourceTree = "<group>"; };
         AA0000000000000000000012 /* RelayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayController.swift; sourceTree = "<group>"; };
@@ -107,11 +117,18 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+        BD5100000000000000000004 /* ezcallUITests */ = {
+            isa = PBXGroup;
+            children = (BD5100000000000000000002 /* PairingUITests.swift */,);
+            path = ezcallUITests;
+            sourceTree = "<group>";
+        };
         AA0000000000000000000030 = {
             isa = PBXGroup;
             children = (
                 AA0000000000000000000031 /* ezcall */,
                 AA000000000000000000007A /* ezcallWidgets */,
+                BD5100000000000000000004 /* ezcallUITests */,
                 AA0000000000000000000032 /* Products */,
             );
             sourceTree = "<group>";
@@ -145,7 +162,7 @@
         };
         AA0000000000000000000032 /* Products */ = {
             isa = PBXGroup;
-            children = (AA0000000000000000000010 /* ezcall.app */, AA0000000000000000000075 /* ezcallWidgets.appex */,);
+            children = (AA0000000000000000000010 /* ezcall.app */, AA0000000000000000000075 /* ezcallWidgets.appex */, BD5100000000000000000003 /* ezcallUITests.xctest */,);
             name = Products;
             sourceTree = "<group>";
         };
@@ -168,6 +185,17 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+        BD5100000000000000000005 /* ezcallUITests */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = BD5100000000000000000009;
+            buildPhases = (BD5100000000000000000006 /* Sources */,);
+            buildRules = ();
+            dependencies = (BD5100000000000000000007 /* PBXTargetDependency */,);
+            name = ezcallUITests;
+            productName = ezcallUITests;
+            productReference = BD5100000000000000000003 /* ezcallUITests.xctest */;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
         AA0000000000000000000040 /* ezcall */ = {
             isa = PBXNativeTarget;
             buildConfigurationList = AA0000000000000000000061;
@@ -208,6 +236,10 @@
                 LastSwiftUpdateCheck = 1600;
                 LastUpgradeCheck = 1600;
                 TargetAttributes = {
+                    BD5100000000000000000005 = {
+                        CreatedOnToolsVersion = 26.0;
+                        TestTargetID = AA0000000000000000000040;
+                    };
                     AA0000000000000000000040 = {
                         CreatedOnToolsVersion = 16.0;
                         SystemCapabilities = {
@@ -225,7 +257,7 @@
             productRefGroup = AA0000000000000000000032 /* Products */;
             projectDirPath = "";
             projectRoot = "";
-            targets = (AA0000000000000000000040 /* ezcall */, AA0000000000000000000081 /* ezcallWidgets */,);
+            targets = (AA0000000000000000000040 /* ezcall */, AA0000000000000000000081 /* ezcallWidgets */, BD5100000000000000000005 /* ezcallUITests */,);
         };
 /* End PBXProject section */
 
@@ -251,6 +283,12 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+        BD5100000000000000000006 /* Sources */ = {
+            isa = PBXSourcesBuildPhase;
+            buildActionMask = 2147483647;
+            files = (BD5100000000000000000001 /* PairingUITests.swift in Sources */,);
+            runOnlyForDeploymentPostprocessing = 0;
+        };
         AA0000000000000000000020 /* Sources */ = {
             isa = PBXSourcesBuildPhase;
             buildActionMask = 2147483647;
@@ -294,6 +332,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+        BD5100000000000000000007 /* PBXTargetDependency */ = {
+            isa = PBXTargetDependency;
+            target = AA0000000000000000000040 /* ezcall */;
+            targetProxy = BD5100000000000000000008;
+        };
         AA0000000000000000000082 /* PBXTargetDependency */ = {
             isa = PBXTargetDependency;
             target = AA0000000000000000000081 /* ezcallWidgets */;
@@ -302,6 +345,38 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+        BD510000000000000000000A /* Debug */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "$(EZCALL_BUNDLE_IDENTIFIER).uitests";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = iphoneos;
+                SUPPORTED_PLATFORMS = "iphonesimulator";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = 1;
+                TEST_TARGET_NAME = ezcall;
+            };
+            name = Debug;
+        };
+        BD510000000000000000000B /* Release */ = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = YES;
+                IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+                PRODUCT_BUNDLE_IDENTIFIER = "$(EZCALL_BUNDLE_IDENTIFIER).uitests";
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = iphoneos;
+                SUPPORTED_PLATFORMS = "iphonesimulator";
+                SWIFT_VERSION = 5.0;
+                TARGETED_DEVICE_FAMILY = 1;
+                TEST_TARGET_NAME = ezcall;
+            };
+            name = Release;
+        };
         AA0000000000000000000050 /* Debug */ = {
             isa = XCBuildConfiguration;
             buildSettings = {
@@ -415,6 +490,12 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+        BD5100000000000000000009 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (BD510000000000000000000A, BD510000000000000000000B,);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Debug;
+        };
         AA0000000000000000000060 = {
             isa = XCConfigurationList;
             buildConfigurations = (AA0000000000000000000050, AA0000000000000000000051,);

@@ -5,8 +5,6 @@
     <string name="s_redesign_cant_hear">Karşı tarafı duyamıyor musunuz?</string>
     <string name="s_redesign_switch_normal">Arama modunu Otomatik’ten Normal’e geçirin.</string>
     <string name="s_redesign_change_mode">Arama modunu değiştir</string>
-    <string name="s_redesign_updates">Güncellemeleri kontrol et</string>
-    <string name="s_redesign_updates_detail">ezcall ve Android’i güncel tutun.</string>
     <string name="s_redesign_report_telegram">Günlüğü Telegram’da bizimle paylaşın.</string>
     <string name="s_redesign_pairing_nearby">Telefonları birbirine yakın tutun ve Bluetooth’u açık bırakın.</string>
     <string name="s_redesign_messages_contacts">Mesajlar ve kişiler</string>

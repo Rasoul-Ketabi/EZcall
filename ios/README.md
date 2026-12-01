@@ -16,10 +16,12 @@ Run the shared wire fixture against the Swift code and CryptoKit on macOS.
 ```sh
 check_dir="$(mktemp -d)"
 xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/Checks/WireCheck.swift -o "$check_dir/wire-check"
-"$check_dir/wire-check" tests/protocol-v1.json
+"$check_dir/wire-check" tests/protocol-v1.json tests/protocol-scenario.json
 ```
 
 Run the call-routing source checks from the repository root with `swift ios/Checks/CallRoutingCheck.swift`.
+
+Run the shared `ezcall` scheme's UI tests with Product → Test on an iPhone simulator. CI exercises the offline pairing and scanner UI in English and Persian. The **Build ezcall IPA** workflow prepares the unsigned IPA on manual runs. Enable the optional `provenance` input on the default branch to attest that IPA and verify it with `gh attestation verify <ipa> --repo ehsatn/EZcall`.
 
 1. Complete the setup guide in ezcall on Android and show the Bluetooth pairing QR. On iPhone, scan the code in ezcall and finish the notification and call-audio permission screens.
 2. Tap the gear at the top left of **Calls** and use **Test Connection**. Use the bottom tabs to switch between **Calls**, **Contacts**, **Keypad** and **Messages**. If the link stays down, Calls shows its status at the top of the list.
