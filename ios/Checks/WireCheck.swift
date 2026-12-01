@@ -82,6 +82,19 @@ struct WireCheck {
         for malformed in ["0000aabb", "0002aabb", "0003aabb", "0001aa"] {
             try check(try AudioSeal.splitPair(hex(malformed)) == nil, "iOS rejects an invalid audio pair")
         }
+        var lan = try LanAudioProof(key: audioKey)
+        let probe = try lan.packet(time: 1_000, echo: 0)
+        try check(try probe == hex("060500000000e7389dbffab8ef0fb434879184f60650b2c45e82535cf4d20b7f5a20c042c99f"),
+                  "iPhone Wi-Fi probe agrees with Android")
+        let reply = try hex("06050000000047376eefd1b3f4fc392608bf64c0b988961d7a3622090d663aea13a69cc6279a")
+        var tamperedReply = reply
+        tamperedReply[tamperedReply.index(before: tamperedReply.endIndex)] ^= 1
+        try check(lan.read(tamperedReply) == nil, "Tampered Wi-Fi proof is rejected")
+        let openedReply = lan.read(reply)
+        try check(openedReply?.time == 2_900 && openedReply?.echo == 1_000, "Android Wi-Fi proof opens on iPhone")
+        try check(lan.read(reply) == nil && lan.read(probe) == nil, "Wi-Fi proofs reject replays and reflections")
+        try check(LanAudioProof.fresh(100, now: 749) && !LanAudioProof.fresh(100, now: 750),
+                  "Wi-Fi round-trip proof expires at 650 ms")
         let stale = RelayCall(id: "past", address: "1", date: 1, state: .active, simulated: nil, test_audio_confirmation: nil)
         let current = RelayCall(id: "current", address: "2", date: 2, state: .active, simulated: nil, test_audio_confirmation: nil)
         let message = RelaySMS(id: "sms", address: "1", body: "test", date: 1, direction: "in")

@@ -28,12 +28,15 @@ internal class ReceiverAudio(
     private val onTestDetail: ((String) -> Unit)? = null,
     private val onTestPlayedPacket: ((Long) -> Unit)? = null,
     private val testLog: AudioTestLog? = null,
-    private val echoSequence: Long? = null
+    private val echoSequence: Long? = null,
+    paired: Boolean = false
 ) {
     private data class Packet(val bytes: ByteArray, val sequence: Long?)
 
     // Give the finite test cue room to arrive while Android opens the audio route.
-    private val downlink = ArrayBlockingQueue<Packet>(if (echoSequence != null) 16 else 5)
+    private val testDownlink = if (echoSequence != null || testLog != null)
+        ArrayBlockingQueue<Packet>(if (echoSequence != null) 16 else 5) else null
+    private val live = if (testDownlink == null) AdaptiveSpeechPlayback(paired) else null
     @Volatile private var running = true
 
     init {
@@ -47,17 +50,24 @@ internal class ReceiverAudio(
     }
 
     fun offer(bytes: ByteArray, sequence: Long?): Boolean {
+        live?.let { return it.offer(bytes, sequence) }
+        val queue = checkNotNull(testDownlink)
         val packet = Packet(bytes, sequence)
-        if (downlink.offer(packet)) return false
-        val dropped = downlink.poll() != null
-        downlink.offer(packet)
+        if (queue.offer(packet)) return false
+        val dropped = queue.poll() != null
+        queue.offer(packet)
         return dropped
     }
 
     fun close() {
         running = false
-        downlink.clear()
+        testDownlink?.clear()
+        live?.clear()
     }
+
+    fun discardPlayback() { live?.clear() }
+
+    fun playbackSummary() = live?.report()
 
     private fun play() {
         routing.get()
@@ -84,11 +94,17 @@ internal class ReceiverAudio(
         try {
             var decoder: Opus.Decoder? = Opus.Decoder()
             try {
-                sink.setStartThresholdInFrames(minOf(sink.bufferSizeInFrames, Opus.FRAME_SAMPLES * 3))
+                val startFrames = if (live == null) 3 else 1
+                sink.setStartThresholdInFrames(minOf(sink.bufferSizeInFrames, Opus.FRAME_SAMPLES * startFrames))
                 sink.play()
                 check(sink.playState == AudioTrack.PLAYSTATE_PLAYING)
                 onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=${sink.startThresholdInFrames} frames")
                 onPlaying()
+                if (live != null) {
+                    playLive(sink, checkNotNull(decoder), live)
+                    return
+                }
+                val downlink = checkNotNull(testDownlink)
                 var pcmWritten = false
                 while (running) {
                     if (testLog != null) {
@@ -156,9 +172,74 @@ internal class ReceiverAudio(
         } finally {
             if (onTestDetail != null) {
                 val underruns = runCatching { sink.underrunCount }.getOrDefault(-1)
-                onTestDetail.invoke("AudioTrack totals: decoded=$decodedFrames emptyDecodes=$emptyDecodes PCM writes=$writtenFrames underruns=$underruns silent=$silentPlaybackFrames peak=$playbackPeak/32768")
+                if (live == null) {
+                    onTestDetail.invoke("AudioTrack totals: decoded=$decodedFrames emptyDecodes=$emptyDecodes PCM writes=$writtenFrames underruns=$underruns silent=$silentPlaybackFrames peak=$playbackPeak/32768")
+                } else {
+                    onTestDetail.invoke("AudioTrack totals: underruns=$underruns")
+                }
             }
             sink.release()
+        }
+    }
+
+    private fun playLive(sink: AudioTrack, decoder: Opus.Decoder, buffer: AdaptiveSpeechPlayback) {
+        val concealment = SpeechConcealment()
+        var writtenSamples = 0L
+        var headAdvancedAt = SystemClock.elapsedRealtime()
+        var previousHead = 0L
+        val nativeReserve = maxOf(Opus.FRAME_SAMPLES, sink.startThresholdInFrames - 1)
+        var decoded = 0
+        var empty = 0
+        var patched = 0
+        try {
+            while (running) {
+                val head = sink.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
+                val now = SystemClock.elapsedRealtime()
+                if (head != previousHead) {
+                    previousHead = head
+                    headAdvancedAt = now
+                }
+                // Pull from the Bluetooth queue close to the playout deadline, using the device's audio clock.
+                val pending = (writtenSamples - head) and 0xFFFF_FFFFL
+                if (pending > nativeReserve) {
+                    check(now - headAdvancedAt < 1_000) { "Call playback position stalled" }
+                    val wait = (pending - nativeReserve) * 1_000 / Opus.SAMPLE_RATE
+                    Thread.sleep(wait.coerceIn(2, 8))
+                    continue
+                }
+                val pcm = when (val tick = buffer.next(atDeadline = pending <= Opus.FRAME_SAMPLES / 4)) {
+                    is SpeechTick.Frame -> {
+                        val real = decoder.decode(tick.bytes, outputWaitUs = 6_000)
+                        if (real == null || real.isEmpty()) {
+                            empty++
+                            concealment.gap()?.also { patched++ }
+                        } else {
+                            decoded++
+                            concealment.audio(real)
+                        }
+                    }
+                    SpeechTick.Missing -> concealment.gap()?.also { patched++ }
+                    SpeechTick.Waiting -> {
+                        Thread.sleep(3)
+                        continue
+                    }
+                    null -> {
+                        concealment.reset()
+                        headAdvancedAt = now
+                        Thread.sleep(4)
+                        continue
+                    }
+                } ?: continue
+                var offset = 0
+                while (running && offset < pcm.size) {
+                    val count = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                    check(count > 0) { "Call playback write failed ($count)" }
+                    offset += count
+                }
+                writtenSamples += offset / 2
+            }
+        } finally {
+            onTestDetail?.invoke("Live AudioTrack: decoded=$decoded empty=$empty repaired=$patched samples=$writtenSamples")
         }
     }
 

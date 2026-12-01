@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
@@ -29,11 +30,12 @@ internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Bu
 internal class CallAudio(private val context: Context, private val events: Events) {
     interface Events {
         fun onAudioStatus(status: Status)
-        fun onAudioStarted(callId: String, key: ByteArray, uplink: Boolean, pairFrames: Boolean)
-        fun onAudioStopped(callId: String, reason: String?)
-        fun onAudioPacket(packet: ByteArray)
-        fun onUplinkCheck(result: Int, mode: Int)
-        fun onTrialMode(id: Int, mode: Int)
+        fun onAudioStarted(attempt: Int, key: ByteArray)
+        fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
+        fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
+        fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray)
+        fun onUplinkCheck(attempt: Int, result: Int, mode: Int)
+        fun onTrialMode(attempt: Int, id: Int, mode: Int)
     }
 
     enum class Status(val wire: String) { NONE("none"), LISTEN("listen"), TWO_WAY("two_way") }
@@ -43,56 +45,53 @@ internal class CallAudio(private val context: Context, private val events: Event
         ArrayBlockingQueue(AudioBridge.LIVE_QUEUE_FRAMES), ThreadPoolExecutor.DiscardOldestPolicy())
     @Volatile private var link: Link? = null
     @Volatile private var stream: Stream? = null
-    private var callMode: Pair<String, Boolean>? = null
     @Volatile var status = Status.NONE
         private set
 
-    private class Stream(val callId: String, val payloadLimit: Int, val pairFrames: Boolean) {
+    private class Stream(val callId: String, val attempt: Int, val payloadLimit: Int) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
+        val uplink = BleAudioReception()
+        val expiredUplink = AtomicInteger()
         var encoder: Opus.Encoder? = null
         var decoder: Opus.Decoder? = null
-        var pendingFrame: ByteArray? = null
+        @Volatile var readiness = 0
+        @Volatile var activeReadiness = 0
         var open = true
     }
 
     fun connect(launch: Boolean) = post { ensureLink(launch) }
 
-    fun begin(callId: String, payloadLimit: Int, pairFrames: Boolean, trial: RealCallAudioTest.Trial? = null) = post {
+    fun begin(callId: String, attempt: Int, payloadLimit: Int, normal: Boolean,
+              trial: RealCallAudioTest.Trial?) = post {
         endStream(null)
         val current = ensureLink(launch = true)
         if (current == null) {
-            events.onAudioStopped(callId, "Call audio isn't running on Android. Set it up in ezcall on Android.")
+            events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
-        val next = Stream(callId, payloadLimit, pairFrames)
-        stream = next
+        stream = Stream(callId, attempt, payloadLimit)
         try {
-            val normal = callMode?.takeIf { it.first == callId }?.second
-                ?: trial?.let { it.mode == RealCallAudioTest.Mode.NORMAL } ?: Setup.useNormalCallMode(context)
-            callMode = callId to normal
-            if (trial == null) {
-                val mode = if (normal) byteArrayOf(AudioBridge.START_NORMAL_MODE.toByte()) else ByteArray(0)
-                AudioBridge.write(current.output, AudioBridge.START, mode)
-            } else {
-                val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
-                AudioBridge.write(current.output, AudioBridge.START_TRIAL, AudioBridge.trialPayload(trial.id, mode))
-            }
+            val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
+            val payload = if (trial == null) byteArrayOf(mode.toByte()) else AudioBridge.trialPayload(trial.id, mode)
+            AudioBridge.write(current.output, if (trial == null) AudioBridge.START else AudioBridge.START_TRIAL,
+                AudioBridge.tagged(attempt, payload))
         } catch (_: IOException) {
             drop(current)
         }
     }
 
-    fun end(reason: String? = null, replacingAfterRecovery: Boolean = false) =
-        post { endStream(reason, replacingAfterRecovery) }
+    fun end(reason: String? = null) = post { endStream(reason) }
 
-    fun setReceiverReady(ready: Boolean, recovering: Boolean = false) = post {
+    fun setReceiverReady(readiness: Int) = post {
         val current = link ?: return@post
         val audio = stream ?: return@post
-        if (!ready) synchronized(audio) { audio.pendingFrame = null }
+        synchronized(audio) {
+            audio.readiness = readiness
+            audio.activeReadiness = 0
+        }
         try {
-            val state = if (recovering) AudioBridge.RECEIVER_RECOVERING else if (ready) 1 else 0
-            AudioBridge.write(current.output, AudioBridge.RECEIVER_READY, byteArrayOf(state.toByte()))
+            AudioBridge.write(current.output, AudioBridge.RECEIVER_READY, AudioBridge.tagged(readiness))
         } catch (_: IOException) {
             drop(current)
         }
@@ -100,7 +99,7 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun sendDtmf(callId: String, digit: Char) = post {
         val current = link ?: return@post
-        if (stream?.callId != callId) return@post
+        if (stream?.let { it.callId == callId && it.activeReadiness > 0 } != true) return@post
         try {
             AudioBridge.write(current.output, AudioBridge.DTMF, byteArrayOf(digit.code.toByte()))
         } catch (_: IOException) {
@@ -109,8 +108,14 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     fun receive(packet: ByteArray) {
+        val receivedAt = SystemClock.elapsedRealtime()
         val current = stream ?: return
-        decoding.execute { decode(current, packet) }
+        val readiness = current.activeReadiness.takeIf { it > 0 } ?: return
+        synchronized(current.seal) {
+            val payload = current.seal.open(packet) ?: return
+            current.uplink.record(Wire.AudioSeal.sequence(packet))
+            decoding.execute { decode(current, readiness, payload, receivedAt) }
+        }
     }
 
     fun close() {
@@ -136,21 +141,36 @@ internal class CallAudio(private val context: Context, private val events: Event
     private fun read(current: Link) {
         try {
             while (true) {
-                val (type, payload) = AudioBridge.read(current.input)
+                val (type, frame) = AudioBridge.read(current.input)
+                val (attempt, payload) = AudioBridge.untag(frame) ?: continue
+                val audio = stream?.takeIf { it.attempt == attempt && link === current } ?: continue
                 when (type) {
-                    AudioBridge.STARTED -> post { if (link === current) started(payload) }
-                    AudioBridge.PCM -> if (link === current) encode(payload)
-                    AudioBridge.TRIAL_MODE -> if (link === current) {
-                        AudioBridge.readTrial(payload)?.let { (id, mode) -> events.onTrialMode(id, mode) }
+                    AudioBridge.STARTED -> post { if (stream === audio) started(audio, payload) }
+                    AudioBridge.PCM -> AudioBridge.untag(payload)?.let { (readiness, pcm) ->
+                        encode(audio, readiness, pcm)
                     }
-                    AudioBridge.UPLINK_CHECK -> if (link === current && payload.size == 2) {
-                        val mode = payload[1].toInt()
-                        if (mode == AudioBridge.MODE_REDIRECT || mode == AudioBridge.MODE_IN_CALL) {
-                            events.onUplinkCheck(payload[0].toInt(), mode)
+                    AudioBridge.ROUTE_ACTIVE -> {
+                        val (readiness, mode) = AudioBridge.untag(payload) ?: continue
+                        val route = mode.singleOrNull()?.toInt() ?: continue
+                        if (route != AudioBridge.MODE_IN_CALL && route != AudioBridge.MODE_REDIRECT) continue
+                        synchronized(audio) {
+                            if (readiness == 0 || audio.readiness != readiness) return@synchronized
+                            audio.activeReadiness = readiness
+                            events.onRouteActive(attempt, readiness, route)
                         }
                     }
-                    AudioBridge.ERROR -> post {
-                        if (link === current) endStream(String(payload, Charsets.UTF_8).take(160))
+                    AudioBridge.TRIAL_MODE -> AudioBridge.readTrial(payload)?.let { (id, mode) ->
+                        events.onTrialMode(attempt, id, mode)
+                    }
+                    AudioBridge.UPLINK_CHECK -> if (payload.size == 2) {
+                        val mode = payload[1].toInt()
+                        if (mode == AudioBridge.MODE_REDIRECT || mode == AudioBridge.MODE_IN_CALL) {
+                            events.onUplinkCheck(attempt, payload[0].toInt(), mode)
+                        }
+                    }
+                    AudioBridge.ERROR, AudioBridge.ROUTE_FAILED -> post {
+                        if (stream === audio) endStream(String(payload, Charsets.UTF_8).take(160),
+                            routeFailed = type == AudioBridge.ROUTE_FAILED)
                     }
                 }
             }
@@ -162,14 +182,11 @@ internal class CallAudio(private val context: Context, private val events: Event
         }
     }
 
-    private fun started(payload: ByteArray) {
-        val current = stream ?: return
+    private fun started(current: Stream, payload: ByteArray) {
         val active = payload.firstOrNull()?.toInt() ?: 0
         synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
-                // Keep paired notifications small enough to avoid splitting over a 251-byte BLE data link.
-                val frameLimit = if (current.pairFrames) minOf(96, (current.payloadLimit - 2) / 2) else current.payloadLimit
-                current.encoder = runCatching { Opus.Encoder(frameLimit) }.getOrNull()
+                current.encoder = runCatching { Opus.Encoder(current.payloadLimit) }.getOrNull()
             }
             if (active and AudioBridge.UPLINK != 0) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
         }
@@ -177,41 +194,42 @@ internal class CallAudio(private val context: Context, private val events: Event
             endStream("Android couldn't start the Opus codec.")
             return
         }
-        events.onAudioStarted(current.callId, current.key.copyOf(), uplink = true, pairFrames = current.pairFrames)
+        events.onAudioStarted(current.attempt, current.key.copyOf())
     }
 
-    private fun encode(pcm: ByteArray) {
-        val current = stream ?: return
+    private fun encode(current: Stream, readiness: Int, pcm: ByteArray) {
         val packets = synchronized(current) {
-            if (!current.open) return
-            val frames = runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
-            if (current.pairFrames) frames.mapNotNull { frame ->
-                val first = current.pendingFrame
-                current.pendingFrame = if (first == null) frame else null
-                first?.let { Wire.AudioSeal.pair(it, frame) }
-            } else frames
+            if (!current.open || readiness == 0 || current.readiness != readiness) return
+            runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
         }
-        for (packet in packets) events.onAudioPacket(current.seal.seal(packet))
+        for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet))
     }
 
-    private fun decode(current: Stream, packet: ByteArray) {
-        val payload = current.seal.open(packet) ?: return
+    private fun decode(current: Stream, readiness: Int, payload: ByteArray, receivedAt: Long) {
+        if (current.activeReadiness != readiness) return
         val pcm = synchronized(current) {
-            if (!current.open) return
+            if (!current.open || current.uplinkExpired(receivedAt)) return
             runCatching { current.decoder?.decode(payload) }.getOrNull()
         } ?: return
         val output = link?.output ?: return
         synchronized(output) {
-            if (stream === current) runCatching { AudioBridge.write(output, AudioBridge.PCM, pcm) }
+            if (stream === current && current.activeReadiness == readiness && !current.uplinkExpired(receivedAt)) {
+                runCatching { AudioBridge.write(output, AudioBridge.PCM, AudioBridge.tagged(readiness, pcm)) }
+            }
         }
     }
 
-    private fun endStream(reason: String?, replacingAfterRecovery: Boolean = false) {
+    private fun Stream.uplinkExpired(receivedAt: Long): Boolean {
+        if (SystemClock.elapsedRealtime() - receivedAt < AudioBridge.LIVE_QUEUE_MS) return false
+        expiredUplink.incrementAndGet()
+        return true
+    }
+
+    private fun endStream(reason: String?, routeFailed: Boolean = false) {
         val current = stream ?: return
         stream = null
         link?.let {
-            val payload = if (replacingAfterRecovery) byteArrayOf(AudioBridge.STOP_FOR_RECOVERY.toByte()) else ByteArray(0)
-            runCatching { AudioBridge.write(it.output, AudioBridge.STOP, payload) }
+            runCatching { AudioBridge.write(it.output, AudioBridge.STOP) }
         }
         synchronized(current) {
             current.open = false
@@ -220,7 +238,8 @@ internal class CallAudio(private val context: Context, private val events: Event
             current.encoder = null
             current.decoder = null
         }
-        events.onAudioStopped(current.callId, reason)
+        events.onAudioStopped(current.attempt, reason, routeFailed,
+            "Call uplink RX: ${current.uplink.report(20)}, expired before helper=${current.expiredUplink.get()}")
     }
 
     private fun drop(current: Link) {
@@ -260,12 +279,6 @@ internal class CallAudio(private val context: Context, private val events: Event
         /** Keeps the SIM call in Telecom's normal mode, for phones whose audio hardware drops the receiver's voice
          * in call redirect mode. Applies from the next call. */
         fun normalCallMode(context: Context) = prefs(context).getBoolean("normal_call_mode", false)
-
-        fun useNormalCallMode(context: Context) = normalCallMode(context) ||
-            UplinkHealth.prefersNormal(UplinkHealth.confirmed(context, redirect = true),
-                UplinkHealth.confirmed(context, redirect = false),
-                UplinkHealth.heard(context, RealCallAudioTest.Mode.REDIRECT),
-                UplinkHealth.heard(context, RealCallAudioTest.Mode.NORMAL))
 
         fun setNormalCallMode(context: Context, enabled: Boolean) {
             prefs(context).edit().putBoolean("normal_call_mode", enabled).apply()

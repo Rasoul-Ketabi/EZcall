@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_real_audio_title">Test a real call</string>
-    <string name="s_real_audio_redirect">Redirect (Automatic)</string>
+    <string name="s_real_audio_redirect">Redirect</string>
     <string name="s_real_audio_third_phone">Needs a third phone.</string>
     <string name="s_real_audio_dial">From a third phone, call this Sender’s SIM number and answer on the paired Receiver.\n\nYou can also dial the third phone from ezcall on the Receiver.</string>
     <string name="s_real_audio_instructions">Choose an audio mode, then place a call.\n\n%1$s\n\nKeep the Sender out of earshot. Take turns speaking on the Receiver and the third phone. Hang up and return here to record who could hear clearly.</string>

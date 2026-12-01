@@ -189,8 +189,8 @@
     <string name="s_audio_mode">Call audio mode</string>
     <string name="s_audio_mode_auto">Automatic</string>
     <string name="s_audio_mode_normal">Normal call mode</string>
-    <string name="s_audio_mode_retry_normal">If a call won’t connect, switch to %1$s and try again.</string>
-    <string name="s_audio_mode_help">Automatic prefers redirecting the call off this phone’s earpiece and microphone. If only normal call mode has been confirmed on this phone, Automatic uses that mode. You can also choose Normal call mode yourself. It silences this phone’s earpiece and leaves its microphone on. Changes apply from the next call.</string>
+    <string name="s_audio_mode_retry_normal">To keep the call in Normal when Android loses the audio route, choose %1$s.</string>
+    <string name="s_audio_mode_help">Automatic starts every call in Normal. If Android loses that audio route, it can try Redirect once. Normal keeps this phone’s microphone on and mutes or lowers its call volume during the relay. Changes apply from the next call.</string>
     <string name="s_audio_mode_help_label">About call audio modes</string>
     <string name="s_audio_requires_android_13">Two-way call audio requires Android 13 or later and a compatible sending phone. On this phone you can still control calls from the receiver while the sound stays here.</string>
 </resources>

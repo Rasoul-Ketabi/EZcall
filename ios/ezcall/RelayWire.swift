@@ -43,7 +43,7 @@ enum RelayWire {
     }
 }
 
-// One sealed payload per BLE audio write or notification. The audio key arrives in `audio_start`
+// One sealed payload per media datagram, BLE write or notification. The key arrives in `audio_start`
 // over the authenticated link. Skipped packets are allowed, but a sequence number is never accepted twice.
 struct AudioSeal {
     static let androidToIPhone: UInt32 = 1
@@ -96,6 +96,34 @@ struct AudioSeal {
 
     private static func nonce(_ direction: UInt32, _ sequence: UInt32) throws -> AES.GCM.Nonce {
         try AES.GCM.Nonce(data: RelayWire.bytes(direction) + Data(count: 4) + RelayWire.bytes(sequence))
+    }
+}
+
+struct LanAudioProof {
+    static let type: UInt8 = 6
+    static let interval: UInt64 = 150
+    static let timeout: UInt64 = 650
+    private var seal: AudioSeal
+
+    init(key: Data) throws {
+        seal = try AudioSeal(key: key, outgoing: 4, incoming: 3)
+    }
+
+    mutating func packet(time: UInt64, echo: UInt64) throws -> Data {
+        try Data([Self.type]) + seal.seal(RelayWire.bytes(time) + RelayWire.bytes(echo))
+    }
+
+    mutating func read(_ bytes: Data) -> (time: UInt64, echo: UInt64)? {
+        guard bytes.count == 1 + AudioSeal.overhead + 16, bytes.first == Self.type,
+              let payload = seal.open(Data(bytes.dropFirst())) else { return nil }
+        let time = payload.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        let echo = payload.suffix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
+        guard time > 0, time <= UInt64(Int64.max), echo <= UInt64(Int64.max) else { return nil }
+        return (time, echo)
+    }
+
+    static func fresh(_ time: UInt64, now: UInt64) -> Bool {
+        time > 0 && now >= time && now - time < timeout
     }
 }
 

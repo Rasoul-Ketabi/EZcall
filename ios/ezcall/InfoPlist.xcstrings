@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Send call audio directly to your paired Android over Wi-Fi." } },
+        "fa": { "stringUnit": { "state": "translated", "value": "صدای تماس را مستقیم از طریق وای‌فای به گوشی اندرویدی جفت‌شده بفرستید." } },
+        "ar": { "stringUnit": { "state": "translated", "value": "أرسل صوت المكالمة مباشرةً إلى هاتف Android المقترن عبر Wi-Fi." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Envía el audio de las llamadas directamente a tu Android vinculado por Wi-Fi." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Envoyez le son des appels directement à votre appareil Android associé via le Wi-Fi." } },
+        "it": { "stringUnit": { "state": "translated", "value": "Invia l’audio delle chiamate direttamente al dispositivo Android abbinato via Wi-Fi." } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Arama sesini Wi-Fi üzerinden doğrudan eşlenen Android telefonunuza gönderin." } }
+      }
+    },
     "NSContactsUsageDescription": {
       "extractionState": "manual",
       "localizations": {

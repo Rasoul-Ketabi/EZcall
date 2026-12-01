@@ -41,7 +41,7 @@ internal class BleReceiver(
     private val realCallLog: () -> AudioTestLog?
 ) {
     private data class Frame(val bytes: ByteArray, val diagnostic: String?, val queuedAt: Long)
-    private data class MicrophonePacket(val bytes: ByteArray, val expiresAt: Long)
+    private data class MicrophonePacket(val bytes: ByteArray, val expiresAt: Long, val readyAt: Long)
     private var active = false
     private var scanner: BluetoothLeScanner? = null
     private var scan: ScanCallback? = null
@@ -103,14 +103,14 @@ internal class BleReceiver(
         }
     }
 
-    fun sendAudio(packet: ByteArray, expiresAt: Long): Boolean {
+    fun sendAudio(packet: ByteArray, expiresAt: Long, readyAt: Long): Boolean {
         if (!ready || audioRx == null || packet.size > maxAudioWrite) return false
         // Keep up to 60 ms of speech across bursts of GATT write callbacks.
         if (microphonePackets.size == 3) {
             microphonePackets.removeFirst()
             (testLog() ?: realCallLog())?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED)
         }
-        microphonePackets.addLast(MicrophonePacket(packet, expiresAt))
+        microphonePackets.addLast(MicrophonePacket(packet, expiresAt, readyAt))
         if (writing == null && frames.isEmpty()) writeNextMicrophonePacket()
         return ready
     }
@@ -158,7 +158,8 @@ internal class BleReceiver(
             realCallLog()?.add(detail)
             Log.d("EzcallReceiver", detail)
         }
-        val packet = microphonePackets.removeFirstOrNull()?.bytes ?: return
+        val pending = microphonePackets.removeFirstOrNull() ?: return
+        val packet = pending.bytes
         val target = audioRx ?: return
         val gatt = peer ?: return
         val log = testLog()
@@ -167,6 +168,7 @@ internal class BleReceiver(
         val status = runCatching { write(gatt, target, packet, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE) }
             .getOrDefault(BluetoothStatusCodes.ERROR_UNKNOWN)
         if (status == BluetoothStatusCodes.SUCCESS) {
+            diagnostics?.bleUplinkQueue?.record(writeStarted - pending.readyAt)
             writing = target
             microphoneSequence = if (log != null) Wire.AudioSeal.sequence(packet) else -1L
             log?.track(AudioTestMetric.UPLINK_WRITE_SUBMITTED, microphoneSequence)
@@ -419,8 +421,8 @@ internal class BleReceiver(
                 secret = used
                 candidate = keys.next
             }
-            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1"}"""
-                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1"}"""
+            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
+                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
             enqueue(keys.seal(ready.toByteArray()))
             return
         }

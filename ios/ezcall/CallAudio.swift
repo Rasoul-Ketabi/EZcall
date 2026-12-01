@@ -30,7 +30,7 @@ final class CallAudio: @unchecked Sendable {
     private let source: AVAudioSourceNode
     private let routeChanged: @Sendable () -> Void
     private let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
-    private let send: @Sendable (Data) -> Void
+    private let send: @Sendable (Data, UUID) -> Void
     private var receiver: AudioSeal
     // Used only on the microphone tap thread.
     private var sender: AudioSeal
@@ -51,7 +51,7 @@ final class CallAudio: @unchecked Sendable {
 
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, senderDtmf: Bool, routeChanged: @escaping @Sendable () -> Void,
          microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)? = nil,
-         send: @escaping @Sendable (Data) -> Void) throws {
+         send: @escaping @Sendable (Data, UUID) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
                                       channels: 1, interleaved: false) else { throw CallAudioError.format }
         var description = AudioStreamBasicDescription(
@@ -94,7 +94,7 @@ final class CallAudio: @unchecked Sendable {
     }
 
     /// Starts playback and capture. CallKit calls this once it activates the audio session.
-    func start() throws {
+    func start(activation: UUID, onMicrophoneReady: @escaping @Sendable () -> Void) throws {
         guard !running else { return }
         if uplink {
             let input = engine.inputNode
@@ -111,8 +111,16 @@ final class CallAudio: @unchecked Sendable {
                 converter.primeMethod = .none
                 resampler = converter
             }
+            let firstTap = OSAllocatedUnfairLock(initialState: true)
             input.installTap(onBus: 0, bufferSize: 480, format: format) { [weak self] buffer, _ in
-                self?.capture(buffer)
+                guard let self, buffer.frameLength > 0 else { return }
+                let first = firstTap.withLock {
+                    let wasFirst = $0
+                    $0 = false
+                    return wasFirst
+                }
+                if first { onMicrophoneReady() }
+                self.capture(buffer, activation: activation)
             }
         }
         if !attached {
@@ -160,15 +168,20 @@ final class CallAudio: @unchecked Sendable {
     }
 
     /// Opens one notification from Android and queues its audio. Called on the main thread.
-    func receive(_ packet: Data) {
-        guard let payload = receiver.open(packet) else { return }
+    func receive(_ packet: Data) -> UInt32? {
+        guard let payload = receiver.open(packet) else { return nil }
         if pairFrames {
-            guard let (first, second) = AudioSeal.splitPair(payload) else { return }
+            guard let (first, second) = AudioSeal.splitPair(payload) else { return nil }
             decode(first)
             decode(second)
         } else {
             decode(payload)
         }
+        return packet.dropFirst().prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+    }
+
+    var playbackCounters: (underruns: Int, trims: Int) {
+        playback.withLockUnchecked { ($0.underruns, $0.trims) }
     }
 
     private func decode(_ payload: Data) {
@@ -189,7 +202,7 @@ final class CallAudio: @unchecked Sendable {
         playback.withLockUnchecked { $0.push(frames) }
     }
 
-    private func capture(_ buffer: AVAudioPCMBuffer) {
+    private func capture(_ buffer: AVAudioPCMBuffer, activation: UUID) {
         if let microphoneEvent {
             let now = ContinuousClock.now
             if let lastMicrophoneTap {
@@ -222,7 +235,7 @@ final class CallAudio: @unchecked Sendable {
         while !muted && pending.count - offset >= Self.frameLength {
             if let packet = encode(pending[offset..<(offset + Self.frameLength)]),
                let sealed = try? sender.seal(packet) {
-                send(sealed)
+                send(sealed, activation)
             }
             offset += Self.frameLength
         }
@@ -303,6 +316,12 @@ struct CallAudioReport {
     private let started: ContinuousClock.Instant
     private var events: [String] = []
     private var bluetoothBlockedAt: ContinuousClock.Instant?
+    private var queueBuckets = Array(repeating: 0, count: 201)
+    private var queueCount = 0
+    private var queueMaximum = 0
+    private var lastSequence: UInt32?
+    private var downlinkReceived = 0
+    private var downlinkMissing = 0
     var encoded = 0
     var submitted = 0
     var expired = 0
@@ -331,9 +350,44 @@ struct CallAudioReport {
         if gap >= 60 { add("Bluetooth write paused for \(gap)ms", at: time) }
     }
 
+    mutating func recordUplinkQueue(from readyAt: ContinuousClock.Instant, to submittedAt: ContinuousClock.Instant) {
+        let age = max(0, Self.milliseconds(readyAt.duration(to: submittedAt)))
+        queueBuckets[min(age, queueBuckets.count - 1)] += 1
+        queueCount += 1
+        queueMaximum = max(queueMaximum, age)
+    }
+
+    mutating func recordDownlink(_ sequence: UInt32, simulated: Bool) {
+        if let lastSequence, sequence > lastSequence, !(simulated && lastSequence < 4_096 && sequence >= 4_096) {
+            downlinkMissing += Int(sequence - lastSequence - 1)
+        }
+        lastSequence = sequence
+        downlinkReceived += 1
+    }
+
+    mutating func finishDownlink(packetMs: Int, transport: String) {
+        add("\(transport) downlink RX: packetMs=\(packetMs) received=\(downlinkReceived) missingInSpan=\(downlinkMissing) missingAudioMs=\(downlinkMissing * packetMs)")
+        downlinkReceived = 0
+        downlinkMissing = 0
+        lastSequence = nil
+    }
+
+    private var uplinkQueue: String {
+        guard queueCount > 0 else { return "queueSamples=0" }
+        let rank = (queueCount * 95 + 99) / 100
+        var accumulated = 0
+        let bucket = queueBuckets.firstIndex {
+            accumulated += $0
+            return accumulated >= rank
+        } ?? queueBuckets.count - 1
+        let p95 = bucket == queueBuckets.count - 1 ? "\(bucket)+" : String(bucket)
+        return "queueSamples=\(queueCount) queueP95Ms=\(p95) queueMaxMs=\(queueMaximum)"
+    }
+
     var text: String {
-        (["ezcall iPhone Receiver real-call audio report", device, "Audio offer at \(timestamp.ISO8601Format())"] + events +
-         ["Microphone packets: encoded=\(encoded) submitted=\(submitted) expired=\(expired) overflow=\(overflow) oversized=\(oversized)"])
+        (["ezcall iPhone Receiver audio report", device, "Audio offer at \(timestamp.ISO8601Format())"] + events +
+          ["Microphone packets: encoded=\(encoded) submitted=\(submitted) expired=\(expired) overflow=\(overflow) oversized=\(oversized)",
+           "BLE uplink TX: \(uplinkQueue)"])
             .joined(separator: "\n")
     }
 

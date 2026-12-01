@@ -118,11 +118,15 @@ internal class AudioTestLog(private val role: String, val testID: String? = null
 
     operator fun contains(step: ReceiverTestStep) = step in seen
 
+    val bleUplinkQueue = BleAudioQueueDelay()
+
     fun text(title: String = "EasyCall audio test · $role") = buildString {
         appendLine(title)
         testID?.let { appendLine("Test ID: $it") }
         if (device.isNotEmpty()) appendLine(device)
         append(entries.joinToString("\n"))
+        val uplinkQueue = bleUplinkQueue.report()
+        if (uplinkQueue != "queueSamples=0") append("\nBLE uplink TX: $uplinkQueue")
         val metrics = AudioTestMetric.entries.filter { counts[it.ordinal] != 0 }
         if (metrics.isNotEmpty()) {
             append("\n\nPacket and frame totals (nonzero)")

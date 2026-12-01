@@ -27,21 +27,34 @@ class CallAudioTest {
         assertTrue(supportsPstnCallAudio(33))
     }
 
-    @Test fun automaticModeKeepsNormalOnlyWhenItAloneHasPositiveEvidence() {
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = false))
-        assertTrue(UplinkHealth.prefersNormal(redirectConfirmed = false, normalConfirmed = true))
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = false))
-        assertFalse(UplinkHealth.prefersNormal(redirectConfirmed = true, normalConfirmed = true))
+    @Test fun automaticStartsInNormalAndCanTryRedirectOnce() {
+        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null)
+        assertTrue(automatic.normal)
+        val alternate = checkNotNull(automatic.alternate())
+        assertEquals(automatic.callId, alternate.callId)
+        assertFalse(alternate.normal)
+        assertNull(alternate.alternate())
     }
 
-    @Test fun automaticModeUsesTwoWayListeningResultsAheadOfUplinkEvidence() {
-        val both = RealCallAudioTest.Result.BOTH
-        val receiverOnly = RealCallAudioTest.Result.RECEIVER_ONLY
-        assertTrue(UplinkHealth.prefersNormal(true, false, receiverOnly, both))
-        assertFalse(UplinkHealth.prefersNormal(false, true, both, receiverOnly))
-        assertFalse(UplinkHealth.prefersNormal(false, true, both, both))
-        assertFalse(UplinkHealth.prefersNormal(false, true, null, receiverOnly))
-        assertTrue(UplinkHealth.prefersNormal(false, true, null, RealCallAudioTest.Result.UNAVAILABLE))
+    @Test fun manualNormalAndGuidedTrialsNeverSwitchModes() {
+        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null)
+        assertTrue(pinned.normal)
+        assertNull(pinned.alternate())
+        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT)
+        assertFalse(redirectTrial.normal)
+        assertNull(redirectTrial.alternate())
+    }
+
+    @Test fun helperSeparatesAttemptAndReadinessFromTheMediaPayload() {
+        val pcm = byteArrayOf(1, 2, 3, 4)
+        val frame = AudioBridge.tagged(12, AudioBridge.tagged(3, pcm))
+        val (attempt, payload) = checkNotNull(AudioBridge.untag(frame))
+        val (readiness, result) = checkNotNull(AudioBridge.untag(payload))
+        assertEquals(12, attempt)
+        assertEquals(3, readiness)
+        assertArrayEquals(pcm, result)
+        assertNull(AudioBridge.untag(byteArrayOf(0, 0, 0)))
+        assertNull(AudioBridge.untag(AudioBridge.tagged(-1)))
     }
 
     @Test fun realCallTestRequiresTheSelectedRouteOnTheBoundCall() {
@@ -195,34 +208,55 @@ class CallAudioTest {
 
     @Test fun uplinkReusesTheNextFrameAfterBriefGapsAndRefillsAfterAStall() {
         val uplink = AudioBridge.UplinkPcm()
-        val queue = ArrayDeque<ByteArray>()
+        val queue = ArrayDeque<AudioBridge.QueuedPcm>()
         val first = byteArrayOf(1)
         val second = byteArrayOf(2)
         val third = byteArrayOf(3)
+        fun add(bytes: ByteArray) = queue.add(AudioBridge.QueuedPcm(bytes, 0))
+        fun poll() = uplink.poll(queue, 0)
 
-        queue.add(first)
-        queue.add(second)
-        assertNull(uplink.poll(queue))
-        queue.add(third)
-        assertArrayEquals(first, uplink.poll(queue))
-        assertArrayEquals(second, uplink.poll(queue))
-        assertArrayEquals(third, uplink.poll(queue))
-        assertNull(uplink.poll(queue))
-        queue.add(first)
-        assertArrayEquals(first, uplink.poll(queue))
+        add(first)
+        add(second)
+        assertNull(poll())
+        add(third)
+        assertArrayEquals(first, poll())
+        assertArrayEquals(second, poll())
+        assertArrayEquals(third, poll())
+        assertNull(poll())
+        add(first)
+        assertArrayEquals(first, poll())
 
-        repeat(2) { assertNull(uplink.poll(queue)) }
-        queue.add(second)
-        assertArrayEquals(second, uplink.poll(queue))
+        repeat(2) { assertNull(poll()) }
+        add(second)
+        assertArrayEquals(second, poll())
 
-        repeat(3) { assertNull(uplink.poll(queue)) }
-        queue.add(first)
-        queue.add(second)
-        assertNull(uplink.poll(queue))
-        queue.add(third)
-        assertArrayEquals(first, uplink.poll(queue))
-        assertArrayEquals(second, uplink.poll(queue))
-        assertArrayEquals(third, uplink.poll(queue))
+        repeat(3) { assertNull(poll()) }
+        add(first)
+        add(second)
+        assertNull(poll())
+        add(third)
+        assertArrayEquals(first, poll())
+        assertArrayEquals(second, poll())
+        assertArrayEquals(third, poll())
+    }
+
+    @Test fun expiredUplinkDoesNotPlayOrCountTowardTheReserve() {
+        val uplink = AudioBridge.UplinkPcm()
+        val now = 1_000L
+        val oldestFresh = now - AudioBridge.LIVE_QUEUE_MS + 1
+        val queue = ArrayDeque(listOf(
+            AudioBridge.QueuedPcm(byteArrayOf(1), oldestFresh - 1),
+            AudioBridge.QueuedPcm(byteArrayOf(2), oldestFresh),
+            AudioBridge.QueuedPcm(byteArrayOf(3), now - 20)
+        ))
+
+        assertNull(uplink.poll(queue, now))
+        assertEquals(1, uplink.expiredFrames)
+
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(4), now))
+        assertArrayEquals(byteArrayOf(2), uplink.poll(queue, now))
+        assertArrayEquals(byteArrayOf(3), uplink.poll(queue, now))
+        assertArrayEquals(byteArrayOf(4), uplink.poll(queue, now))
     }
 
     @Test fun uplinkBoostsQuietVoiceWithHeadroomForPeaks() {

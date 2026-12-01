@@ -15,6 +15,7 @@
         AA0000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* Assets.xcassets */; };
         AA0000000000000000000008 /* CallBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* CallBridge.swift */; };
         AA0000000000000000000009 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A /* CallAudio.swift */; };
+        C71000000000000000000001 /* LanAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* LanAudio.swift */; };
         AA000000000000000000000A /* MessagesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* MessagesViews.swift */; };
         AA000000000000000000000B /* SharedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001C /* SharedViews.swift */; };
         AA000000000000000000000C /* InCallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001D /* InCallView.swift */; };
@@ -74,6 +75,7 @@
         AA0000000000000000000018 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
         AA0000000000000000000019 /* CallBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallBridge.swift; sourceTree = "<group>"; };
         AA000000000000000000001A /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
+        C71000000000000000000002 /* LanAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanAudio.swift; sourceTree = "<group>"; };
         AA000000000000000000001B /* MessagesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesViews.swift; sourceTree = "<group>"; };
         AA000000000000000000001C /* SharedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedViews.swift; sourceTree = "<group>"; };
         AA000000000000000000001D /* InCallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InCallView.swift; sourceTree = "<group>"; };
@@ -124,6 +126,7 @@
                 AA0000000000000000000015 /* ScannerSheet.swift */,
                 AA0000000000000000000019 /* CallBridge.swift */,
                 AA000000000000000000001A /* CallAudio.swift */,
+                C71000000000000000000002 /* LanAudio.swift */,
                 AA000000000000000000001B /* MessagesViews.swift */,
                 AA000000000000000000001C /* SharedViews.swift */,
                 AA000000000000000000001D /* InCallView.swift */,
@@ -259,6 +262,7 @@
                 AA0000000000000000000005 /* ScannerSheet.swift in Sources */,
                 AA0000000000000000000008 /* CallBridge.swift in Sources */,
                 AA0000000000000000000009 /* CallAudio.swift in Sources */,
+                C71000000000000000000001 /* LanAudio.swift in Sources */,
                 AA000000000000000000000A /* MessagesViews.swift in Sources */,
                 AA000000000000000000000B /* SharedViews.swift in Sources */,
                 AA000000000000000000000C /* InCallView.swift in Sources */,
@@ -304,7 +308,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 53;
+                CURRENT_PROJECT_VERSION = 56;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -317,7 +321,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 53;
+                CURRENT_PROJECT_VERSION = 56;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.31;
                 SWIFT_COMPILATION_MODE = wholemodule;
