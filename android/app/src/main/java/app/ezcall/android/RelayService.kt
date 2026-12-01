@@ -753,7 +753,7 @@ internal class RelayService : Service() {
             .put("audio_route", true)
             .put("audio_route_v2", true)
             .put("active_call_id", (simulatedCall ?: call?.takeUnless { it.id == handsetAudioCall || it.state == "ended" })?.id.orEmpty())
-            .put("audio", (callAudio?.status ?: CallAudio.Status.NONE).wire)
+            .put("audio", advertisedAudioMode().wire)
             .put("texts", texts)
             .put("incremental_sync", true)
             .put("sms_status", true)
@@ -1296,6 +1296,8 @@ internal class RelayService : Service() {
             call != null || usingNativeCalls && nativeCalls.busy() || waiting != null ||
                 canceledNativeDial?.let { SystemClock.elapsedRealtime() < it.deadline } == true -> sendCallError(id, "Finish the current call on Android first.", receiver)
             !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.", receiver)
+            advertisedAudioMode() != CallAudio.Status.TWO_WAY ->
+                sendCallError(id, "Enable Two-way Call Audio in EasyCall on the sending Android to make calls.", receiver)
             else -> {
                 val extras = runCatching {
                     val sender = SenderSim(this)
@@ -1337,6 +1339,9 @@ internal class RelayService : Service() {
 
     private fun controlAllowed(name: String) =
         Feature.CALLS.active(this) && Feature.CONTROL.active(this) && hasPermission(name)
+
+    private fun advertisedAudioMode() =
+        callAudio?.status?.takeIf { CallAudio.Setup.enabled(this) } ?: CallAudio.Status.NONE
 
     private fun sendCallError(id: String, message: String, receiver: String? = owner.claim?.takeIf { it.call == id }?.receiver) {
         transport?.sendTo(receiver, PhoneData.packet("call_error", id).put("message", message))

@@ -1937,9 +1937,20 @@ open class ReceiverActivity : AppCompatActivity() {
             microphone { allowed ->
                 if (dialog.isShowing) {
                     submitting = false
-                    request = ReceiverService.current?.dial(number, allowed, sim)
-                    if (request == null) failure = getString(R.string.r_dial_failed)
-                    else request?.let { startActivity(receiverCallScreen(it, number, contact?.takeIf { input.text.toString() == initial })) }
+                    val relay = ReceiverService.current
+                    val audioIssue = relay?.outgoingAudioIssue(allowed)
+                    if (audioIssue != null) {
+                        failure = getString(audioIssue)
+                        if (audioIssue == R.string.r_dial_microphone_needed && !shouldShowRequestPermissionRationale(permission.RECORD_AUDIO)) {
+                            MaterialAlertDialogBuilder(this).setMessage(audioIssue)
+                                .setPositiveButton(R.string.ez_settings) { _, _ -> openAppSettings() }
+                                .setNegativeButton(android.R.string.cancel, null).show()
+                        }
+                    } else {
+                        request = relay?.dial(number, allowed, sim)
+                        if (request == null) failure = getString(R.string.r_dial_failed)
+                        else request?.let { startActivity(receiverCallScreen(it, number, contact?.takeIf { input.text.toString() == initial })) }
+                    }
                     updateActions()
                 }
             }
@@ -1967,11 +1978,12 @@ open class ReceiverActivity : AppCompatActivity() {
                 state.inCall != null || state.pendingCall -> R.string.r_finish_other_call
                 carrier && state.phoneTools?.optBoolean("phone_allowed") != true -> R.string.ez_tools_phone_opt_in
                 !carrier && !state.canDial -> R.string.r_call_control_needed
+                !carrier && state.audioMode != "two_way" -> R.string.r_dial_two_way_needed
                 else -> 0
             }
             val status = if (reason != 0) getString(reason) else failure.orEmpty()
             dialStatus.isVisible = status.isNotBlank()
-            dialStatus.setTextColor(color(if (reason == 0 && failure != null) androidx.appcompat.R.attr.colorError
+            dialStatus.setTextColor(color(if (reason == R.string.r_dial_two_way_needed || reason == 0 && failure != null) androidx.appcompat.R.attr.colorError
                 else MaterialR.attr.colorOnSurfaceVariant))
             dialStatus.updateText(status)
             simPicker.render(reason == 0)

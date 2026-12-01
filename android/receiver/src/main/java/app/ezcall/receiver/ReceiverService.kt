@@ -438,8 +438,15 @@ internal class ReceiverService : Service() {
         return send("call_dtmf", callID, JSONObject().put("digit", digit.toString()))
     }
 
+    fun outgoingAudioIssue(allowMic: Boolean): Int? =
+        requiredCallAudio(state.audioMode, allowMic && checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+
     fun dial(number: String, allowMic: Boolean, sim: Int? = null): String? {
-        if (!state.canDial || state.inCall != null || state.pendingCall) return null
+        if (!state.connected || !state.canDial || state.inCall != null || state.pendingCall) return null
+        outgoingAudioIssue(allowMic)?.let { issue ->
+            show(getString(issue))
+            return null
+        }
         val address = number.trim()
         if (address.isEmpty() || address.length > 128 || address.none(Char::isDigit)) {
             show("Enter a valid phone number.")
@@ -1622,6 +1629,12 @@ internal class ReceiverService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     companion object {
+        internal fun requiredCallAudio(mode: String, micAllowed: Boolean): Int? = when {
+            mode != "two_way" -> R.string.r_dial_two_way_needed
+            !micAllowed -> R.string.r_dial_microphone_needed
+            else -> null
+        }
+
         private const val PAIR = "pairing"
         private const val LINK_ALERT = 20
         private const val CALL_ALERT = 21

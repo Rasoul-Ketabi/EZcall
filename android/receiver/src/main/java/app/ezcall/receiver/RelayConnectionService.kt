@@ -37,7 +37,11 @@ internal class RelayConnectionService : ConnectionService() {
         if (account !in accountHandles(this)) return failed()
         val sim = account.id.removePrefix("relay-sim-").toIntOrNull()
         if (sim != null && ReceiverState.simRoutes?.available(calls = true)?.none { it.id == sim } != false) return failed()
-        val id = relay.dial(address.schemeSpecificPart, ReceiverState.audioMode == "two_way", sim) ?: return failed()
+        relay.outgoingAudioIssue(allowMic = true)?.let {
+            val message = ezcallContext().getString(it)
+            return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR, message, message, null))
+        }
+        val id = relay.dial(address.schemeSpecificPart, allowMic = true, sim = sim) ?: return failed()
         return RelayConnection(relay, id, outgoing = true).apply {
             setAddress(address, TelecomManager.PRESENTATION_ALLOWED)
             setDialing()

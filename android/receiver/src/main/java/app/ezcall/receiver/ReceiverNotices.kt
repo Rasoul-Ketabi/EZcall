@@ -9,6 +9,7 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     "Android couldn't move the call." -> getString(R.string.r_call_could_not_move)
     "Allow Send SMS from the receiving phone in ezcall on Android." -> getString(R.string.r_sms_needs_permission)
     "Allow call control in ezcall on Android." -> getString(R.string.r_call_control_needed)
+    "Enable Two-way Call Audio in EasyCall on the sending Android to make calls." -> getString(R.string.r_dial_two_way_needed)
     "Android could not confirm the SMS. Check Android before retrying." -> getString(R.string.r_sms_check_sender)
     "Android could not send the SMS. Check the SIM and permissions." -> getString(R.string.r_sms_sim_error)
     "Android couldn't answer the call. You can still answer on Android if it's ringing." -> getString(R.string.r_answer_failed)
