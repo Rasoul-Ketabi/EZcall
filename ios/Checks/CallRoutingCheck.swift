@@ -6,9 +6,9 @@ func read(_ file: String) throws -> String {
         .replacingOccurrences(of: "\r\n", with: "\n")
 }
 
-func method(_ source: String, _ signature: String) -> String {
+func method(_ source: String, _ signature: String, at indentation: String = "    ") -> String {
     guard let start = source.range(of: signature),
-          let end = source.range(of: "\n    }", range: start.upperBound..<source.endIndex) else {
+          let end = source.range(of: "\n\(indentation)}", range: start.upperBound..<source.endIndex) else {
         fatalError("Missing method body for \(signature)")
     }
     return String(source[start.upperBound..<end.lowerBound])
@@ -136,7 +136,9 @@ expect(app, "if let number { relay.dial(number) }")
 
 let callback = method(siri, "struct CallBackMissedCallIntent: AppIntent")
 expectOrder(callback, "relay.data.missedCalls.first", "try await requestConfirmation")
-expectOrder(callback, "try await requestConfirmation", "relay.dial(number)")
+expectOrder(callback, "try await requestConfirmation", "dialThroughSiri(relay, number: number)")
+let siriDial = method(siri, "func dialThroughSiri(", at: "")
+expectOrder(siriDial, "guard relay.audioMode == .twoWay", "relay.dial(number)")
 expect(callback, "relay.siriDestination = .confirmCallback(number)")
 expectOrder(openSiri, "case .confirmCallback(let number):", "pendingCallbackNumber = number")
 let connectionTest = method(siri, "struct CheckAndroidConnectionIntent: AppIntent")
