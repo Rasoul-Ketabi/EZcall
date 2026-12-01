@@ -15,10 +15,10 @@ android {
 
     defaultConfig {
         applicationId = "app.ezcall.android"
-        minSdk = 31
+        minSdk = 30
         targetSdk = 36
-        versionCode = 44
-        versionName = "0.1.43"
+        versionCode = 45
+        versionName = "0.1.44"
     }
 
     compileOptions {
