@@ -154,7 +154,7 @@ internal fun Call.answerAudio() = answer(VideoProfile.STATE_AUDIO_ONLY)
 
 @SuppressLint("MissingPermission")
 internal fun Call.sendableSim(context: Context): Int? {
-    if (!context.hasPermission(permission.READ_PHONE_STATE)) return null
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !context.hasPermission(permission.READ_PHONE_STATE)) return null
     val handle = details.accountHandle ?: return null
     return runCatching { context.getSystemService(TelephonyManager::class.java).getSubscriptionId(handle) }
         .getOrNull()?.let(SimRoutes::subscriptionID)

@@ -61,7 +61,7 @@ internal object SenderNetworkControl {
     }
 
     internal fun telephonyFor(context: Context, sub: Int): TelephonyManager? =
-        if (!telephonyReady || !SubscriptionManager.isValidSubscriptionId(sub)) null else runCatching {
+        if (!telephonyReady || sub < 0) null else runCatching {
             TelephonyManager::class.java.getConstructor(Context::class.java).newInstance(context).createForSubscriptionId(sub)
         }.getOrNull()
 

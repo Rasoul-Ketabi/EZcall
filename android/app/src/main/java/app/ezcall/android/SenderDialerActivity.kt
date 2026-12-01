@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.CallLog
 import android.telecom.Call
@@ -16,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.MaterialColors
@@ -66,6 +68,7 @@ internal class SenderDialerActivity : AppCompatActivity() {
     }
 
     private fun updateLockScreen(intent: Intent) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
         val inCallIntent = intent.action == SenderInCallService.SHOW_CALL &&
             intent.component?.className == SenderDialerActivity::class.java.name
         setShowWhenLocked(inCallIntent)
@@ -198,7 +201,7 @@ internal class SenderDialerActivity : AppCompatActivity() {
         screen.addView(TextView(this).apply {
             setTextAppearance(if (heading) R.style.TextAppearance_ezcall_TitleMedium else R.style.TextAppearance_ezcall_BodyMedium)
             text = value
-            isAccessibilityHeading = heading
+            ViewCompat.setAccessibilityHeading(this, heading)
         })
     }
 

@@ -114,7 +114,10 @@ internal class SenderPhoneTools(private val context: Context) {
                 .put("ussd", ussd).put("menu", canMenu && line.calls)
             if (radioAllowed) {
                 val scoped = runCatching { telephony()?.createForSubscriptionId(line.id) }.getOrNull()
-                row.put("signal", SenderNetwork.cellularSignalLevel(runCatching { scoped?.signalStrength?.level }.getOrNull()))
+                val signal = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    runCatching { scoped?.signalStrength?.level }.getOrNull()
+                } else null
+                row.put("signal", SenderNetwork.cellularSignalLevel(signal))
                     .put("network", runCatching { scoped?.dataNetworkType }.getOrNull()?.takeIf { it > 0 })
                 radio?.optJSONObject("networks")?.optJSONObject(line.id.toString())?.let {
                     row.put("maximum", it.optInt("maximum")).put("choices", it.optJSONArray("choices"))

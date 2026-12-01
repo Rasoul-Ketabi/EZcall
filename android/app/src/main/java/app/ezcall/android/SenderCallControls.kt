@@ -1,6 +1,7 @@
 package app.ezcall.android
 
 import android.content.Context
+import android.os.Build
 import android.telecom.Call
 import android.telecom.TelecomManager
 import android.telecom.PhoneAccount
@@ -51,6 +52,7 @@ internal class SenderCallControls(private val context: Context) {
     }
 
     fun refresh(matchDial: (String, String?) -> Pair<String, String>?): List<Snapshot> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
         val calls = if (enabled()) SenderInCallService.calls() else emptyMap()
         for ((native, id) in calls) {
             if (native in entries || state(native) == null || !shareable(native)) continue
