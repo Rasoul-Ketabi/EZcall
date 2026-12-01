@@ -283,6 +283,7 @@ struct ContactCard: View {
         case .ringing: ezText("Ringing")
         case .dialing: ezText("Connecting…")
         case .active: ezText("On Call")
+        case .held: ezText("On hold")
         case .ended: ezText("Call")
         }
     }

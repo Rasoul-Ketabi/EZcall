@@ -582,7 +582,11 @@ private struct BubbleShape: Shape {
         tail.addQuadCurve(to: CGPoint(x: width - 22, y: height - 2),
                           control: CGPoint(x: width - 13, y: height + 5))
         tail.closeSubpath()
-        path = path.union(tail)
+        if #available(iOS 17, *) {
+            path = path.union(tail)
+        } else {
+            path.addPath(tail)
+        }
         if received {
             path = path.applying(CGAffineTransform(translationX: width, y: 0).scaledBy(x: -1, y: 1))
         }
