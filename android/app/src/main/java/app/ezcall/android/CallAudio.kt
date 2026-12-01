@@ -266,7 +266,7 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     class Link(val socket: Socket, val input: DataInputStream, val output: DataOutputStream, val status: Status,
-               val networkControl: Boolean)
+               val networkControl: Boolean, val radioTools: Boolean)
 
     // Starting, finding and authenticating the shell-user component.
     object Setup {
@@ -476,7 +476,9 @@ internal class CallAudio(private val context: Context, private val events: Event
                 }
                 socket.soTimeout = 0
                 val status = if (hello[1].toInt() and AudioBridge.CAN_INJECT != 0) Status.TWO_WAY else Status.LISTEN
-                Link(socket, input, output, status, hello[1].toInt() and AudioBridge.CAN_CONTROL_NETWORK != 0)
+                val flags = hello[1].toInt()
+                Link(socket, input, output, status, flags and AudioBridge.CAN_CONTROL_NETWORK != 0,
+                    flags and AudioBridge.CAN_CONTROL_RADIO != 0)
             } catch (_: Exception) {
                 runCatching { socket.close() }
                 null

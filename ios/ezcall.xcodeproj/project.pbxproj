@@ -7,6 +7,7 @@
 
 /* Begin PBXBuildFile section */
         BD5100000000000000000001 /* PairingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD5100000000000000000002; };
+        C72000000000000000000001 /* PhoneToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C72000000000000000000002 /* PhoneToolsView.swift */; };
         AA0000000000000000000001 /* EzcallApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* EzcallApp.swift */; };
         AA0000000000000000000002 /* RelayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* RelayController.swift */; };
         AA0000000000000000000003 /* RelayWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* RelayWire.swift */; };
@@ -75,6 +76,7 @@
 /* Begin PBXFileReference section */
         BD5100000000000000000002 /* PairingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingUITests.swift; sourceTree = "<group>"; };
         BD5100000000000000000003 /* ezcallUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ezcallUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        C72000000000000000000002 /* PhoneToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneToolsView.swift; sourceTree = "<group>"; };
         AA0000000000000000000010 /* ezcall.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ezcall.app; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000011 /* EzcallApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EzcallApp.swift; sourceTree = "<group>"; };
         AA0000000000000000000012 /* RelayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayController.swift; sourceTree = "<group>"; };
@@ -140,6 +142,7 @@
             children = (
                 AA0000000000000000000011 /* EzcallApp.swift */,
                 AA0000000000000000000012 /* RelayController.swift */,
+                C72000000000000000000002 /* PhoneToolsView.swift */,
                 AA0000000000000000000013 /* RelayWire.swift */,
                 AA0000000000000000000014 /* LocalData.swift */,
                 AA0000000000000000000015 /* ScannerSheet.swift */,
@@ -298,6 +301,7 @@
             files = (
                 AA0000000000000000000001 /* EzcallApp.swift in Sources */,
                 AA0000000000000000000002 /* RelayController.swift in Sources */,
+                C72000000000000000000001 /* PhoneToolsView.swift in Sources */,
                 AA0000000000000000000003 /* RelayWire.swift in Sources */,
                 AA0000000000000000000004 /* LocalData.swift in Sources */,
                 AA0000000000000000000005 /* ScannerSheet.swift in Sources */,

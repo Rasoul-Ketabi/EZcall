@@ -55,7 +55,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (type != AudioBridge.HELLO || hello.size != 17) return
             val client = hello.copyOfRange(1, 17)
             val server = AudioBridge.nonce()
-            val capabilities = (if (canIntercept()) AudioBridge.CAN_INJECT else 0) or AudioBridge.CAN_CONTROL_NETWORK
+            val capabilities = (if (canIntercept()) AudioBridge.CAN_INJECT else 0) or
+                AudioBridge.CAN_CONTROL_NETWORK or AudioBridge.CAN_CONTROL_RADIO
             AudioBridge.write(output, AudioBridge.SERVER_HELLO, byteArrayOf(AudioBridge.VERSION.toByte(),
                 capabilities.toByte()) + server + AudioBridge.serverProof(token, client, server))
             val (kind, proof) = AudioBridge.read(input)
@@ -100,6 +101,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     AudioBridge.NETWORK -> {
                         val result = runCatching { SenderNetworkControl.respond(AudioProcessContext.context, payload, ::log) }
                         AudioBridge.write(output, AudioBridge.NETWORK, result.getOrElse { "{}".toByteArray() })
+                    }
+                    AudioBridge.RADIO -> {
+                        val result = runCatching {
+                            SenderRadioTools.respond(AudioProcessContext.context, org.json.JSONObject(Wire.decode(payload)))
+                        }.onFailure { error -> log("Radio request failed: ${error.javaClass.simpleName}") }
+                        AudioBridge.write(output, AudioBridge.RADIO, (result.getOrNull()?.toString() ?: "{}").toByteArray())
                     }
                     AudioBridge.SHUTDOWN -> {
                         log("Shutdown requested")

@@ -114,6 +114,11 @@ internal class RelayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val networkWorker = Executors.newSingleThreadExecutor()
+    private val phoneToolsWorker = Executors.newSingleThreadExecutor()
+    private val phoneTools = SenderPhoneTools(this)
+    private var radioStatus: JSONObject? = null
+    private var radioCommand: String? = null
+    private var phoneCommand: String? = null
     private var transport: Peripheral? = null
     private var secret: ByteArray? = null
     private var enrolling = false
@@ -626,6 +631,11 @@ internal class RelayService : Service() {
         closeLanAudio()
         stopWatchingData()
         activeGeneration++
+        radioStatus = null
+        radioCommand = null
+        phoneCommand = null
+        phoneTools.stopFinding()
+        phoneToolsWorker.execute { phoneTools.endSession() }
         handler.removeCallbacks(statusPoll)
         networkStatus = null
         networkBusy = false
@@ -687,6 +697,7 @@ internal class RelayService : Service() {
         val packet = JSONObject().put("type", "sender_status")
             .put("battery", SenderNetwork.batteryPercent(battery)).put("network_allowed", allowed)
             .put(SenderNetwork.CELLULAR_SIGNAL_FIELD, SenderNetwork.cellularSignalLevel(signal))
+            .put("phone_tools", phoneTools.snapshot(radioStatus))
         if (Feature.SEND_SMS.active(this) || Feature.CONTROL.active(this)) {
             val routes = SenderSim(this).routes
             if (routes.lines.isNotEmpty() || routes.configured != null) packet.put("sim_routes", routes.packet())
@@ -700,11 +711,15 @@ internal class RelayService : Service() {
         handler.removeCallbacks(statusPoll)
         val connected = !stopped && forgetID == null && RelayState.current.connected
         if (connected) handler.postDelayed(statusPoll, 15_000)
-        if (!connected || !SenderNetworkControl.allowed(this)) {
+        val legacyAllowed = SenderNetworkControl.allowed(this)
+        val radioAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
+        if (!connected || (!legacyAllowed && !radioAllowed)) {
             networkStatus = null
+            radioStatus = null
             if (requestID != null) sendNetworkResult(requestID, false)
             return
         }
+        if (requestID != null && !legacyAllowed) return sendNetworkResult(requestID, false)
         if (requestID == null && networkBusy) return
         if (requestID != null) {
             if (networkCommand != null) {
@@ -718,11 +733,14 @@ internal class RelayService : Service() {
         networkWorker.execute {
             fun authorized() = generation == activeGeneration && SenderNetworkControl.allowed(this)
             val status = if (authorized()) SenderNetworkControl.request(this, payload, ::authorized) else null
+            val radios = if (requestID == null && radioAllowed) requestRadio(JSONObject().put("action", "status"), generation)
+                else null
             handler.post {
                 if (stopped || forgetID != null || generation != activeGeneration) return@post
                 if (requestID != null) networkCommand = null
                 networkBusy = networkCommand != null
                 networkStatus = status.takeIf { SenderNetworkControl.allowed(this) }
+                if (requestID == null && radioCommand == null) radioStatus = radios
                 publishSenderStatus()
                 if (requestID != null) sendNetworkResult(requestID, networkStatus?.opt("ok") == true)
             }
@@ -731,6 +749,83 @@ internal class RelayService : Service() {
 
     private fun sendNetworkResult(id: String, ok: Boolean) {
         transport?.send(PhoneData.packet("network_result", id).put("ok", ok))
+    }
+
+    private fun requestRadio(request: JSONObject, generation: Int): JSONObject? {
+        fun authorized() = generation == activeGeneration && SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
+        if (!authorized()) return null
+        val lines = SenderSim(this).routes.lines
+        val sim = request.opt("sim")
+        if (request.optString("action") in setOf("data_sim", "network_type") && lines.none { it.id == sim }) {
+            return SenderPhoneTools.result("unsupported")
+        }
+        return SenderRadioTools.request(this, request.put("sims", org.json.JSONArray(lines.map { it.id })), ::authorized)
+    }
+
+    private fun phoneToolResult(id: String, result: JSONObject) {
+        if (forgetID == null && !stopped) transport?.send(result.put("type", "phone_tools_result").put("id", id))
+    }
+
+    private fun usePhoneTool(id: String, request: JSONObject) {
+        val generation = activeGeneration
+        val action = request.opt("action") as? String ?: return
+        when (action) {
+            "airplane", "airplane_ack", "bt_tether", "data_sim", "network_type" -> {
+                val ack = action == "airplane_ack"
+                if (!SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS) ||
+                    (!ack && request.opt("confirmed") != true) ||
+                    (ack && radioCommand != id)) return phoneToolResult(id, SenderPhoneTools.result("unsupported"))
+                if (!ack && (radioCommand != null || networkCommand != null)) {
+                    return phoneToolResult(id, SenderPhoneTools.result("busy"))
+                }
+                radioCommand = id
+                radioStatus = null
+                publishSenderStatus()
+                networkWorker.execute {
+                    val result = requestRadio(request, generation) ?: SenderPhoneTools.result("unknown")
+                    handler.post {
+                        if (generation != activeGeneration || stopped || forgetID != null) return@post
+                        phoneToolResult(id, result)
+                        if (result.optString("outcome") != "verify_link") {
+                            radioCommand = null
+                            refreshNetwork()
+                        } else handler.postDelayed({
+                            if (radioCommand == id) {
+                                radioCommand = null
+                                refreshNetwork()
+                            }
+                        }, 48_000)
+                    }
+                }
+            }
+            "find", "ringer", "ussd_send", "ussd_reply", "ussd_cancel" -> {
+                fun authorized() = generation == activeGeneration && SenderPhoneTools.allowed(this, SenderPhoneTools.PHONE)
+                if (!authorized()) return phoneToolResult(id, SenderPhoneTools.result("unsupported"))
+                if (phoneCommand != null) return phoneToolResult(id, SenderPhoneTools.result("busy"))
+                phoneCommand = id
+                phoneToolsWorker.execute {
+                    val result = runCatching {
+                        if (!authorized()) SenderPhoneTools.result("unknown") else when (action) {
+                            "find" -> (request.opt("enabled") as? Boolean)?.let { enabled ->
+                                phoneTools.find(enabled, ::publishSenderStatus)
+                            } ?: SenderPhoneTools.result("invalid")
+                            "ringer" -> phoneTools.setRinger(request.optString("mode"))
+                            else -> phoneTools.ussd(request, ::authorized)
+                        }
+                    }.getOrElse { SenderPhoneTools.result("unknown") }
+                    handler.post {
+                        if (generation != activeGeneration || stopped || forgetID != null) return@post
+                        phoneCommand = null
+                        publishSenderStatus()
+                        phoneToolResult(id, if (authorized()) result else SenderPhoneTools.result("unknown"))
+                        (result.opt("session") as? String)?.let { token ->
+                            handler.postDelayed({ phoneToolsWorker.execute { phoneTools.endSession(token) } }, 60_000)
+                        }
+                    }
+                }
+            }
+            else -> phoneToolResult(id, SenderPhoneTools.result("unsupported"))
+        }
     }
 
     private var snapshotSharing = false to false
@@ -792,6 +887,10 @@ internal class RelayService : Service() {
 
     private fun refreshSharing() {
         if (stopped) return
+        if (!SenderPhoneTools.allowed(this, SenderPhoneTools.PHONE)) {
+            phoneTools.stopFinding()
+            phoneToolsWorker.execute { phoneTools.endSession() }
+        }
         val sharing = readableData()
         if (snapshotSharing != sharing) {
             stopWatchingData()
@@ -840,13 +939,14 @@ internal class RelayService : Service() {
             "network_set" -> {
                 val setting = SenderNetwork.fromField(message.opt("setting") as? String)
                 val enabled = message.opt("enabled") as? Boolean
-                if (setting == null || enabled == null || !setting.supports(enabled) ||
+                if (radioCommand != null || setting == null || enabled == null || !setting.supports(enabled) ||
                     networkStatus?.opt(setting.field) !is Boolean) {
                     sendNetworkResult(id, false)
                 } else {
                     refreshNetwork(id, setting.command(enabled))
                 }
             }
+            "phone_tools_set" -> usePhoneTool(id, message)
             "sync" -> {
                 if (message.optBoolean("watch")) watchData()
                 val since = if (message.has("smsCursor")) {
@@ -1592,6 +1692,8 @@ internal class RelayService : Service() {
         val id = UUID.randomUUID().toString()
         forgetID = id
         SenderNetworkControl.allow(this, false)
+        SenderPhoneTools.allow(this, SenderPhoneTools.PHONE, false)
+        SenderPhoneTools.allow(this, SenderPhoneTools.RADIOS, false)
         handler.removeCallbacks(statusPoll)
         if (transport?.sendForget(PhoneData.packet("unpair", id)) != true) {
             finishForget(confirmed = false)
@@ -1637,6 +1739,7 @@ internal class RelayService : Service() {
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         networkWorker.shutdownNow()
+        phoneToolsWorker.shutdown()
         stopForeground(STOP_FOREGROUND_REMOVE)
         RelayState.set(RelayState(detail = failure))
         super.onDestroy()

@@ -45,6 +45,7 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/ez_update_paths" />
         </provider>
+        <activity android:name=".PhoneToolsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".PairingScannerActivity" android:exported="false" />
         <activity android:name=".IncomingCallActivity" android:exported="false"
             android:showWhenLocked="true" android:turnScreenOn="true"

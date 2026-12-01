@@ -78,6 +78,7 @@ final class RelayController: NSObject, ObservableObject {
         private let internet: Bool?
         private let internet_toggle: Bool?
         let sim_routes: SimRoutes?
+        let phone_tools: PhoneToolsStatus?
 
         var batteryPercent: Int? { battery.flatMap { (0...100).contains($0) ? $0 : nil } }
         var hotspotEnabled: Bool? { network_allowed ? hotspot : nil }
@@ -279,6 +280,12 @@ final class RelayController: NSObject, ObservableObject {
     private var ping: (id: String, started: TimeInterval)?
     private var testDeadline: Timer?
     private var pendingNetworkID: String?
+    private var phoneToolCommand: PhoneToolsCommand?
+    private var phoneToolDeadline: Timer?
+    @Published private(set) var phoneToolPending = false
+    @Published private(set) var phoneToolResult: PhoneToolsResult?
+    @Published private(set) var carrierText: String?
+    @Published private(set) var carrierSession: String?
     private var networkDeadline: Timer?
     private var networkCompletion: ((Bool) -> Void)?
     private var sync: StagedSync?
@@ -1139,6 +1146,9 @@ final class RelayController: NSObject, ObservableObject {
         canDial = false
         canSendSMS = false
         senderStatus = nil
+        if phoneToolPending { finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
+        carrierText = nil
+        carrierSession = nil
         if networkPending { finishNetwork(false) }
         receivedCapabilities = false
         incrementalSync = false
@@ -1365,6 +1375,36 @@ final class RelayController: NSObject, ObservableObject {
         completion?(ok)
     }
 
+    func usePhoneTool(_ command: PhoneToolsCommand) {
+        guard status == .connected, senderStatus?.phone_tools != nil, !phoneToolPending, !networkPending else { return }
+        if command.action == "ussd_send" {
+            carrierText = nil
+            carrierSession = nil
+        }
+        phoneToolResult = nil
+        phoneToolCommand = command
+        phoneToolPending = true
+        phoneToolDeadline = after(55) { $0.finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
+        send(command)
+    }
+
+    private func finishPhoneTool(_ result: PhoneToolsResult) {
+        guard let command = phoneToolCommand else { return }
+        if result.outcome == "verify_link", command.action == "airplane", status == .connected {
+            send(PhoneToolsCommand(id: command.id, action: "airplane_ack"))
+            return
+        }
+        phoneToolDeadline?.invalidate()
+        phoneToolDeadline = nil
+        phoneToolCommand = nil
+        phoneToolPending = false
+        phoneToolResult = result
+        if command.action.hasPrefix("ussd_") {
+            carrierSession = result.session.flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
+            carrierText = result.text.map { String($0.prefix(2_000)) }
+        }
+    }
+
     private func send(_ envelope: some Encodable) {
         do {
             let payload = try JSONEncoder().encode(envelope)
@@ -1465,10 +1505,20 @@ final class RelayController: NSObject, ObservableObject {
             let elapsed = (ProcessInfo.processInfo.systemUptime - ping.started) * 1_000
             finishTest(ezText("Round-trip verified · %lld ms", Int64(max(1, Int(elapsed.rounded())))))
         case "sender_status":
-            if let update = try? decoder.decode(SenderStatus.self, from: payload) { senderStatus = update }
+            if let update = try? decoder.decode(SenderStatus.self, from: payload) {
+                senderStatus = update
+                if update.phone_tools?.phone_allowed != true {
+                    carrierText = nil
+                    carrierSession = nil
+                }
+            }
         case "network_result":
             guard let pendingNetworkID, pendingNetworkID == header.id else { return }
             finishNetwork((try? decoder.decode(NetworkResult.self, from: payload))?.ok == true)
+        case "phone_tools_result":
+            guard phoneToolCommand?.id == header.id, phoneToolCommand != nil,
+                  let result = try? decoder.decode(PhoneToolsResult.self, from: payload) else { return }
+            finishPhoneTool(result)
         case "sms":
             let message = try decoder.decode(RelaySMS.self, from: payload)
             guard valid(message) else { throw WireError.malformed }

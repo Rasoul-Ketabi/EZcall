@@ -42,10 +42,12 @@ internal object AudioBridge {
     const val DIAGNOSTICS = 0x51
     const val NETWORK = 0x52
     const val CALL_PROGRESS = 0x53
+    const val RADIO = 0x54
 
     // SERVER_HELLO capability bits.
     const val CAN_INJECT = 1
     const val CAN_CONTROL_NETWORK = 2
+    const val CAN_CONTROL_RADIO = 4
     // STARTED bits.
     const val DOWNLINK = 1
     const val UPLINK = 2

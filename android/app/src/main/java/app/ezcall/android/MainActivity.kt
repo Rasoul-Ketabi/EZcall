@@ -880,6 +880,37 @@ class MainActivity : AppCompatActivity() {
             SenderNetworkControl.allow(this, it)
             RelayState.refreshSharing?.invoke()
         }), space(top = 6))
+        val toolsAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.PHONE)
+        val radiosAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
+        panel.addView(surfaceCard(stack().apply {
+            addView(sharingToggle(getString(R.string.s_tools_allow), getString(R.string.s_tools_allow_detail),
+                enabled = !applying, checked = toolsAllowed) {
+                SenderPhoneTools.allow(this@MainActivity, SenderPhoneTools.PHONE, it)
+                refreshPhoneToolsPermissions()
+            }, space())
+            addView(divider(), space())
+            addView(sharingToggle(getString(R.string.s_radios_allow), getString(R.string.s_radios_allow_detail),
+                enabled = !applying, checked = radiosAllowed) {
+                SenderPhoneTools.allow(this@MainActivity, SenderPhoneTools.RADIOS, it)
+                refreshPhoneToolsPermissions()
+            }, space())
+            if (toolsAllowed || radiosAllowed) {
+                val missing = missingPhoneToolsPermissions()
+                if (missing.isNotEmpty()) {
+                    addView(divider(), space())
+                    addView(settingsRow(R.drawable.ic_call, getString(R.string.s_tools_permissions),
+                        getString(R.string.s_tools_permissions_detail)) { requestPermissions(missing, TOOLS_PERMISSION) }.view)
+                }
+            }
+            if (toolsAllowed && !getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted) {
+                addView(divider(), space())
+                addView(settingsRow(R.drawable.ic_notifications, getString(R.string.s_tools_dnd),
+                    getString(R.string.s_tools_dnd_detail)) {
+                    runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                        .onFailure { alert(getString(R.string.s_permission_denied)) }
+                }.view)
+            }
+        }), space(top = 8))
         val sim = SenderSim(this)
         if (sim.routes.lines.size > 1 || sim.configured != null ||
             (!hasPermission(permission.READ_PHONE_STATE) && sim.hasMultipleModems())) {
@@ -2225,7 +2256,21 @@ class MainActivity : AppCompatActivity() {
             }
             SHARE -> if (sharingRequestFromGuide != null) finishSharingRequest()
             SIM_PERMISSION -> if (hasPermission(permission.READ_PHONE_STATE)) chooseDefaultSim()
+            TOOLS_PERMISSION -> {
+                refreshPhoneToolsPermissions()
+                if (missingPhoneToolsPermissions().isNotEmpty()) appSettings(getString(R.string.s_tools_permissions_detail))
+            }
         }
+    }
+
+    private fun missingPhoneToolsPermissions() = buildList {
+        add(permission.READ_PHONE_STATE)
+        if (SenderPhoneTools.allowed(this@MainActivity, SenderPhoneTools.PHONE)) add(permission.CALL_PHONE)
+    }.filterNot(::hasPermission).toTypedArray()
+
+    private fun refreshPhoneToolsPermissions() {
+        renderSharing()
+        RelayState.refreshSharing?.invoke()
     }
 
     private fun alert(message: String) {
@@ -2476,5 +2521,6 @@ class MainActivity : AppCompatActivity() {
         const val SHIZUKU_AUDIO = 6
         const val SHARING_SETTINGS = 7
         const val SIM_PERMISSION = 8
+        const val TOOLS_PERMISSION = 19
     }
 }

@@ -48,6 +48,12 @@ internal object ReceiverState {
     var senderBattery: Int? = null
     var senderNetworkAllowed: Boolean? = null
     var senderInternet: Boolean? = null
+    var senderStatusSeen = false
+    var phoneTools: JSONObject? = null
+    var phoneToolsPending = false
+    var phoneToolOutcome: String? = null
+    var carrierText: String? = null
+    var carrierSession: String? = null
     var simRoutes: SimRoutes? = null
     var networkPending = false
     var networkFailed = false
@@ -128,6 +134,7 @@ internal class ReceiverService : Service() {
         }
     }
     private var pendingNetworkID: String? = null
+    private var phoneRequest: Pair<String, String>? = null
     private var pendingCall: CallAction? = null
     private val pendingCallID get() = pendingCall?.id
     var systemCall: RelayConnection? = null
@@ -324,6 +331,39 @@ internal class ReceiverService : Service() {
         state.changed()
     }
 
+    fun usePhoneTool(action: String, body: JSONObject = JSONObject()) {
+        if (!state.connected || state.phoneTools == null || phoneRequest != null) return
+        val request = id()
+        if (action == "ussd_send") {
+            state.carrierSession = null
+            state.carrierText = null
+        }
+        state.phoneToolOutcome = null
+        if (send("phone_tools_set", request, body.put("action", action))) {
+            phoneRequest = request to action
+            state.phoneToolsPending = true
+            handler.postDelayed({
+                if (phoneRequest?.first == request) finishPhoneTool(JSONObject().put("outcome", "unknown"))
+            }, 55_000)
+        } else state.phoneToolOutcome = "unknown"
+        state.changed()
+    }
+
+    private fun finishPhoneTool(result: JSONObject) {
+        val (id, action) = phoneRequest ?: return
+        val outcome = result.optString("outcome", "unknown")
+        if (outcome == "verify_link" && action == "airplane" &&
+            send("phone_tools_set", id, JSONObject().put("action", "airplane_ack"))) return
+        phoneRequest = null
+        state.phoneToolsPending = false
+        state.phoneToolOutcome = if (outcome == "verify_link") "unknown" else outcome
+        if (action.startsWith("ussd_")) {
+            state.carrierSession = (result.opt("session") as? String)?.takeIf { it.length == 36 }
+            state.carrierText = (result.opt("text") as? String)?.take(2_000)
+        }
+        state.changed()
+    }
+
     fun answer(callID: String, allowMic: Boolean) {
         testLog(callID)?.add("Receiver action: answer, microphoneRequested=$allowMic")
         if (!state.canControlCurrentCall || state.inCall?.takeIf { it.state == "ringing" }?.id != callID || state.pendingCall) return
@@ -498,7 +538,13 @@ internal class ReceiverService : Service() {
                 show("Connection test passed.")
             }
             "sender_status" -> {
+                state.senderStatusSeen = true
                 state.simRoutes = message.optJSONObject("sim_routes")?.let(SimRoutes::parse)
+                state.phoneTools = message.optJSONObject("phone_tools")
+                if (state.phoneTools?.optBoolean("phone_allowed") != true) {
+                    state.carrierSession = null
+                    state.carrierText = null
+                }
                 state.senderBattery = (message.opt("battery") as? Int)?.let(SenderNetwork::batteryPercent)
                 state.senderNetworkAllowed = message.opt("network_allowed") as? Boolean
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
@@ -514,6 +560,7 @@ internal class ReceiverService : Service() {
             "network_result" -> if (pendingNetworkID != null && id == pendingNetworkID) {
                 finishNetwork(message.opt("ok") == true)
             }
+            "phone_tools_result" -> if (phoneRequest?.first == id) finishPhoneTool(message)
             "call" -> message.call()?.let(::receiveCall)
             "call_error" -> if (id == pendingCallID || id == state.inCall?.id || id == recovery?.id) {
                 testStep(ReceiverTestStep.CALL_ERROR, id)
@@ -1065,6 +1112,13 @@ internal class ReceiverService : Service() {
         senderSignal = null
         state.senderNetworkAllowed = null
         state.senderInternet = null
+        state.senderStatusSeen = false
+        state.phoneTools = null
+        if (state.phoneToolsPending) state.phoneToolOutcome = "unknown"
+        state.phoneToolsPending = false
+        state.carrierSession = null
+        state.carrierText = null
+        phoneRequest = null
         state.simRoutes = null
         if (state.networkPending) state.networkFailed = true
         state.networkPending = false
