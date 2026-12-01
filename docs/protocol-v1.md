@@ -34,6 +34,8 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Android | `sync_begin` | `id`, optional two-letter SIM `country` for matching national and international phone numbers |
 | Android | `sms_batch` | `id`, `items` array of SMS objects |
 | Android | `contacts_batch` | `id`, `items` array of contact objects |
+| Receiver | `contact_save` | New UUID `id`, `name`, `numbers`, and for an edit the snapshot's `contactId` and `revision` |
+| Android | `contact_result` | Matching `id` and `status` |
 | Android | `sync_end` | `id`, optional incremental sync fields described below |
 | Android | `sender_status` | Optional integer `battery` (0–100), boolean `network_allowed`, and optional booleans `internet`, `hotspot`, and `mobile_data` |
 | Receiver | `network_set` | `id` (new UUID), `setting` (`internet`, `hotspot`, or `mobile_data`), `enabled` (boolean, must be `true` for `internet`) |
@@ -64,6 +66,8 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Receiver | `unpair_ack` | Matching `id`, sent after removing the saved pairing and clearing its synced data. |
 
 An SMS object has string `id`, `address`, `body`, numeric `date` and `direction` (`in` or `out`). A contact object has string `id`, `name` and string-array `numbers`. Call states are `ringing`, `active` and `ended` with one ID per observed call. An empty call address means the number was unavailable.
+
+Send a contact write only when authenticated `capabilities` includes `contacts: true` and `contact_write: true`. Missing optional fields preserve read-only sync with older peers. The Sender advertises writes only after the owner separately enables them and Android grants Contacts read and write access. Contacts may include a stable opaque `contactKey` and an opaque `revision`, both lowercase 64-digit hexadecimal strings. Use the exact contact `id` and `revision` from the last snapshot for edits. Older Receivers can ignore both properties. Adds omit both edit fields. Names are up to 160 UTF-16 code units and 1–24 numbers up to 80 units each. The Sender reports `saved`, `duplicate`, `denied`, `invalid`, `stale`, `read_only`, `busy`, or `failed`. Receivers refresh after confirmed writes and never replay an unconfirmed request after reconnecting.
 
 The Sender sends `sender_status` after authentication and when its status changes. It includes each network field only when the owner allows remote network control and the privileged component can read the corresponding settings. The Receiver’s **Enable Internet** action uses `internet`, which is `true` when data for the default SIM and the tethered hotspot are on and the Sender’s Wi-Fi client is off. The Sender enables data, disables its Wi-Fi client, then starts the hotspot. It returns success after observing all three settings. The individual `hotspot` and `mobile_data` fields and commands support older Receivers. Send a network change only for a field present in the latest status. The Sender reports any observed state change before its matching result. A missing result leaves the outcome unconfirmed. Clear state on disconnect and require an explicit user action to retry.
 

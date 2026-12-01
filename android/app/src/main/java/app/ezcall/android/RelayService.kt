@@ -590,6 +590,7 @@ internal class RelayService : Service() {
             }
             // A failed rotation keeps the old key. The receiver still holds it and retries next time.
             if (saved && next != null) secret = next.copyOf()
+            if (enrolling) Feature.CONTACT_WRITE.allow(this, false)
             enrolling = false
         }
         RelayState.set(RelayState(running = true, connected = true, receiverName = receiverName))
@@ -664,6 +665,7 @@ internal class RelayService : Service() {
             .put("incremental_sync", true)
             .put("sms_status", true)
             .put("contacts", contacts)
+            .put("contact_write", SenderContacts.allowed(this))
             .put("send_sms", Feature.SEND_SMS.active(this)))
     }
 
@@ -843,6 +845,7 @@ internal class RelayService : Service() {
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
                 sync(id, since, contactsVersion)
             }
+            "contact_save" -> saveContact(id, message)
             "call_answer" -> answer(id.lowercase())
             "call_end" -> hangUp(id.lowercase())
             "call_resume" -> resumeCall(id.lowercase(), message.optString("audio") == "1")
@@ -1189,6 +1192,42 @@ internal class RelayService : Service() {
     private fun releaseCallSetupWakeLock() {
         if (callSetupWakeLock.isHeld) callSetupWakeLock.release()
     }
+
+    private fun saveContact(id: String, message: JSONObject) {
+        val channel = transport ?: return
+        val generation = activeGeneration
+        val result = { status: String ->
+            channel.send(PhoneData.packet("contact_result", id).put("status", status))
+        }
+        if (!SenderContacts.allowed(this)) {
+            result("denied")
+            return
+        }
+        if (contactWritePending) {
+            result("busy")
+            return
+        }
+        contactWritePending = true
+        worker.execute {
+            val status = try {
+                SenderContacts(this).save(message) {
+                    generation == activeGeneration && !stopped && forgetID == null && SenderContacts.allowed(this)
+                }
+            } catch (_: android.content.OperationApplicationException) {
+                "stale"
+            } catch (_: SecurityException) {
+                "denied"
+            } catch (_: Exception) {
+                "failed"
+            }
+            handler.post {
+                contactWritePending = false
+                if (generation == activeGeneration && forgetID == null && !stopped) result(status)
+            }
+        }
+    }
+
+    private var contactWritePending = false
 
     private fun sync(id: String, since: SmsCursor?, contactsVersion: String?) {
         if (busySync) {
@@ -1577,6 +1616,7 @@ internal class RelayService : Service() {
         }
         val id = UUID.randomUUID().toString()
         forgetID = id
+        Feature.CONTACT_WRITE.allow(this, false)
         SenderNetworkControl.allow(this, false)
         handler.removeCallbacks(statusPoll)
         if (transport?.sendForget(PhoneData.packet("unpair", id)) != true) {

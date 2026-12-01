@@ -834,6 +834,7 @@ class MainActivity : AppCompatActivity() {
                     pairingAgain = true
                     forget()
                 } else if (runCatching { PairKey(this).forget() }.isSuccess) {
+                    Feature.CONTACT_WRITE.allow(this, false)
                     pairingHint = "If the receiving phone still shows the old link, forget this phone there before scanning."
                     lastState = null
                     render(RelayState.current)
@@ -849,14 +850,16 @@ class MainActivity : AppCompatActivity() {
         val callsEnabled = Feature.CALLS.active(this) || Feature.CALLS in selectedSharing
         val sections = listOf(
             R.string.s_ui_calls_group to listOf(Feature.CALLS, Feature.CALLER, Feature.CONTROL),
-            R.string.s_redesign_messages_contacts to listOf(Feature.SMS, Feature.SEND_SMS, Feature.CONTACTS)
+            R.string.s_redesign_messages_contacts to (listOf(Feature.SMS, Feature.SEND_SMS, Feature.CONTACTS) +
+                listOfNotNull(Feature.CONTACT_WRITE.takeIf { !inGuide && PairKey(this).exists() }))
         )
         for ((heading, features) in sections) {
             panel.addView(groupLabel(heading), space(top = if (panel.childCount == 0) 0 else 18))
             val group = stack()
             for (feature in features) {
                 if (group.childCount > 0) group.addView(divider(), space())
-                val enabled = sharingRequestFromGuide == null && (callsEnabled || !feature.needsCallAlerts)
+                val enabled = sharingRequestFromGuide == null && (callsEnabled || !feature.needsCallAlerts) &&
+                    (feature != Feature.CONTACT_WRITE || Feature.CONTACTS.active(this))
                 group.addView(sharingRow(feature, enabled), space())
             }
             panel.addView(surfaceCard(group), space(top = 8))
@@ -921,18 +924,20 @@ class MainActivity : AppCompatActivity() {
             Feature.SMS -> R.string.s_sms_description
             Feature.SEND_SMS -> R.string.s_share_send
             Feature.CONTACTS -> R.string.s_contacts_description
+            Feature.CONTACT_WRITE -> R.string.s_contact_write_detail
         }
         val title = getString(feature.title)
         val active = feature.active(this)
         val selected = feature in selectedSharing
         val summary = when {
-            !enabled && sharingRequestFromGuide == null -> getString(R.string.s_ui_enable_alerts)
+            !enabled && feature.needsCallAlerts && sharingRequestFromGuide == null -> getString(R.string.s_ui_enable_alerts)
             selected || feature.optedIn(this) && !active -> getString(R.string.s_ui_permission_needed)
             else -> getString(description)
         }
         val visibleSummary = when {
             selected || feature.optedIn(this) && !active && enabled -> getString(R.string.s_ui_permission_needed)
             feature == Feature.SEND_SMS -> getString(R.string.s_redesign_carrier_charges)
+            feature == Feature.CONTACT_WRITE -> getString(description)
             else -> null
         }
         return sharingToggle(title, summary, visibleSummary, enabled,
@@ -943,6 +948,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 selectedSharing.remove(feature)
                 if (feature == Feature.CALLS) selectedSharing.removeAll { it.needsCallAlerts }
+                if (feature == Feature.CONTACTS) selectedSharing.remove(Feature.CONTACT_WRITE)
                 feature.allow(this, false)
             }
             refreshSharing()
@@ -1927,6 +1933,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun finishSharingRequest() {
+        if (!Feature.CONTACTS.active(this) || !PairKey(this).exists()) selectedSharing.remove(Feature.CONTACT_WRITE)
         val granted = SharingPermissions.granted(selectedSharing, Feature.CALLS.active(this), ::hasPermission)
         granted.forEach { it.allow(this, true) }
         selectedSharing.removeAll(granted)

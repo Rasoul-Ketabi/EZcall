@@ -45,6 +45,8 @@ internal object ReceiverState {
     var canControl = false
     var canDial = false
     var canSendSms = false
+    var canWriteContacts = false
+    var contactPending = false
     var senderBattery: Int? = null
     var senderNetworkAllowed: Boolean? = null
     var senderInternet: Boolean? = null
@@ -119,6 +121,7 @@ internal class ReceiverService : Service() {
     private var audioModeRequested = false
     private var senderSignal: Int? = null
     private var pendingSmsID: String? = null
+    private var contactWrite: Pair<String, (String) -> Unit>? = null
     private var pendingSmsRecoverable = false
     private var smsLookupSupported = false
     private var checkingSms = false
@@ -382,6 +385,40 @@ internal class ReceiverService : Service() {
         return true
     }
 
+    fun saveContact(contact: ReceivedContact?, name: String, numbers: List<String>, result: (String) -> Unit) {
+        if (!state.connected || !state.canWriteContacts) { result("denied"); return }
+        if (contactWrite != null) { result("busy"); return }
+        if (contact != null && contact.revision == null) { result("stale"); return }
+        val id = UUID.randomUUID().toString()
+        val body = JSONObject().put("name", name).put("numbers", org.json.JSONArray(numbers))
+        if (contact != null) body.put("contactId", contact.id).put("revision", contact.revision)
+        contactWrite = id to result
+        state.contactPending = true
+        if (!send("contact_save", id, body)) {
+            finishContactWrite(id, "unconfirmed")
+            return
+        }
+        handler.postDelayed({ finishContactWrite(id, "unconfirmed") }, 15_000)
+        state.changed()
+    }
+
+    fun favoriteContact(contact: ReceivedContact): Boolean {
+        val data = state.data
+        if (!data.contacts.contains(contact) || sharing?.second == false) return false
+        val key = contact.favoriteKey
+        return updateData(data.copy(favoriteContacts = if (key in data.favoriteContacts)
+            data.favoriteContacts - key else data.favoriteContacts + key))
+    }
+
+    private fun finishContactWrite(id: String, status: String) {
+        val pending = contactWrite?.takeIf { it.first == id } ?: return
+        contactWrite = null
+        state.contactPending = false
+        if (status == "saved" || status == "stale") sync()
+        pending.second(status)
+        state.changed()
+    }
+
     fun mute() {
         if (state.microphoneAvailable) {
             muted = !muted
@@ -474,6 +511,8 @@ internal class ReceiverService : Service() {
                     send("call_resume", interrupted.id, JSONObject().put("audio", if (seal != null) "1" else "0"))
                 }
                 val grants = (message.opt("texts") as? Boolean) to (message.opt("contacts") as? Boolean)
+                state.canWriteContacts = grants.second == true && message.opt("contact_write") == true
+                if (!state.canWriteContacts) contactWrite?.let { finishContactWrite(it.first, "unconfirmed") }
                 val supportsPages = message.optBoolean("incremental_sync")
                 if (sharing != grants || supportsPages != incrementalSync) {
                     if (sharing?.first == true && grants.first == false) state.attempts = emptyList()
@@ -484,7 +523,8 @@ internal class ReceiverService : Service() {
                     if (grants.second == false) snapshot?.contactsRevoked = true
                     var retained = data
                     if (grants.first == false) retained = retained.copy(messages = emptyList(), smsCursor = null)
-                    if (grants.second == false) retained = retained.copy(contacts = emptyList(), contactsVersion = null)
+                    if (grants.second == false) retained = retained.copy(contacts = emptyList(), contactsVersion = null,
+                        favoriteContacts = emptySet())
                     if (retained != data) updateData(retained)
                     sync()
                 }
@@ -492,6 +532,7 @@ internal class ReceiverService : Service() {
                 if (firstCapabilities && pendingSmsID != null) checkPendingSms()
                 state.changed()
             }
+            "contact_result" -> finishContactWrite(id, message.optString("status"))
             "pong" -> if (id == ping) {
                 ping = null
                 show("Connection test passed.")
@@ -683,7 +724,9 @@ internal class ReceiverService : Service() {
                     else if (stage.cursor == null) data = data.mergeSmsPage(page, data.smsCursor)
                 }
                 if (!stage.contactsRevoked && sharing?.second != false && (stage.cursor == null || version != null)) {
-                    data = data.copy(contacts = stage.contacts.values.sortedBy { it.name.lowercase() }, contactsVersion = version)
+                    val contacts = stage.contacts.values.sortedBy { it.name.lowercase() }
+                    data = data.copy(contacts = contacts, contactsVersion = version,
+                        favoriteContacts = retainContactFavorites(data.contacts, contacts, data.favoriteContacts))
                 }
                 if (data != state.data && !updateData(data)) {
                     finishSync("Could not save the sync. Try again.")
@@ -1059,6 +1102,8 @@ internal class ReceiverService : Service() {
         state.canControl = false
         state.canDial = false
         state.canSendSms = false
+        state.canWriteContacts = false
+        contactWrite?.let { finishContactWrite(it.first, "unconfirmed") }
         state.senderBattery = null
         senderSignal = null
         state.senderNetworkAllowed = null

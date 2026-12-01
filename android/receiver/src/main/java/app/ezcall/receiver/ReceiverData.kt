@@ -12,7 +12,21 @@ internal data class ReceivedCall(val id: String, val address: String, val date: 
                                  val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String)
-internal data class ReceivedContact(val id: String, val name: String, val numbers: List<String>)
+internal data class ReceivedContact(val id: String, val name: String, val numbers: List<String>,
+                                    val contactKey: String? = null, val revision: String? = null) {
+    val favoriteKey get() = contactKey ?: id
+}
+
+internal fun retainContactFavorites(previous: List<ReceivedContact>, next: List<ReceivedContact>,
+                                    favorites: Set<String>): Set<String> {
+    if (favorites.isEmpty()) return favorites
+    val legacy = previous.filter { it.contactKey == null && it.id in favorites }.associateBy { it.id }
+    return next.mapNotNullTo(mutableSetOf()) { contact ->
+        val former = legacy[contact.id]
+        contact.favoriteKey.takeIf { it in favorites ||
+            former?.name == contact.name && former.numbers.toSet() == contact.numbers.toSet() }
+    }
+}
 
 internal fun normalizedNumber(value: String) = value.trim().map {
     it.digitToIntOrNull()?.let { digit -> '0' + digit } ?: it
@@ -68,7 +82,8 @@ internal data class ReceiverData(
     val contacts: List<ReceivedContact> = emptyList(),
     val country: String = "",
     val smsCursor: SmsCursor? = null,
-    val contactsVersion: String? = null
+    val contactsVersion: String? = null,
+    val favoriteContacts: Set<String> = emptySet()
 ) {
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
         messages = mergeSms(messages, this.messages, keepHistory = cursor != null), smsCursor = cursor
@@ -108,8 +123,10 @@ internal fun JSONObject.contact(): ReceivedContact? {
     val numbers = (0 until minOf(values.length(), 32)).mapNotNull {
         (values.opt(it) as? String)?.take(128)?.takeIf(String::isNotBlank)
     }
-    return ReceivedContact(id, optString("name").take(256), numbers)
+    return ReceivedContact(id, optString("name").take(256), numbers, digest("contactKey"), digest("revision"))
 }
+
+private fun JSONObject.digest(field: String) = (opt(field) as? String)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
 
 internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> =
     (0 until minOf(limit, length())).mapNotNull { optJSONObject(it)?.let(parse) }
@@ -123,7 +140,10 @@ internal class ReceiverVault(context: Context) {
             value.getJSONArray("calls").read(100) { it.call(saved = true) },
             value.getJSONArray("messages").let { it.read(it.length(), JSONObject::sms) },
             value.getJSONArray("contacts").read(5_000, JSONObject::contact), value.optString("country"),
-            (value.opt("smsCursor") as? String)?.let(SmsCursor::decode), value.opt("contactsVersion") as? String
+            (value.opt("smsCursor") as? String)?.let(SmsCursor::decode), value.opt("contactsVersion") as? String,
+            value.optJSONArray("favoriteContacts")?.let { favorites ->
+                (0 until minOf(favorites.length(), 5_000)).mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
+            }.orEmpty()
         )
     }.getOrDefault(ReceiverData())
 
@@ -132,6 +152,7 @@ internal class ReceiverVault(context: Context) {
             .put("country", data.country)
             .put("smsCursor", data.smsCursor?.encode())
             .put("contactsVersion", data.contactsVersion)
+            .put("favoriteContacts", JSONArray(data.favoriteContacts.toList()))
             .put("calls", JSONArray(data.calls.map {
                 JSONObject().put("id", it.id).put("address", it.address)
                     .put("date", it.date).put("state", "ended")
@@ -143,6 +164,7 @@ internal class ReceiverVault(context: Context) {
             }))
             .put("contacts", JSONArray(data.contacts.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))
+                    .put("contactKey", it.contactKey).put("revision", it.revision)
             }))
         val stream = file.startWrite()
         try {

@@ -6,6 +6,10 @@
     objects = {
 
 /* Begin PBXBuildFile section */
+        C04A00000000000000000011 /* ContactRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04A00000000000000000001 /* ContactRules.swift */; };
+        C04A00000000000000000012 /* ContactViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04A00000000000000000002 /* ContactViews.swift */; };
+        C04A00000000000000000013 /* ContactCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = C04A00000000000000000003 /* ContactCopies.swift */; };
+        C04A00000000000000000014 /* ContactHistory.m in Sources */ = {isa = PBXBuildFile; fileRef = C04A00000000000000000004 /* ContactHistory.m */; settings = {COMPILER_FLAGS = "-fobjc-arc"; }; };
         AA0000000000000000000001 /* EzcallApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000011 /* EzcallApp.swift */; };
         AA0000000000000000000002 /* RelayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000012 /* RelayController.swift */; };
         AA0000000000000000000003 /* RelayWire.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000013 /* RelayWire.swift */; };
@@ -64,6 +68,11 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+        C04A00000000000000000001 /* ContactRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactRules.swift; sourceTree = "<group>"; };
+        C04A00000000000000000002 /* ContactViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactViews.swift; sourceTree = "<group>"; };
+        C04A00000000000000000003 /* ContactCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactCopies.swift; sourceTree = "<group>"; };
+        C04A00000000000000000004 /* ContactHistory.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ContactHistory.m; sourceTree = "<group>"; };
+        C04A00000000000000000005 /* ContactHistory.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ContactHistory.h; sourceTree = "<group>"; };
         AA0000000000000000000010 /* ezcall.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ezcall.app; sourceTree = BUILT_PRODUCTS_DIR; };
         AA0000000000000000000011 /* EzcallApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EzcallApp.swift; sourceTree = "<group>"; };
         AA0000000000000000000012 /* RelayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayController.swift; sourceTree = "<group>"; };
@@ -120,6 +129,11 @@
             isa = PBXGroup;
             children = (
                 AA0000000000000000000011 /* EzcallApp.swift */,
+                C04A00000000000000000001 /* ContactRules.swift */,
+                C04A00000000000000000002 /* ContactViews.swift */,
+                C04A00000000000000000003 /* ContactCopies.swift */,
+                C04A00000000000000000004 /* ContactHistory.m */,
+                C04A00000000000000000005 /* ContactHistory.h */,
                 AA0000000000000000000012 /* RelayController.swift */,
                 AA0000000000000000000013 /* RelayWire.swift */,
                 AA0000000000000000000014 /* LocalData.swift */,
@@ -264,6 +278,10 @@
                 AA0000000000000000000009 /* CallAudio.swift in Sources */,
                 C71000000000000000000001 /* LanAudio.swift in Sources */,
                 AA000000000000000000000A /* MessagesViews.swift in Sources */,
+                C04A00000000000000000011 /* ContactRules.swift in Sources */,
+                C04A00000000000000000012 /* ContactViews.swift in Sources */,
+                C04A00000000000000000013 /* ContactCopies.swift in Sources */,
+                C04A00000000000000000014 /* ContactHistory.m in Sources */,
                 AA000000000000000000000B /* SharedViews.swift in Sources */,
                 AA000000000000000000000C /* InCallView.swift in Sources */,
                 AA000000000000000000000D /* EzcallLanguage.swift in Sources */,
@@ -344,6 +362,7 @@
                 SDKROOT = iphoneos;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
+                SWIFT_OBJC_BRIDGING_HEADER = ezcall/ContactHistory.h;
                 SWIFT_VERSION = 5.0;
                 TARGETED_DEVICE_FAMILY = 1;
                 EZCALL_REVIEW_APP_ID = "";
@@ -364,6 +383,7 @@
                 SDKROOT = iphoneos;
                 SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
                 SUPPORTS_MACCATALYST = NO;
+                SWIFT_OBJC_BRIDGING_HEADER = ezcall/ContactHistory.h;
                 SWIFT_VERSION = 5.0;
                 TARGETED_DEVICE_FAMILY = 1;
                 EZCALL_REVIEW_APP_ID = "";
