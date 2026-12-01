@@ -77,7 +77,9 @@ struct RelayStatusWidget: Widget {
     @ViewBuilder
     private func signal(_ state: RelayLiveState, limit: Int = 8) -> some View {
         let levels = Array(state.signalLevels.prefix(limit))
-        if levels.isEmpty {
+        if !state.isConnected {
+            RelayStatusBadge(state: state).connectionIcon
+        } else if levels.isEmpty {
             Image(systemName: "waveform")
                 .font(.footnote.weight(.semibold))
                 .accessibilityLabel(RelayStatusBadge(state: state).connection)
