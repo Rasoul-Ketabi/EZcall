@@ -19,9 +19,14 @@ struct EzcallWidgets: Widget {
         // Keep the Calls kind so widgets placed by earlier versions update in place.
         StaticConfiguration(kind: WidgetConnection.kind, provider: ShortcutProvider()) { entry in
             if #available(iOS 17, *) {
-                content(entry).containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+                content(entry)
+                    .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+                    .widgetURL(WidgetDestination.status.url)
             } else {
-                content(entry).padding(12).background(Color(uiColor: .systemBackground))
+                content(entry)
+                    .padding(12)
+                    .background(Color(uiColor: .systemBackground))
+                    .widgetURL(WidgetDestination.calls.url)
             }
         }
         .configurationDisplayName("Calls & Messages")
@@ -56,13 +61,17 @@ struct EzcallWidgets: Widget {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            HStack(spacing: 8) {
-                shortcut(.calls, title: "Calls", symbol: "phone.fill")
-                shortcut(.messages, title: "Messages", symbol: "message.fill")
+            if #available(iOS 17, *) {
+                HStack(spacing: 8) {
+                    shortcut(.calls, title: "Calls", symbol: "phone.fill")
+                    shortcut(.messages, title: "Messages", symbol: "message.fill")
+                }
+            } else {
+                Label("Calls", systemImage: "phone.fill")
+                    .font(.subheadline.weight(.semibold))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .widgetURL(WidgetDestination.status.url)
     }
 
     private func shortcut(_ destination: WidgetDestination, title: LocalizedStringKey, symbol: String) -> some View {
