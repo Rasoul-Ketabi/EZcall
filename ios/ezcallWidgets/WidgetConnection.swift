@@ -37,7 +37,11 @@ enum WidgetConnection {
         do {
             let data = try JSONEncoder().encode(state)
             try data.write(to: snapshotFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            if previous?.isConnected != state.isConnected ||
+                previous?.batteryPercent != state.batteryPercent ||
+                previous?.hotspotEnabled != state.hotspotEnabled {
+                WidgetCenter.shared.reloadTimelines(ofKind: kind)
+            }
             if #available(iOS 18, *), previous?.hotspotEnabled != state.hotspotEnabled {
                 ControlCenter.shared.reloadControls(ofKind: hotspotControlKind)
             }

@@ -80,6 +80,7 @@ final class RelayController: NSObject, ObservableObject {
         private let hotspot: Bool?
         private let internet: Bool?
         private let internet_toggle: Bool?
+        private let cellular_signal: Int?
         let sim_routes: SimRoutes?
         let phone_tools: PhoneToolsStatus?
 
@@ -87,6 +88,12 @@ final class RelayController: NSObject, ObservableObject {
         var hotspotEnabled: Bool? { network_allowed ? hotspot : nil }
         var internetSharingEnabled: Bool? { network_allowed ? internet : nil }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
+        var cellularSignals: [Int?]? {
+            if let tools = phone_tools, tools.radio_allowed, let lines = tools.lines, !lines.isEmpty {
+                return lines.map(\.signal)
+            }
+            return cellular_signal.map { [$0] }
+        }
     }
 
     private struct OutgoingRequest: Encodable {
@@ -448,7 +455,8 @@ final class RelayController: NSObject, ObservableObject {
         return RelayLiveState(isConnected: status == .connected && handshake == .authenticated, bluetooth: bluetooth,
                               batteryPercent: senderStatus?.batteryPercent,
                               internetEnabled: senderStatus?.internetSharingEnabled,
-                              hotspotEnabled: senderStatus?.hotspotEnabled)
+                              hotspotEnabled: senderStatus?.hotspotEnabled,
+                              cellularSignals: senderStatus?.cellularSignals)
     }
 
     private func publishRelayStatus() {

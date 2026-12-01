@@ -17,13 +17,24 @@ struct RelayLiveState: Codable, Hashable {
     let batteryPercent: Int?
     let internetEnabled: Bool?
     let hotspotEnabled: Bool?
+    private let cellularSignals: [Int?]?
+
+    var showsHotspot: Bool { isConnected && hotspotEnabled == true }
+
+    var signalLevels: [Int] {
+        guard isConnected else { return [] }
+        return (cellularSignals ?? []).prefix(8).compactMap { level in
+            level.flatMap { (0...4).contains($0) ? $0 : nil }
+        }
+    }
 
     init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?,
-         hotspotEnabled: Bool?) {
+         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil) {
         self.isConnected = isConnected
         self.bluetooth = bluetooth
         self.batteryPercent = isConnected ? batteryPercent : nil
         self.internetEnabled = isConnected ? internetEnabled : nil
         self.hotspotEnabled = isConnected ? hotspotEnabled : nil
+        self.cellularSignals = isConnected ? cellularSignals : nil
     }
 }

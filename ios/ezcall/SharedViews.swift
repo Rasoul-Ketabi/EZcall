@@ -4,7 +4,6 @@ struct SimLinePicker: View {
     let routes: RelayController.SimRoutes?
     let calls: Bool
     @Binding var selected: Int?
-    var compactSize: CGFloat? = nil
 
     static func canUse(_ routes: RelayController.SimRoutes?, calls: Bool, selected: Int?) -> Bool {
         if let id = selected ?? routes?.defaultLine(calls: calls) {
@@ -26,45 +25,25 @@ struct SimLinePicker: View {
                     ForEach(lines) { Text($0.label).tag(Optional($0.id)) }
                 }
             } label: {
-                Group {
-                    if let compactSize {
-                        VStack(spacing: 4) {
-                            Image(systemName: "simcard")
-                                .font(.system(size: compactSize * 0.28, weight: .semibold))
-                            Text(line?.label ?? ezText("SIM"))
-                                .font(.caption2.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.horizontal, 6)
-                        }
-                        .frame(width: compactSize, height: compactSize)
-                    } else {
-                        HStack(spacing: 12) {
-                            Image(systemName: "simcard.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.accentColor)
-                            Text(label)
-                                .font(.body.weight(.semibold))
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.down")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: 248, minHeight: 52)
-                    }
+                HStack(spacing: 6) {
+                    Image(systemName: "simcard").foregroundStyle(.tint)
+                    Text(label).lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
-                .capsuleGlass()
-                .contentShape(Capsule())
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .menuIndicator(.hidden)
             .disabled(lines.isEmpty)
             .accessibilityLabel(Text("Choose SIM"))
             .accessibilityValue(Text(label))
-            .padding(.vertical, compactSize == nil ? 4 : 0)
         }
     }
 }
@@ -122,27 +101,25 @@ enum RelayDates {
     }
 }
 
-/// A contact monogram like the one in Phone, Messages and Contacts.
+/// A shared contact monogram for calls, contacts and messages.
 struct Avatar: View {
     let name: String?
     var size: CGFloat = 40
 
     var body: some View {
-        Circle()
-            .fill(LinearGradient(colors: [Color(red: 0.66, green: 0.76, blue: 0.88),
-                                          Color(red: 0.46, green: 0.49, blue: 0.73)],
-                                 startPoint: .top, endPoint: .bottom))
+        RoundedRectangle(cornerRadius: size * 0.30)
+            .fill(Color.accentColor.opacity(0.13))
             .overlay {
                 if let initials = Self.initials(name) {
                     Text(initials)
                         .font(.system(size: size * 0.4, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .minimumScaleFactor(0.5)
                         .padding(size * 0.1)
                 } else {
                     Image(systemName: "person.fill")
                         .font(.system(size: size * 0.5))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.tint)
                 }
             }
             .frame(width: size, height: size)

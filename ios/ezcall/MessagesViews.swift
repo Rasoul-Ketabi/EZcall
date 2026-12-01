@@ -642,16 +642,6 @@ struct NewMessageView: View {
             }
         }
         .listStyle(.plain)
-        .overlay(alignment: .top) {
-            if suggestions.isEmpty {
-                Text("SMS is sent from your Android’s SIM. Carrier charges may apply.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 24)
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) { recipientField }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SMSComposer(relay: relay, address: recipient, isNewMessage: true, initialText: initialText) { dismiss() }
@@ -677,7 +667,7 @@ struct NewMessageView: View {
     }
 
     private var recipientField: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text("To:").foregroundStyle(.secondary)
                 TextField("", text: $recipient)
@@ -698,11 +688,16 @@ struct NewMessageView: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .disabled(relay.sendingSMS)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .frame(minHeight: 44)
-            Divider()
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .frame(minHeight: 48)
+            .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+            Text("SMS is sent from your Android’s SIM. Carrier charges may apply.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .background(Color(uiColor: .systemBackground))
     }
 }
@@ -835,16 +830,16 @@ private struct SMSComposer: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             if let hint {
                 Text(ezText(hint))
                     .font(.footnote)
                     .foregroundStyle(problem == nil ? Color.secondary : Color.red)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if relay.canSendSMS {
                 SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: false, selected: $sim)
+                    .frame(maxWidth: 240, alignment: .leading)
                     .disabled(waiting)
             }
             field
@@ -878,10 +873,10 @@ private struct SMSComposer: View {
         let content = HStack(alignment: .bottom, spacing: 4) {
             TextField("Text Message · SMS", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.title3)
-                .lineLimit((isNewMessage ? 3 : 1)...6)
+                .font(.body)
+                .lineLimit(1...6)
                 .disabled(waiting)
-                .padding(.vertical, isNewMessage ? 12 : 8)
+                .padding(.vertical, 10)
                 .padding(.leading, 14)
             if waiting {
                 ProgressView().frame(width: 44, height: 44)
@@ -900,7 +895,7 @@ private struct SMSComposer: View {
             }
         }
         .padding(.trailing, 3)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44)
         .animation(.easeOut(duration: 0.15), value: hasText)
 
         if #available(iOS 26, *) {

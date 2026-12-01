@@ -1,6 +1,7 @@
 import Contacts
 import ContactsUI
 import SwiftUI
+import UIKit
 
 extension ContactWriteStatus {
     var message: LocalizedStringResource {
@@ -31,11 +32,11 @@ struct ContactEditor: View {
         var value: String
     }
 
-    init(relay: RelayController, original: RelayContact?) {
+    init(relay: RelayController, original: RelayContact?, initialNumber: String = "") {
         self.relay = relay
         self.original = original
         _name = State(initialValue: original?.name ?? "")
-        _numbers = State(initialValue: (original?.numbers ?? [""]).map { Phone(value: $0) })
+        _numbers = State(initialValue: (original?.numbers ?? [initialNumber]).map { Phone(value: $0) })
     }
 
     var body: some View {
@@ -86,6 +87,41 @@ struct ContactEditor: View {
         problem = nil
         relay.saveContact(original, name: name, numbers: values) { status in
             if status == .saved { dismiss() } else { problem = status }
+        }
+    }
+}
+
+@MainActor
+struct PhoneContactActions: UIViewControllerRepresentable {
+    let number: String
+    let finish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let contact = CNMutableContact()
+        contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: number))]
+        let editor = CNContactViewController(forUnknownContact: contact)
+        editor.contactStore = CNContactStore()
+        editor.allowsActions = false
+        editor.delegate = context.coordinator
+        editor.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .cancel, target: context.coordinator, action: #selector(Coordinator.cancel)
+        )
+        return UINavigationController(rootViewController: editor)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, CNContactViewControllerDelegate {
+        let finish: () -> Void
+        init(_ finish: @escaping () -> Void) { self.finish = finish }
+
+        @objc func cancel() { finish() }
+
+        func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+            finish()
         }
     }
 }

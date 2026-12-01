@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Add to Contacts": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "افزودن به مخاطبان" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إضافة إلى جهات الاتصال" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añadir a contactos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter aux contacts" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Kişilere ekle" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi ai contatti" } }
+      }
+    },
+    "Permissions": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مجوزها" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأذونات" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permisos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autorisations" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İzinler" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Autorizzazioni" } }
+      }
+    },
+    "Support": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پشتیبانی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الدعم" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Soporte" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Assistance" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Destek" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Assistenza" } }
+      }
+    },
     "Enable Two-way Call Audio in EasyCall on the sending Android to make calls.": {
       "localizations": {
         "fa": {

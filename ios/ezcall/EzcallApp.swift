@@ -1021,7 +1021,7 @@ private struct RecentsView: View {
             Button { relay.dial(call.address) } label: {
                 Image(systemName: "phone.fill").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Call")
@@ -1113,14 +1113,12 @@ private struct KeypadKeyStyle: ButtonStyle {
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label.frame(width: size, height: size).contentShape(Circle())
-        if #available(iOS 26, *) {
-            label.glassEffect(.regular.tint(tint).interactive(), in: Circle())
-                .opacity(configuration.isPressed ? 0.75 : 1)
-        } else {
-            label.background(Circle().fill(tint ?? Color(uiColor: .systemGray5)))
-                .opacity(configuration.isPressed ? 0.65 : 1)
-        }
+        let shape = RoundedRectangle(cornerRadius: size * 0.28)
+        configuration.label
+            .frame(width: size, height: size)
+            .background(tint ?? Color(uiColor: .tertiarySystemFill), in: shape)
+            .contentShape(shape)
+            .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }
 
@@ -1137,6 +1135,14 @@ private struct KeypadView: View {
     @State private var showingMatches = false
     @State private var enteredPlus = false
     @State private var carrierEntry: KeypadCarrierEntry?
+    @State private var contactAction: ContactAction?
+
+    private enum ContactAction: Hashable, Identifiable {
+        case iPhone(String)
+        case sender(String)
+
+        var id: Self { self }
+    }
 
     private struct Match: Identifiable {
         let id: String
@@ -1147,11 +1153,19 @@ private struct KeypadView: View {
     private let keys = [("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
                         ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"), ("*", ""), ("0", "+"), ("#", "")]
 
+    private var canSaveNumber: Bool {
+        let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
+        return !digits.isEmpty && digits.allSatisfy(\.isNumber)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let key = Self.keySize(for: proxy.size)
             ScrollView {
                 VStack(spacing: 0) {
+                    SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
+                        .frame(maxWidth: key * 3.72, minHeight: 44, alignment: .leading)
+                        .padding(.top, 8)
                     Spacer(minLength: 16)
                     display
                     Spacer(minLength: 16)
@@ -1165,9 +1179,7 @@ private struct KeypadView: View {
                             }
                         }
                         GridRow {
-                            SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true,
-                                          selected: $sim, compactSize: key)
-                                .frame(width: key, height: key)
+                            addContactKey(size: key)
                             callKey(size: key)
                             deleteKey(size: key)
                         }
@@ -1189,6 +1201,17 @@ private struct KeypadView: View {
         }
         .onChange(of: relay.phoneCall?.id) { _ in
             if relay.phoneCall != nil { number = "" }
+        }
+        .sheet(item: $contactAction) { action in
+            switch action {
+            case .iPhone(let number):
+                PhoneContactActions(number: number) {
+                    contactAction = nil
+                    contactRevision += 1
+                }
+            case .sender(let number):
+                ContactEditor(relay: relay, original: nil, initialNumber: number)
+            }
         }
         .sheet(item: $carrierEntry) { entry in
             NavigationStack {
@@ -1247,19 +1270,20 @@ private struct KeypadView: View {
 
     private static func keySize(for size: CGSize) -> CGFloat {
         let byWidth = (min(size.width, 400) - 64) / 3.72
-        let byHeight = (size.height - 150) / 5.8
-        return max(60, min(78, byWidth, byHeight))
+        let byHeight = (size.height - 185) / 5.8
+        return max(52, min(76, byWidth, byHeight))
     }
 
     private var display: some View {
         let candidates = matches
         return VStack(spacing: 4) {
             Text(number)
-                .font(.system(size: 40))
+                .font(.system(size: 40, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, minHeight: 50)
+                .environment(\.layoutDirection, .leftToRight)
                 .padding(.horizontal, 24)
                 .contextMenu {
                     if !number.isEmpty {
@@ -1360,7 +1384,7 @@ private struct KeypadView: View {
                 if digit == "*" {
                     Image(systemName: "asterisk").font(.system(size: size * 0.3, weight: .medium))
                 } else {
-                    Text(digit).font(.system(size: size * 0.46))
+                    Text(digit).font(.system(size: size * 0.46, weight: .medium, design: .rounded))
                 }
                 if !letters.isEmpty || digit == "1" {
                     Text(letters.isEmpty ? " " : letters)
@@ -1391,10 +1415,44 @@ private struct KeypadView: View {
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
         }
-        .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen)))
+        .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen).opacity(0.85)))
         .accessibilityLabel(isCarrierCode ? Text("Carrier code (USSD)") : Text("Call"))
         .disabled(relay.phoneCall != nil ||
                   (!isCarrierCode && !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim)))
+    }
+
+    private func addContactKey(size: CGFloat) -> some View {
+        let icon = Image(systemName: "person.badge.plus")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
+        return Group {
+            if relay.canWriteContacts {
+                Menu {
+                    Button { contactAction = .iPhone(number) } label: {
+                        Label("iPhone Contacts", systemImage: "person.crop.circle")
+                    }
+                    Button { contactAction = .sender(number) } label: {
+                        Label("Add Contact on Sender", systemImage: "person.badge.plus")
+                    }
+                } label: {
+                    icon
+                }
+                .menuIndicator(.hidden)
+            } else {
+                Button {
+                    contactAction = .iPhone(number)
+                } label: {
+                    icon
+                }
+                .buttonStyle(PressDimStyle())
+            }
+        }
+        .opacity(canSaveNumber ? 1 : 0)
+        .disabled(!canSaveNumber)
+        .accessibilityHidden(!canSaveNumber)
+        .accessibilityLabel("Add to Contacts")
     }
 
     @ViewBuilder
@@ -1686,11 +1744,13 @@ private struct RelaySettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Status") {
+                LabeledContent {
                     HStack(spacing: 8) {
                         if relay.status.inProgress { ProgressView() }
                         Text(LocalizedStringKey(relay.status.title))
                     }
+                } label: {
+                    Label("Status", systemImage: "link")
                 }
                 Button {
                     relay.setConnectionPaused(!relay.connectionPaused)
@@ -1701,13 +1761,17 @@ private struct RelaySettings: View {
                         Label("Disconnect Android", systemImage: "link.badge.minus")
                     }
                 }
-                Button(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection")) { relay.testConnection() }
-                    .disabled(relay.status != .connected || relay.testing)
+                Button { relay.testConnection() } label: {
+                    Label(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection"), systemImage: "checkmark.circle")
+                }
+                .disabled(relay.status != .connected || relay.testing)
                 if let result = relay.testResult {
                     Text(LocalizedStringKey(result)).font(.footnote).foregroundStyle(.secondary)
                 }
                 if relay.status == .denied {
-                    Button("Allow Bluetooth in Settings", action: openSettings)
+                    Button(action: openSettings) {
+                        Label("Allow Bluetooth in Settings", systemImage: "gearshape")
+                    }
                 }
                 if relay.status != .connected, let feedback = relay.feedback {
                     Text(LocalizedStringKey(feedback)).font(.footnote).foregroundStyle(.secondary)
@@ -1759,24 +1823,26 @@ private struct RelaySettings: View {
             }
 
             Section {
-                if relay.syncing {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(relay.importingSMS ? "Importing SMS History…" : "Syncing…")
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
-                    Button { relay.syncNow() } label: {
+                Button { relay.syncNow() } label: {
+                    if relay.syncing {
+                        Label {
+                            Text(relay.importingSMS ? "Importing SMS History…" : "Syncing…")
+                        } icon: {
+                            ProgressView()
+                        }
+                    } else {
                         Label("Check for Updates", systemImage: "arrow.clockwise")
                     }
-                    .disabled(!relay.canSync)
                 }
-                LabeledContent("Last Synced") {
+                .disabled(relay.syncing || !relay.canSync)
+                LabeledContent {
                     if let date = relay.lastSyncedAt {
                         Text(date, format: .dateTime.month().day().hour().minute())
                     } else {
                         Text("Never")
                     }
+                } label: {
+                    Label("Last Synced", systemImage: "clock")
                 }
                 if let result = relay.syncResult {
                     Text(LocalizedStringKey(result)).font(.footnote).foregroundStyle(.secondary)
@@ -1794,30 +1860,20 @@ private struct RelaySettings: View {
             ContactCopiesSettings(relay: relay)
 
             Section {
-                LabeledContent("Answer and Decline") { Text(LocalizedStringKey(relay.callControl ? "On" : "Off")) }
-                LabeledContent("Call from iPhone") { Text(LocalizedStringKey(relay.canDial ? "On" : "Off")) }
-                LabeledContent("Call Audio") { Text(LocalizedStringKey(relay.audioMode.title)) }
-                switch relay.microphone {
-                case .granted:
-                    LabeledContent("Microphone") { Text("Allowed") }
-                case .denied:
-                    Button("Allow Microphone in Settings", action: openSettings)
-                default:
-                    Button("Allow Microphone") { relay.requestMicrophone() }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.callControl ? "On" : "Off"))
+                } label: {
+                    Label("Answer and Decline", systemImage: "phone.arrow.down.left")
                 }
-                Button("iPhone Contacts") {
-                    if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
-                        Task { _ = try? await CNContactStore().requestAccess(for: .contacts) }
-                    } else {
-                        openSettings()
-                    }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.canDial ? "On" : "Off"))
+                } label: {
+                    Label("Call from iPhone", systemImage: "phone.arrow.up.right")
                 }
-                Button("Siri Calling") {
-                    if INPreferences.siriAuthorizationStatus() == .notDetermined {
-                        INPreferences.requestSiriAuthorization { _ in }
-                    } else {
-                        openSettings()
-                    }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.audioMode.title))
+                } label: {
+                    Label("Call Audio", systemImage: "speaker.wave.2")
                 }
             } header: {
                 Text("Calls")
@@ -1825,15 +1881,55 @@ private struct RelaySettings: View {
                 Text("Turn on Call control and set up call audio in ezcall on your Android. Incoming calls use the iPhone call screen.")
             }
 
+            Section("Permissions") {
+                switch relay.microphone {
+                case .granted:
+                    LabeledContent {
+                        Text("Allowed")
+                    } label: {
+                        Label("Microphone", systemImage: "mic")
+                    }
+                case .denied:
+                    Button(action: openSettings) { Label("Allow Microphone in Settings", systemImage: "mic") }
+                default:
+                    Button { relay.requestMicrophone() } label: { Label("Allow Microphone", systemImage: "mic") }
+                }
+                Button {
+                    if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+                        Task { _ = try? await CNContactStore().requestAccess(for: .contacts) }
+                    } else {
+                        openSettings()
+                    }
+                } label: {
+                    Label("iPhone Contacts", systemImage: "person.crop.circle")
+                }
+                Button {
+                    if INPreferences.siriAuthorizationStatus() == .notDetermined {
+                        INPreferences.requestSiriAuthorization { _ in }
+                    } else {
+                        openSettings()
+                    }
+                } label: {
+                    Label("Siri Calling", systemImage: "waveform")
+                }
+            }
+
             Section {
                 switch relay.alerts {
                 case .authorized, .provisional, .ephemeral:
-                    LabeledContent("Notifications") { Text("On") }
-                    Button("Manage Notifications", action: openNotificationSettings)
+                    Button(action: openNotificationSettings) {
+                        LabeledContent { Text("On") } label: {
+                            Label("Manage Notifications", systemImage: "bell")
+                        }
+                    }
                 case .denied:
-                    Button("Turn On Notifications in Settings", action: openNotificationSettings)
+                    Button(action: openNotificationSettings) {
+                        Label("Turn On Notifications in Settings", systemImage: "bell.slash")
+                    }
                 default:
-                    Button("Turn On Notifications") { relay.enableAlerts() }
+                    Button { relay.enableAlerts() } label: {
+                        Label("Turn On Notifications", systemImage: "bell")
+                    }
                 }
             } header: {
                 Text("Notifications")
@@ -1841,9 +1937,12 @@ private struct RelaySettings: View {
                 Text("SMS alerts show the sender and message according to your iPhone’s Show Previews setting.")
             }
 
-            Section {
+            Section("EasyCall") {
                 EzcallLanguagePicker()
                 EzcallAppearancePicker()
+            }
+
+            Section {
                 if let report = relay.lastCallAudioReport {
                     ShareLink(item: report) {
                         Label("Share Last Call Audio Report", systemImage: "square.and.arrow.up")
@@ -1853,15 +1952,23 @@ private struct RelaySettings: View {
                 Link(destination: IOSUpdatePolicy.testFlightURL) {
                     Label("EasyCall on TestFlight", systemImage: "arrow.down.circle")
                 }
+            } header: {
+                Text("Support")
             } footer: {
                 Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
             }
 
             Section {
                 if let saved = relay.retainedData {
-                    NavigationLink("Saved Data") { SavedRelayDataView(data: saved) }
+                    NavigationLink {
+                        SavedRelayDataView(data: saved)
+                    } label: {
+                        Label("Saved Data", systemImage: "archivebox")
+                    }
                 }
-                Button("Forget Android", role: .destructive) { confirmForget = true }
+                Button(role: .destructive) { confirmForget = true } label: {
+                    Label("Forget Android", systemImage: "link.badge.minus")
+                }
             }
         }
         .navigationTitle("Settings")
