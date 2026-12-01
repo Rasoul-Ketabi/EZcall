@@ -517,6 +517,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        runCatching { SenderSmsOutbox(this).arm() }
         RelayState.listener = ::render
         val state = RelayState.current
         render(state)

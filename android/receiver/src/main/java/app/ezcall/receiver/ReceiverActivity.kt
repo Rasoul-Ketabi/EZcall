@@ -28,6 +28,7 @@ import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -159,6 +160,10 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var pairingTitle: TextView
     private lateinit var callPanel: MaterialCardView
     private lateinit var sectionTitle: TextView
+    private lateinit var smsOptions: MaterialButton
+    private var smsFilter = ""
+    private var selectingSms = false
+    private val selectedSmsThreads = mutableSetOf<String>()
     private lateinit var createAction: ExtendedFloatingActionButton
     private lateinit var list: ListView
     private lateinit var emptyPanel: LinearLayout
@@ -401,6 +406,12 @@ open class ReceiverActivity : AppCompatActivity() {
         val header = column().apply { setPaddingRelative(dp(24), dp(8), dp(24), 0) }
         sectionTitle = heading("", R.style.TextAppearance_ezcall_HeadlineLarge)
         header.addView(sectionTitle, fullWidth(bottom = 12))
+        smsOptions = MaterialButton(this@ReceiverActivity, null, MaterialR.attr.materialButtonOutlinedStyle).apply {
+            isAllCaps = false
+            minimumHeight = dp(48)
+            setOnClickListener { smsOptions() }
+        }
+        header.addView(smsOptions, fullWidth(bottom = 8))
         callPanel = card(24)
         header.addView(callPanel, fullWidth(bottom = 12))
 
@@ -651,6 +662,7 @@ open class ReceiverActivity : AppCompatActivity() {
         renderConnection()
         renderCall()
 
+        smsOptions.isVisible = activeTab == Destination.MESSAGES
         val action = when (activeTab) {
             Destination.MESSAGES -> R.string.r_new_sms
             Destination.CALLS -> R.string.r_new_call
@@ -1115,15 +1127,125 @@ open class ReceiverActivity : AppCompatActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, fullWidth(top = 8))
     }
+    private fun smsOptions() {
+        val local = state.data.smsLocal
+        if (selectingSms) {
+            val ids = state.data.messages.filter { conversationKey(it.address, state.data.country) in selectedSmsThreads }
+                .mapTo(mutableSetOf()) { it.id }
+            val actions = if (ids.isEmpty()) listOf(R.string.sms_done) else listOf(
+                R.string.sms_mark_read, R.string.sms_mark_unread, R.string.sms_delete, R.string.sms_done
+            )
+            MaterialAlertDialogBuilder(this).setTitle(R.string.sms_manage_selected)
+                .setItems(actions.map(::getString).toTypedArray()) { _, index ->
+                    when (actions[index]) {
+                        R.string.sms_mark_read -> { markSmsLocal(ids, true); endSmsSelection() }
+                        R.string.sms_mark_unread -> { markSmsLocal(ids, false); endSmsSelection() }
+                        R.string.sms_delete -> MaterialAlertDialogBuilder(this).setMessage(R.string.sms_delete_local)
+                            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_delete) { _, _ ->
+                                if (changeSmsLocal { it.deleting(ids) }) endSmsSelection()
+                            }.show()
+                        else -> endSmsSelection()
+                    }
+                }.show()
+            return
+        }
+        val choices = mutableListOf("" to getString(R.string.sms_inbox), "unread" to getString(R.string.sms_unread),
+            "starred" to getString(R.string.sms_starred), "blocked" to getString(R.string.sms_blocked))
+        choices += local.folders.values.distinct().sorted().map { ("folder:" + it) to it }
+        choices += "#select" to getString(R.string.sms_select_conversations)
+        if (state.canScheduleSms || state.schedules != null) choices += "#scheduled" to getString(R.string.sms_scheduled)
+        MaterialAlertDialogBuilder(this).setTitle(R.string.sms_options)
+            .setItems(choices.map { it.second }.toTypedArray()) { _, index ->
+                when (val choice = choices[index].first) {
+                    "#select" -> { selectingSms = true; renderRows() }
+                    "#scheduled" -> showSmsSchedules()
+                    else -> { smsFilter = choice; renderRows() }
+                }
+            }.show()
+    }
+
+    private fun endSmsSelection() {
+        selectingSms = false
+        selectedSmsThreads.clear()
+        renderRows()
+    }
+
+    private fun scheduleDate(value: Long) = DateUtils.formatDateTime(phoneClockContext(), value,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_YEAR)
+
+    private fun showSmsSchedules() {
+        val service = ReceiverService.current ?: return
+        service.requestSmsSchedules()
+        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.sms_scheduled)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setSingleChoiceItems(emptyArray<CharSequence>(), -1, null).create()
+        var rows = emptyList<ScheduledMessage>()
+        val renderSchedules = {
+            rows = state.schedules.orEmpty()
+            val labels = if (rows.isEmpty()) arrayOf(getString(if (state.scheduleBusy) R.string.sms_schedule_loading
+                else if (state.schedules == null) R.string.r_sender_disconnected else R.string.sms_schedule_empty))
+            else rows.map {
+                val status = when (it.state) {
+                    "scheduled" -> R.string.sms_scheduled
+                    "sending" -> R.string.r_sending
+                    "sent" -> R.string.r_sent
+                    "failed" -> R.string.r_send_failed
+                    "canceled" -> R.string.sms_schedule_canceled
+                    else -> R.string.r_send_unconfirmed
+                }
+                "${receiverNumberDisplay(it.address)} · ${scheduleDate(it.at)}\n${getString(status)}"
+            }.toTypedArray()
+            dialog.listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+        }
+        dialog.setOnDismissListener { state.listeners.remove(renderSchedules) }
+        dialog.show()
+        dialog.listView.setOnItemClickListener { _, _, index, _ ->
+            val row = rows.getOrNull(index)?.takeIf { it.state == "scheduled" } ?: return@setOnItemClickListener
+            MaterialAlertDialogBuilder(this).setMessage(R.string.sms_cancel_schedule)
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
+                    service.cancelSmsSchedule(row.id)
+                }.show()
+        }
+        state.listeners.add(renderSchedules)
+        renderSchedules()
+    }
+
     private fun renderRows() {
         sectionTitle.text = getString(activeTab.title)
         val rows = when (activeTab) {
-            Destination.MESSAGES -> state.visibleMessages().distinctBy { conversationKey(it.address, state.data.country) }.map { sms ->
-                val title = state.data.name(sms.address, getString(R.string.r_unknown))
-                val preview = sms.body.trim().replace('\n', ' ')
-                Row(if (title == sms.address) receiverNumberDisplay(title) else title,
-                    if (sms.direction == "out") getString(R.string.r_you_message, preview) else preview,
-                    date(sms.date), R.drawable.ic_sms) { compose(sms.address, title.takeUnless { it == sms.address }) }
+            Destination.MESSAGES -> {
+                smsOptions.text = getString(if (selectingSms) R.string.sms_manage_selected
+                    else if (smsFilter.isEmpty()) R.string.sms_options else R.string.sms_filter_active)
+                val local = state.data.smsLocal
+                val threads = state.visibleMessages().groupBy { conversationKey(it.address, state.data.country) }
+                threads.mapNotNull { (key, messages) ->
+                    val unread = messages.any(local::unread)
+                    val matches = when (smsFilter) {
+                        "unread" -> unread && key !in local.blocked
+                        "starred" -> messages.any { it.id in local.starred } && key !in local.blocked
+                        "blocked" -> key in local.blocked
+                        "" -> key !in local.blocked && key !in local.folders
+                        else -> local.folders[key] == smsFilter.removePrefix("folder:") && key !in local.blocked
+                    }
+                    if (!matches) return@mapNotNull null
+                    val sms = messages.firstOrNull { smsFilter != "starred" || it.id in local.starred } ?: return@mapNotNull null
+                    val title = state.data.name(sms.address, getString(R.string.r_unknown))
+                    val preview = sms.body.trim().replace('\n', ' ')
+                    val status = when {
+                        key in selectedSmsThreads -> getString(R.string.sms_selected)
+                        unread -> getString(R.string.sms_unread)
+                        else -> date(sms.date)
+                    }
+                    Row(if (title == sms.address) receiverNumberDisplay(title) else title,
+                        if (sms.direction == "out") getString(R.string.r_you_message, preview) else preview,
+                        status, R.drawable.ic_sms) {
+                        if (selectingSms) {
+                            if (!selectedSmsThreads.add(key)) selectedSmsThreads.remove(key)
+                            renderRows()
+                        } else compose(sms.address, title.takeUnless { it == sms.address },
+                            messageID = sms.id.takeIf { smsFilter == "starred" })
+                    }
+                }
             }
             Destination.CONTACTS -> state.data.contacts.map { contact ->
                 val title = contact.name.ifBlank { receiverNumberDisplay(contact.numbers.firstOrNull().orEmpty()) }
@@ -1147,7 +1269,9 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
             }
         }
-        emptyTitle.text = getString(activeTab.emptyTitle)
+        emptyTitle.text = getString(if (activeTab == Destination.MESSAGES && smsFilter.isNotEmpty())
+            R.string.sms_no_match else activeTab.emptyTitle)
+        if (activeTab == Destination.MESSAGES && smsFilter.isNotEmpty()) emptyDetail.text = ""
         emptyIcon.setImageResource(activeTab.icon)
         emptyPanel.visibility = visible(rows.isEmpty())
         adapter.update(rows)
@@ -1765,8 +1889,8 @@ open class ReceiverActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun compose(initial: String? = null, name: String? = null) {
-        startActivity(Intent(this, ConversationActivity::class.java).putExtra("address", initial).putExtra("name", name))
+    private fun compose(initial: String? = null, name: String? = null, messageID: String? = null) {
+        startActivity(Intent(this, ConversationActivity::class.java).putExtra("address", initial).putExtra("name", name).putExtra("messageID", messageID))
     }
 
     private fun microphone(action: (Boolean) -> Unit) {

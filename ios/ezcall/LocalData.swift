@@ -8,6 +8,8 @@ struct RelaySMS: Codable, Identifiable, Hashable {
     let body: String
     let date: Double
     let direction: String
+    var row: Int64? = nil
+    var read: Bool? = nil
 
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
 }
@@ -55,10 +57,15 @@ struct RelayData: Codable {
     var smsCursor: String? = nil
     var smsImportComplete: Bool? = nil
     var contactsVersion: String? = nil
+    var smsWorkflow: Bool? = nil
+    var smsLocal: SMSLocal? = nil
+
+    func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
 
     @discardableResult
     mutating func receiveSMS(_ message: RelaySMS) -> Bool {
-        guard !messages.contains(where: { $0.id == message.id }) else { return false }
+        guard smsLocal?.deleted.contains(message.id) != true,
+              !messages.contains(where: { $0.id == message.id }) else { return false }
         let index = messages.firstIndex { $0.date < message.date } ?? messages.endIndex
         messages.insert(message, at: index)
         return true
@@ -68,7 +75,9 @@ struct RelayData: Codable {
         if !incoming.isEmpty {
             var byID: [String: RelaySMS] = [:]
             for message in messages { byID[message.id] = message }
-            for message in incoming { byID[message.id] = message }
+            for message in incoming where smsLocal?.deleted.contains(message.id) != true {
+                if message.row != nil || byID[message.id]?.row == nil { byID[message.id] = message }
+            }
             messages = byID.values.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
         }
         if let cursor {
@@ -81,6 +90,8 @@ struct RelayData: Codable {
         messages = []
         smsCursor = nil
         smsImportComplete = nil
+        smsWorkflow = nil
+        smsLocal = nil
     }
 
     var missedCalls: [RelayCall] {

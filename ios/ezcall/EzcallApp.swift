@@ -537,8 +537,18 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        let reply = UNTextInputNotificationAction(identifier: "relay-sms-reply", title: ezText("Reply"),
+            options: [.authenticationRequired], textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
+        let read = UNNotificationAction(identifier: "relay-sms-read", title: ezText("Mark as Read"), options: [.authenticationRequired])
+        let copy = UNNotificationAction(identifier: "relay-sms-copy", title: ezText("Copy Code"), options: [.authenticationRequired])
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "relay-sms", actions: [], intentIdentifiers: [],
+            UNNotificationCategory(identifier: "relay-sms", actions: [reply, read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-code", actions: [copy, reply, read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-read-only", actions: [read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-code-read-only", actions: [copy, read], intentIdentifiers: [],
                                    hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: [])
         ])
         RelayController.shared.start()
@@ -564,7 +574,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let request = notification.request
-        if request.content.categoryIdentifier == "relay-sms" || request.identifier.hasPrefix("call-") {
+        if request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("call-") {
             return [.banner, .list, .sound]
         }
         return []
@@ -578,14 +588,15 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              request.content.categoryIdentifier == "relay-sms" || request.identifier.hasPrefix("message-") else {
+        guard request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("message-") else {
             completionHandler()
             return
         }
         let identifier = request.content.userInfo["messageID"] as? String ?? request.identifier
+        let action = response.actionIdentifier
+        let reply = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
-            RelayController.shared.enqueueSMSNotification(identifier)
+            RelayController.shared.performSMSNotification(action, identifier: identifier, reply: reply)
             completionHandler()
         }
     }

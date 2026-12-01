@@ -33,7 +33,6 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
-import android.telephony.SmsManager
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
@@ -381,6 +380,7 @@ internal class RelayService : Service() {
             callAudio = CallAudio(applicationContext, audioEvents).also {
                 it.connect(launch = CallAudio.Setup.enabled(this))
             }
+            instance = this
             RelayState.cancelPairing = { if (enrolling) stopWith(null) }
             RelayState.forget = ::forgetPhone
             RelayState.refreshAudio = { callAudio?.connect(launch = false) }
@@ -636,6 +636,7 @@ internal class RelayService : Service() {
         phoneCommand = null
         phoneTools.stopFinding()
         phoneToolsWorker.execute { phoneTools.endSession() }
+        scheduleWatching = false
         handler.removeCallbacks(statusPoll)
         networkStatus = null
         networkBusy = false
@@ -680,6 +681,9 @@ internal class RelayService : Service() {
             .put("texts", texts)
             .put("incremental_sync", true)
             .put("sms_status", true)
+            .put("sms_workflow", 1)
+            .put("sms_read_write", runCatching { SenderSmsInbox(this).canWrite() }.getOrDefault(false))
+            .put("sms_schedule", Feature.SEND_SMS.active(this))
             .put("contacts", contacts)
             .put("send_sms", Feature.SEND_SMS.active(this)))
     }
@@ -872,6 +876,8 @@ internal class RelayService : Service() {
     private data class OutgoingSms(val id: String, var remaining: Int, var failed: Boolean = false)
     private var outgoingSms: OutgoingSms? = null
     private val smsResults = SmsSendReceipts()
+    private var scheduleWatching = false
+    private val smsOutbox by lazy { SenderSmsOutbox(this) }
     private var smsReceiverRegistered = false
     private val smsSent = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -891,6 +897,7 @@ internal class RelayService : Service() {
             phoneTools.stopFinding()
             phoneToolsWorker.execute { phoneTools.endSession() }
         }
+        if (!Feature.SEND_SMS.active(this)) runCatching { smsOutbox.revokePending() }
         val sharing = readableData()
         if (snapshotSharing != sharing) {
             stopWatchingData()
@@ -953,7 +960,7 @@ internal class RelayService : Service() {
                     (message.opt("smsCursor") as? String)?.let(SmsCursor::decode) ?: return sendSyncError(id)
                 } else null
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
-                sync(id, since, contactsVersion)
+                sync(id, since, contactsVersion, message.optInt("smsWorkflow") == 1)
             }
             "call_answer" -> answer(id.lowercase())
             "call_end" -> hangUp(id.lowercase())
@@ -1012,6 +1019,8 @@ internal class RelayService : Service() {
             "call_dial" -> dial(id.lowercase(), message.opt("address") as? String ?: "", message.opt("sim"))
             "sms_send" -> sendSms(id, message.opt("address") as? String, message.opt("body") as? String, message.opt("sim"))
             "sms_status" -> sendSmsStatus(id)
+            "sms_read" -> syncSmsRead(id, message)
+            "sms_schedule", "sms_cancel", "sms_schedule_list" -> handleSmsSchedule(type, id, message)
             else -> error("Unsupported request")
         }
     }
@@ -1146,8 +1155,28 @@ internal class RelayService : Service() {
         transport?.send(PhoneData.packet("call_error", id).put("message", message))
     }
 
+    private fun handleSmsSchedule(type: String, id: String, message: JSONObject) {
+        val allowed = Feature.SEND_SMS.active(this)
+        scheduleWatching = allowed
+        val ok = allowed && runCatching {
+            when (type) {
+                "sms_schedule" -> {
+                    val number = (message.opt("address") as? String)?.let(::smsAddress) ?: return@runCatching false
+                    val text = (message.opt("body") as? String)?.takeIf(Wire::validSmsBody) ?: return@runCatching false
+                    smsOutbox.schedule(id.lowercase(), number, text, message.optLong("at"), message.opt("sim"))
+                }
+                "sms_cancel" -> smsOutbox.cancel(message.optString("schedule"))
+                else -> true
+            }
+        }.getOrDefault(false)
+        val packet = PhoneData.packet("sms_schedule_result", id).put("ok", ok)
+        if (allowed) runCatching { smsOutbox.list() }.onSuccess { packet.put("items", it) }
+        transport?.send(packet)
+    }
+
     private fun sendSms(id: String, address: String?, body: String?, requestedSim: Any?) {
-        if (id == outgoingSms?.id || smsResults[id] != null) return sendSmsStatus(id)
+        if (id == outgoingSms?.id || smsResults[id] != null ||
+            runCatching { smsOutbox.receipt(id.lowercase()) != null }.getOrDefault(true)) return sendSmsStatus(id)
         val number = address?.let(::smsAddress)
         val text = body?.takeIf(Wire::validSmsBody)
         when {
@@ -1158,21 +1187,15 @@ internal class RelayService : Service() {
             outgoingSms != null ->
                 completeSms(id, "Wait for Android to finish sending the previous SMS.")
             else -> {
-                val manager = runCatching {
-                    val subscriptionId = SenderSim(this).resolve(requestedSim, calls = false)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val default = getSystemService(SmsManager::class.java)
-                        if (subscriptionId == null) default else default.createForSubscriptionId(subscriptionId)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        if (subscriptionId == null) SmsManager.getDefault()
-                        else SmsManager.getSmsManagerForSubscriptionId(subscriptionId)
-                    }
-                }.getOrElse { return completeSms(id, SIM_UNAVAILABLE) }
+                val manager = runCatching { smsManager(SenderSim(this).resolve(requestedSim, calls = false)) }
+                    .getOrElse { return completeSms(id, SIM_UNAVAILABLE) }
                 val parts = runCatching { manager.divideMessage(text) }.getOrNull()
                 if (parts == null || parts.size !in 1..8) {
                     completeSms(id, "This SMS is too long to send.")
                     return
+                }
+                if (!runCatching { smsOutbox.reserve(id.lowercase()) }.getOrDefault(false)) {
+                    return completeSms(id, "Android could not confirm the SMS. Check Android before retrying.")
                 }
                 val sending = OutgoingSms(id, parts.size)
                 val callbacks = ArrayList(parts.indices.map { part ->
@@ -1203,11 +1226,18 @@ internal class RelayService : Service() {
 
     private fun completeSms(id: String, error: String?) {
         smsResults.record(id, error)
+        runCatching { smsOutbox.complete(id.lowercase(), error == null) }
         if (RelayState.current.connected && forgetID == null) sendSmsResult(id, error)
     }
 
     private fun sendSmsStatus(id: String) {
         smsResults[id]?.let { return sendSmsResult(id, it.error) }
+        if (id != outgoingSms?.id) {
+            when (runCatching { smsOutbox.receipt(id.lowercase()) }.getOrDefault("unconfirmed")) {
+                "sent" -> return sendSmsResult(id, null)
+                "unconfirmed" -> return sendSmsResult(id, "Android could not confirm the SMS. Check Android before retrying.")
+            }
+        }
         transport?.send(PhoneData.packet("sms_status", id)
             .put("state", if (id == outgoingSms?.id) "pending" else "unknown"))
     }
@@ -1304,7 +1334,30 @@ internal class RelayService : Service() {
         if (callSetupWakeLock.isHeld) callSetupWakeLock.release()
     }
 
-    private fun sync(id: String, since: SmsCursor?, contactsVersion: String?) {
+    private fun syncSmsRead(id: String, message: JSONObject) {
+        val items = message.optJSONArray("items") ?: return
+        if (items.length() !in 1..50) return
+        val read = message.opt("read") as? Boolean ?: return
+        val generation = activeGeneration
+        worker.execute {
+            val applied = org.json.JSONArray()
+            val inbox = SenderSmsInbox(this)
+            for (index in 0 until items.length()) {
+                if (generation != activeGeneration) return@execute
+                val item = items.optJSONObject(index) ?: continue
+                val row = item.optLong("row", -1)
+                val sms = item.optString("id")
+                if (runCatching { inbox.mark(row, sms, read) }.getOrDefault(false)) applied.put(sms)
+            }
+            handler.post {
+                if (generation == activeGeneration && forgetID == null) {
+                    transport?.send(PhoneData.packet("sms_read_result", id).put("applied", applied))
+                }
+            }
+        }
+    }
+
+    private fun sync(id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean) {
         if (busySync) {
             sendSyncError(id)
             return
@@ -1314,7 +1367,7 @@ internal class RelayService : Service() {
         snapshotID = id
         busySync = true
         worker.execute {
-            val result = runCatching { PhoneData(this).snapshot(id, since, contactsVersion) }.getOrNull()
+            val result = runCatching { PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow) }.getOrNull()
             handler.post {
                 if (channel !== transport || activeGeneration != generation || snapshotID != id || stopped) return@post
                 busySync = false
@@ -1333,7 +1386,7 @@ internal class RelayService : Service() {
         val first = parts.firstOrNull() ?: return
         val date = System.currentTimeMillis()
         val message = PhoneData.message(first.originatingAddress.orEmpty(),
-            parts.joinToString("") { it.messageBody.orEmpty() }, date, "in", first.timestampMillis)
+            parts.joinToString("") { it.messageBody.orEmpty() }, date, "in", first.timestampMillis).put("read", false)
         transport?.send(message.put("type", "sms"))
     }
 
@@ -1718,6 +1771,7 @@ internal class RelayService : Service() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         stopped = true
         stopOutgoingAnswerMonitor()
         showCallAudioOverlay(null)
@@ -1747,6 +1801,16 @@ internal class RelayService : Service() {
 
     companion object {
         const val ACTION_START = "app.ezcall.android.START_RELAY"
+        private var instance: RelayService? = null
+
+        fun notifySmsSchedules() {
+            instance?.let { service ->
+                if (RelayState.current.connected && service.forgetID == null && service.scheduleWatching && Feature.SEND_SMS.active(service)) {
+                    service.transport?.send(JSONObject().put("type", "sms_schedule_changed"))
+                }
+            }
+        }
+
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
         private const val ACTION_HANDSET_AUDIO = "app.ezcall.android.HANDSET_AUDIO"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is on the sending phone."

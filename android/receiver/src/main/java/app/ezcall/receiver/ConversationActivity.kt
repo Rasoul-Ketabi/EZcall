@@ -27,6 +27,7 @@ import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -34,6 +35,10 @@ import com.google.android.material.textfield.TextInputLayout
 internal class ConversationActivity : AppCompatActivity() {
     private val state get() = ReceiverState
     private var address: String? = null
+    private var copiedFromAlert = false
+    private var submittedScheduleBody: String? = null
+    private var openedThread: String? = null
+    private var seenThreadMessages = emptySet<String>()
     private var contactName: String? = null
     private var requestedMessage: String? = null
     private lateinit var toolbar: MaterialToolbar
@@ -52,6 +57,7 @@ internal class ConversationActivity : AppCompatActivity() {
     private var lastRange: Pair<Int, Int>? = null
     private var lastContacts: List<ReceivedContact>? = null
     private var lastClock24Hour: Boolean? = null
+    private var lastStars = emptySet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,6 +88,7 @@ internal class ConversationActivity : AppCompatActivity() {
             setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
             setNavigationOnClickListener { finish() }
         }
+        toolbar.menu.add(R.string.sms_options).setOnMenuItemClickListener { showThreadActions(); true }
         root.addView(toolbar)
         recipientField = TextInputLayout(this, null, M.attr.textInputOutlinedStyle).apply {
             hint = getString(R.string.r_recipient)
@@ -175,7 +182,7 @@ internal class ConversationActivity : AppCompatActivity() {
             background = bubble(M.attr.colorSurfaceContainer)
             hint = getString(R.string.r_text_message)
             setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
-            setText(savedInstanceState?.getString("draft").orEmpty())
+            setText(savedInstanceState?.getString("draft") ?: intent.getStringExtra("draft").orEmpty())
             setSelection(length())
         }
         messageField.addView(composer)
@@ -209,7 +216,20 @@ internal class ConversationActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (::send.isInitialized) { state.listeners.add(::render); render() }
+        if (::send.isInitialized) {
+            state.listeners.add(::render)
+            render()
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || copiedFromAlert || !intent.getBooleanExtra("copySmsCode", false)) return
+        copiedFromAlert = true
+        val id = intent.getStringExtra("messageID")
+        val sms = state.data.messages.firstOrNull { it.id == id } ?: return
+        if (conversationKey(sms.address, state.data.country) in state.data.smsLocal.blocked) return
+        smsCode(sms.body)?.let { copySms(it, sensitive = true) }
     }
 
     override fun onStop() { state.listeners.remove(::render); super.onStop() }
@@ -236,6 +256,110 @@ internal class ConversationActivity : AppCompatActivity() {
         override fun toString() = if (name.isBlank()) number else "$name  ${receiverNumberDisplay(number)}"
     }
 
+    private fun chooseSmsAction(title: Int, actions: List<Pair<Int, () -> Unit>>) {
+        if (actions.isEmpty()) return
+        MaterialAlertDialogBuilder(this).setTitle(title)
+            .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, index -> actions[index].second() }
+            .show()
+    }
+
+    private fun showThreadActions() {
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        address?.let { destination ->
+            val key = conversationKey(destination, state.data.country)
+            val local = state.data.smsLocal
+            val ids = state.data.messages.filter { conversationKey(it.address, state.data.country) == key }
+                .mapTo(mutableSetOf()) { it.id }
+            actions += R.string.sms_mark_read to { markSmsLocal(ids, true) }
+            actions += R.string.sms_mark_unread to { markSmsLocal(ids, false) }
+            actions += (if (key in local.muted) R.string.sms_unmute else R.string.sms_mute) to {
+                changeSmsLocal { it.copy(muted = if (key in it.muted) it.muted - key else it.muted + key) }
+            }
+            actions += (if (key in local.blocked) R.string.sms_unblock else R.string.sms_block) to {
+                if (key in local.blocked) changeSmsLocal { it.copy(blocked = it.blocked - key) }
+                else MaterialAlertDialogBuilder(this).setMessage(R.string.sms_block_local)
+                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_block) { _, _ ->
+                        changeSmsLocal { it.copy(blocked = it.blocked + key) }
+                    }.show()
+            }
+            actions += R.string.sms_folder to { chooseSmsFolder(key) }
+        }
+        if (state.canScheduleSms && !state.scheduleBusy) actions += R.string.sms_schedule to { chooseScheduleTime() }
+        chooseSmsAction(R.string.sms_options, actions)
+    }
+
+    private fun showMessageActions(sms: ReceivedSms) {
+        val local = state.data.smsLocal
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        actions += android.R.string.copy to { copySms(sms.body, sensitive = smsCode(sms.body) != null) }
+        actions += R.string.sms_forward to {
+            startActivity(android.content.Intent(this, ConversationActivity::class.java).putExtra("draft", sms.body))
+        }
+        if (sms.direction == "in") actions += (if (local.unread(sms)) R.string.sms_mark_read else R.string.sms_mark_unread) to {
+            markSmsLocal(setOf(sms.id), local.unread(sms))
+        }
+        if (state.data.messages.any { it.id == sms.id }) {
+            actions += (if (sms.id in local.starred) R.string.sms_unstar else R.string.sms_star) to {
+                changeSmsLocal { it.copy(starred = if (sms.id in it.starred) it.starred - sms.id else it.starred + sms.id) }
+            }
+            actions += R.string.sms_delete to {
+                MaterialAlertDialogBuilder(this).setMessage(R.string.sms_delete_local)
+                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_delete) { _, _ ->
+                        changeSmsLocal { it.deleting(setOf(sms.id)) }
+                    }.show()
+            }
+        }
+        chooseSmsAction(R.string.sms_options, actions)
+    }
+
+    private fun chooseSmsFolder(key: String) {
+        val local = state.data.smsLocal
+        val folders = local.folders.values.distinct().sorted()
+        val labels = listOf(getString(R.string.sms_inbox)) + folders + getString(R.string.sms_new_folder)
+        MaterialAlertDialogBuilder(this).setTitle(R.string.sms_folder).setItems(labels.toTypedArray()) { _, index ->
+            when (index) {
+                0 -> changeSmsLocal { it.copy(folders = it.folders - key) }
+                labels.lastIndex -> {
+                    val field = TextInputEditText(this).apply { hint = getString(R.string.sms_folder); maxLines = 1 }
+                    MaterialAlertDialogBuilder(this).setTitle(R.string.sms_new_folder).setView(field)
+                        .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
+                            val name = field.text?.toString()?.trim()?.take(40).orEmpty()
+                            if (name.isNotBlank()) {
+                                changeSmsLocal { it.copy(folders = it.folders + (key to name)) }
+                            }
+                        }.show()
+                }
+                else -> changeSmsLocal { it.copy(folders = it.folders + (key to folders[index - 1])) }
+            }
+        }.show()
+    }
+
+    private fun chooseScheduleTime() {
+        val number = smsRecipient(address ?: recipient.text.toString())
+        val body = composer.text?.toString().orEmpty()
+        if (number == null) { recipientField.error = getString(R.string.r_enter_number); return }
+        if (!Wire.validSmsBody(body)) { messageField.error = getString(R.string.r_validation_max); return }
+        if (conversationKey(number, state.data.country) in state.data.smsLocal.blocked || !simPicker.canUse) return
+        val calendar = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MINUTE, 10) }
+        val picker = android.app.DatePickerDialog(this, { _, year, month, day ->
+            android.app.TimePickerDialog(this, { _, hour, minute ->
+                calendar.clear()
+                calendar.set(year, month, day, hour, minute)
+                if (calendar.timeInMillis <= System.currentTimeMillis() + 5_000) {
+                    messageField.error = getString(R.string.sms_future_time)
+                } else if (ReceiverService.current?.scheduleSms(number, body, calendar.timeInMillis, simPicker.request) == true) {
+                    submittedScheduleBody = body
+                    messageField.error = null
+                } else messageField.error = getString(R.string.r_sms_unavailable)
+            }, calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE),
+                DateFormat.is24HourFormat(phoneClockContext())).show()
+        }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH))
+        picker.datePicker.minDate = System.currentTimeMillis()
+        picker.datePicker.maxDate = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000
+        MaterialAlertDialogBuilder(this).setMessage(R.string.sms_schedule_delay)
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ -> picker.show() }.show()
+    }
+
     private fun submit() {
         val number = smsRecipient(address ?: recipient.text.toString())
         val body = composer.text?.toString().orEmpty()
@@ -257,11 +381,20 @@ internal class ConversationActivity : AppCompatActivity() {
         simPicker.render(state.connected && state.canSendSms && !state.pendingSms)
         send.isEnabled = state.connected && state.canSendSms && !state.pendingSms && !composer.text.isNullOrBlank() &&
             simPicker.canUse && (address ?: recipient.text.toString()).isNotBlank() &&
-            (address == null || smsRecipient(address.orEmpty()) != null)
+            (address == null || smsRecipient(address.orEmpty()) != null &&
+                conversationKey(address.orEmpty(), state.data.country) !in state.data.smsLocal.blocked)
     }
 
     private fun render() {
         if (!state.paired) { finish(); return }
+        submittedScheduleBody?.takeIf { !state.scheduleBusy }?.let { body ->
+            val result = state.scheduleCreated
+            if (result == true && composer.text?.toString() == body) composer.text?.clear()
+            if (result == true) {
+                android.widget.Toast.makeText(this, R.string.sms_schedule_saved, android.widget.Toast.LENGTH_SHORT).show()
+            } else messageField.error = getString(if (result == false) R.string.sms_schedule_failed else R.string.sms_schedule_uncertain)
+            submittedScheduleBody = null
+        }
         presentRingingCall()
         val target = address
         recipientField.visibility = if (target == null) View.VISIBLE else View.GONE
@@ -281,6 +414,7 @@ internal class ConversationActivity : AppCompatActivity() {
             recipient.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, numbers))
         }
         val reason = when {
+            target != null && conversationKey(target, state.data.country) in state.data.smsLocal.blocked -> R.string.sms_blocked
             !state.connected -> R.string.r_sender_disconnected
             !state.canSendSms -> R.string.r_sms_needs_permission
             target != null && smsRecipient(target) == null -> R.string.r_read_only_sender
@@ -291,6 +425,18 @@ internal class ConversationActivity : AppCompatActivity() {
         if (reason != 0 && availability.text != getString(reason)) availability.setText(reason)
         updateSend()
         val key = target?.let { conversationKey(it, state.data.country) }
+        if (openedThread != key) {
+            openedThread = key
+            seenThreadMessages = emptySet()
+        }
+        if (key != null && key !in state.data.smsLocal.blocked) {
+            val ids = state.data.messages.asSequence().filter {
+                it.direction == "in" && conversationKey(it.address, state.data.country) == key
+            }.map { it.id }.toSet()
+            val arrived = ids - seenThreadMessages
+            seenThreadMessages = ids
+            if (arrived.isNotEmpty()) composer.post { markSmsLocal(arrived, read = true, manual = false) }
+        }
         val messages = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
         val lastPage = (messages.size - 1).coerceAtLeast(0) / 100
         val linkedRow = requestedMessage?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
@@ -305,7 +451,8 @@ internal class ConversationActivity : AppCompatActivity() {
         empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
         val clockContext = phoneClockContext()
         val use24HourClock = DateFormat.is24HourFormat(clockContext)
-        if (lastRows == rows && lastClock24Hour == use24HourClock && lastRange == range) return
+        if (lastRows == rows && lastClock24Hour == use24HourClock && lastRange == range && lastStars == state.data.smsLocal.starred) return
+        lastStars = state.data.smsLocal.starred
         lastClock24Hour = use24HourClock
         lastRange = range
         val atBottom = lastRows == null || !scroll.canScrollVertically(1)
@@ -332,13 +479,40 @@ internal class ConversationActivity : AppCompatActivity() {
                 gravity = side
                 setPaddingRelative(if (outgoing) dp(36) else 0, dp(6), if (outgoing) 0 else dp(36), dp(6))
             }
-            box.addView(TextView(this).apply {
+            val textBubble = TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_ezcall_BodyLarge)
                 setTextColor(tone(if (outgoing) M.attr.colorOnPrimaryContainer else M.attr.colorOnSurface))
                 background = bubble(if (outgoing) M.attr.colorPrimaryContainer else M.attr.colorSurfaceContainerHigh)
                 setPadding(dp(14), dp(9), dp(14), dp(9))
                 text = sms.body
                 setTextIsSelectable(true)
+            }
+            val options = androidx.appcompat.widget.AppCompatImageButton(this, null, androidx.appcompat.R.attr.actionOverflowButtonStyle).apply {
+                setImageResource(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material)
+                imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurfaceVariant))
+                contentDescription = getString(R.string.sms_options)
+                tooltipText = contentDescription
+                setOnClickListener { showMessageActions(sms) }
+            }
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                val buttonSize = LinearLayout.LayoutParams(dp(48), dp(48))
+                if (outgoing) addView(options, buttonSize)
+                addView(textBubble, LinearLayout.LayoutParams(-2, -2, 1f))
+                if (!outgoing) addView(options, buttonSize)
+            }, LinearLayout.LayoutParams(-2, -2))
+            smsCode(sms.body)?.takeIf { sms.direction == "in" }?.let { code ->
+                box.addView(MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
+                    setText(R.string.sms_copy_code)
+                    isAllCaps = false
+                    minHeight = dp(48)
+                    setOnClickListener { copySms(code, sensitive = true) }
+                }, LinearLayout.LayoutParams(-2, -2))
+            }
+            if (sms.id in state.data.smsLocal.starred) box.addView(TextView(this).apply {
+                setText(R.string.sms_starred)
+                setTextAppearance(R.style.TextAppearance_ezcall_LabelSmall)
             }, LinearLayout.LayoutParams(-2, -2))
             if (detail != null) box.addView(TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_ezcall_LabelSmall)
