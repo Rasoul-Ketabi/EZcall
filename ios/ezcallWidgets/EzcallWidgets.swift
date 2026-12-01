@@ -11,21 +11,36 @@ struct EzcallWidgetBundle: WidgetBundle {
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
             AndroidBatteryControl()
-            PhoneToolControl(tool: .overview)
-            PhoneToolControl(tool: .internet)
-            PhoneToolControl(tool: .mobileNetwork)
-            PhoneToolControl(tool: .bluetoothTethering)
-            PhoneToolControl(tool: .airplane)
-            PhoneToolControl(tool: .find)
-            PhoneToolControl(tool: .ringer)
-            PhoneToolControl(tool: .carrier)
+            PhoneToolControl<PhoneToolTarget.Overview>()
+            PhoneToolControl<PhoneToolTarget.Internet>()
+            PhoneToolControl<PhoneToolTarget.MobileNetwork>()
+            PhoneToolControl<PhoneToolTarget.BluetoothTethering>()
+            PhoneToolControl<PhoneToolTarget.Airplane>()
+            PhoneToolControl<PhoneToolTarget.Find>()
+            PhoneToolControl<PhoneToolTarget.Ringer>()
+            PhoneToolControl<PhoneToolTarget.Carrier>()
         }
     }
 }
 
+private protocol PhoneToolControlTarget {
+    static var tool: PhoneToolDestination { get }
+}
+
+private enum PhoneToolTarget {
+    enum Overview: PhoneToolControlTarget { static let tool = PhoneToolDestination.overview }
+    enum Internet: PhoneToolControlTarget { static let tool = PhoneToolDestination.internet }
+    enum MobileNetwork: PhoneToolControlTarget { static let tool = PhoneToolDestination.mobileNetwork }
+    enum BluetoothTethering: PhoneToolControlTarget { static let tool = PhoneToolDestination.bluetoothTethering }
+    enum Airplane: PhoneToolControlTarget { static let tool = PhoneToolDestination.airplane }
+    enum Find: PhoneToolControlTarget { static let tool = PhoneToolDestination.find }
+    enum Ringer: PhoneToolControlTarget { static let tool = PhoneToolDestination.ringer }
+    enum Carrier: PhoneToolControlTarget { static let tool = PhoneToolDestination.carrier }
+}
+
 @available(iOS 18, *)
-private struct PhoneToolControl: ControlWidget {
-    let tool: PhoneToolDestination
+private struct PhoneToolControl<Target: PhoneToolControlTarget>: ControlWidget {
+    private var tool: PhoneToolDestination { Target.tool }
 
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: tool.kind) {
