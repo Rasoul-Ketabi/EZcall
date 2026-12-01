@@ -20,4 +20,14 @@
     <string name="s_redesign_report_privacy">Numara, kişi veya mesaj içermez.</string>
     <string name="s_redesign_connected_to">%1$s cihazına bağlı</string>
     <string name="s_redesign_bluetooth">Bluetooth</string>
+    <string name="s_paired_devices">Eşlenen cihazlar</string>
+    <string name="s_paired_device_number">Alıcı %1$s</string>
+    <string name="s_device_paused">Bağlantı duraklatıldı</string>
+    <string name="s_device_offline">Çevrimdışı</string>
+    <string name="s_disconnect_device">Bağlantıyı kes</string>
+    <string name="s_add_receiver">Alıcı cihaz ekle</string>
+    <string name="s_receivers_connected">%1$d bağlı cihaz</string>
+    <string name="s_forget_device_title">%1$s unutulsun mu?</string>
+    <string name="s_forget_device_detail">Bu cihaz yeniden bağlanmak için yeni bir eşleme koduna ihtiyaç duyacak.</string>
+    <string name="s_update_receiver_failed">Alıcı cihaz güncellenemedi. Tekrar deneyin.</string>
 </resources>

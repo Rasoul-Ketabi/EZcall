@@ -26,6 +26,10 @@ internal class PairKey(context: Context) {
 
     fun loadPrivate(slot: String): ByteArray? {
         val encoded = preferences.getString(slot, null) ?: return null
+        return decrypt(encoded)
+    }
+
+    fun decrypt(encoded: String): ByteArray {
         val blob = Base64.decode(encoded, Base64.NO_WRAP)
         require(blob.size >= 28)
         val key = store.getKey(ALIAS, null) as SecretKey
@@ -47,7 +51,7 @@ internal class PairKey(context: Context) {
         check(preferences.edit().putString(slot, encrypt(data)).commit())
     }
 
-    private fun encrypt(value: ByteArray): String {
+    fun encrypt(value: ByteArray): String {
         val key = store.getKey(ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"
         ).apply {

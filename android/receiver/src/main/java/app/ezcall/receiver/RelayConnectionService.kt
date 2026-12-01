@@ -154,6 +154,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
                 STATE_DIALING -> DisconnectCause.ERROR
                 else -> DisconnectCause.REMOTE
             })
+            call.controlOffered == false -> close(DisconnectCause.ANSWERED_ELSEWHERE)
             else -> {
                 display(call)
                 val control = call.control

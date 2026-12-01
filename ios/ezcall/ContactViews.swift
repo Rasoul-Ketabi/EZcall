@@ -55,7 +55,7 @@ struct ContactEditor: View {
                     }
                     .onDelete { numbers.remove(atOffsets: $0) }
                     if numbers.count < 24 {
-                        Button("Add Phone Number", systemImage: "plus") { numbers.append(Phone(value: "")) }
+                        Button { numbers.append(Phone(value: "")) } label: { Label("Add Phone Number", systemImage: "plus") }
                     }
                 }
                 if let problem {
@@ -185,7 +185,7 @@ struct ContactImportReview: View {
             }
         }
         .interactiveDismissDisabled(running)
-        .onChange(of: relay.canWriteContacts) { _, allowed in
+        .onChange(of: relay.canWriteContacts) { allowed in
             if started && !allowed { linkLost = true }
         }
     }

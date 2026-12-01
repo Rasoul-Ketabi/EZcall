@@ -15,7 +15,7 @@ Run the shared wire fixture against the Swift code and CryptoKit on macOS.
 
 ```sh
 check_dir="$(mktemp -d)"
-xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/Checks/WireCheck.swift -o "$check_dir/wire-check"
+xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/Checks/WireCheck.swift -o "$check_dir/wire-check"
 "$check_dir/wire-check" tests/protocol-v1.json tests/protocol-scenario.json
 ```
 

@@ -1445,14 +1445,14 @@ private struct ContactsView: View {
         } else {
             contactList.searchable(text: $contactsSearch, prompt: "Search Contacts")
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .navigationBarTrailing) {
                         Menu {
                             Toggle("Favorites Only", isOn: $favoritesOnly)
                             if relay.canWriteContacts {
-                                Button("Add Contact on Sender", systemImage: "person.badge.plus") {
+                                Button {
                                     editing = EditRoute()
-                                }
-                                Button("Import from iPhone", systemImage: "square.and.arrow.up") { importing = true }
+                                } label: { Label("Add Contact on Sender", systemImage: "person.badge.plus") }
+                                Button { importing = true } label: { Label("Import from iPhone", systemImage: "square.and.arrow.up") }
                             } else if relay.isPaired {
                                 Text(ContactWriteStatus.denied.message)
                             }
@@ -1538,7 +1538,7 @@ private struct ContactsView: View {
                 EzcallEmptyState("No Contacts", systemImage: "person.crop.circle",
                     description: Text("Contacts shared from your Android will appear here."))
             } else if !searchesCalls && visible.isEmpty && (favoritesOnly || !query.isEmpty) {
-                ContentUnavailableView("No Matching Contacts", systemImage: "magnifyingglass",
+                EzcallEmptyState("No Matching Contacts", systemImage: "magnifyingglass",
                     description: Text("Change the search or turn off Favorites Only."))
             } else if searchesCalls && !search.isEmpty && visible.isEmpty && matchingCalls.isEmpty {
                 EzcallEmptyState.search(text: search)
@@ -1552,7 +1552,7 @@ private struct ContactsView: View {
                             numbers: Array(Set(contact.numbers)).sorted())
                     .toolbar {
                         if !contact.id.hasPrefix("iphone:") {
-                            ToolbarItem(placement: .topBarTrailing) {
+                            ToolbarItem(placement: .navigationBarTrailing) {
                                 Menu {
                                     contactActions(contact)
                                 } label: { Label("Contact Options", systemImage: "ellipsis.circle") }
@@ -1560,7 +1560,7 @@ private struct ContactsView: View {
                         }
                     }
             } else {
-                ContentUnavailableView("Contact Unavailable", systemImage: "person.crop.circle")
+                EzcallEmptyState("Contact Unavailable", systemImage: "person.crop.circle")
             }
         }
         .sheet(item: $editing) { ContactEditor(relay: relay, original: $0.contact) }
@@ -1591,12 +1591,14 @@ private struct ContactsView: View {
 
     @ViewBuilder
     private func contactActions(_ contact: RelayContact) -> some View {
-        Button(isFavorite(contact) ? LocalizedStringKey("Remove from Favorites") : LocalizedStringKey("Add to Favorites"),
-               systemImage: isFavorite(contact) ? "star.slash" : "star") {
+        Button {
             if !relay.favoriteContact(contact) { contactNotice = true }
+        } label: {
+            Label(isFavorite(contact) ? LocalizedStringKey("Remove from Favorites") : LocalizedStringKey("Add to Favorites"),
+                  systemImage: isFavorite(contact) ? "star.slash" : "star")
         }
         if relay.canWriteContacts && contact.revision != nil && contact.simulated != true {
-            Button("Edit Contact on Sender", systemImage: "pencil") { editing = EditRoute(contact: contact) }
+            Button { editing = EditRoute(contact: contact) } label: { Label("Edit Contact on Sender", systemImage: "pencil") }
         }
     }
 
@@ -1626,6 +1628,15 @@ private struct RelaySettings: View {
                         Text(LocalizedStringKey(relay.status.title))
                     }
                 }
+                Button {
+                    relay.setConnectionPaused(!relay.connectionPaused)
+                } label: {
+                    if relay.connectionPaused {
+                        Label("Reconnect Android", systemImage: "link")
+                    } else {
+                        Label("Disconnect Android", systemImage: "link.badge.minus")
+                    }
+                }
                 Button(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection")) { relay.testConnection() }
                     .disabled(relay.status != .connected || relay.testing)
                 if let result = relay.testResult {
@@ -1640,7 +1651,11 @@ private struct RelaySettings: View {
             } header: {
                 Text("Android")
             } footer: {
-                Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                if relay.connectionPaused {
+                    Text("Reconnect to resume relaying calls and messages.")
+                } else {
+                    Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                }
             }
 
             Section {

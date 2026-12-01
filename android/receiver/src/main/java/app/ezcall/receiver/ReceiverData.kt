@@ -10,7 +10,8 @@ import org.json.JSONObject
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
                                  val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
-                                 val control: RemoteCallControl? = null, val sim: Int? = null)
+                                 val control: RemoteCallControl? = null, val sim: Int? = null,
+                                 val controlOffered: Boolean? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
                                 val row: Long? = null, val read: Boolean? = null)
@@ -117,7 +118,8 @@ internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
         if (!saved && optBoolean("managed")) {
             val owner = optString("owner").takeIf { it in setOf("sender", "receiver", "other") } ?: return null
             RemoteCallControl(owner, optBoolean("hold"), optBoolean("take"), optBoolean("incoming"))
-        } else null, if (!saved) app.ezcall.android.SimRoutes.subscriptionID(opt("sim")) else null)
+        } else null, if (!saved) app.ezcall.android.SimRoutes.subscriptionID(opt("sim")) else null,
+        if (saved) null else opt("call_control") as? Boolean)
 }
 
 internal fun JSONObject.sms(): ReceivedSms? {

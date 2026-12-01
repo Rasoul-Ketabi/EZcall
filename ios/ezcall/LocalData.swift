@@ -36,6 +36,8 @@ struct RelayCall: Codable, Identifiable, Hashable {
     let simulated: Bool?
     let test_audio_confirmation: Bool?
     var missed: Bool? = nil
+    var call_control: Bool? = nil
+
     var managed: Bool? = nil
     var owner: String? = nil
     var hold: Bool? = nil

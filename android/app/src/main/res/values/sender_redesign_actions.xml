@@ -20,4 +20,15 @@
     <string name="s_redesign_report_privacy">No numbers, contacts or messages.</string>
     <string name="s_redesign_connected_to">Connected to %1$s</string>
     <string name="s_redesign_bluetooth">Bluetooth</string>
+    <string name="s_paired_devices">Paired devices</string>
+    <string name="s_paired_device_number">Receiver %1$s</string>
+    <string name="s_paired_device_named" translatable="false">%1$s (%2$s)</string>
+    <string name="s_device_paused">Connection paused</string>
+    <string name="s_device_offline">Offline</string>
+    <string name="s_disconnect_device">Disconnect</string>
+    <string name="s_add_receiver">Add receiving device</string>
+    <string name="s_receivers_connected">%1$d connected devices</string>
+    <string name="s_forget_device_title">Forget %1$s?</string>
+    <string name="s_forget_device_detail">This device will need a new pairing code to connect again.</string>
+    <string name="s_update_receiver_failed">Couldn’t update the receiving device. Try again.</string>
 </resources>

@@ -104,6 +104,61 @@ class WireTest {
         }
     }
 
+    @Test fun receiverHelloUsesTheSharedTagAndAcceptsCurrentAndRotatedKeys() {
+        val request = byteArrayOf(1) + client
+        val rotated = ByteArray(32) { (it + 32).toByte() }
+        val single = Wire.receiverHello(request, listOf(psk))
+        assertArrayEquals(request + hex("2885f635c034da92225f25cf055b5bc3"), single)
+        val reconnect = Wire.receiverHello(request, listOf(psk, rotated))
+        assertTrue(Wire.matchesReceiverHello(psk, reconnect))
+        assertTrue(Wire.matchesReceiverHello(rotated, reconnect))
+        assertFalse(Wire.matchesReceiverHello(ByteArray(32), reconnect))
+        assertFalse(Wire.matchesReceiverHello(psk, reconnect.copyOf().apply { this[42] = 0 }))
+        assertThrows(IllegalArgumentException::class.java) {
+            Wire.matchesReceiverHello(psk, request)
+        }
+    }
+
+    @Test fun legacyHelloUsesItsMigratedSlotAndTaggedHelloNeverUsesAnotherCredential() {
+        val request = byteArrayOf(1) + client
+        val old = ReceiverCredential("migrated", psk, legacy = true)
+        val recent = ReceiverCredential("recent", ByteArray(32) { (it + 32).toByte() }, legacy = false)
+        val ticket = ReceiverCredential("new", ByteArray(32) { (it + 64).toByte() }, legacy = false)
+        val enrolled = listOf(old, recent)
+        assertEquals(old.id, selectReceiverCredential(request, enrolled, ticket, legacyReserved = true)?.id)
+        assertNull(selectReceiverCredential(request, listOf(recent), ticket, legacyReserved = true))
+        assertTrue(selectReceiverCredential(request, listOf(recent), ticket, legacyReserved = false)?.legacy == true)
+        val tagged = Wire.receiverHello(request, listOf(recent.key))
+        assertEquals(recent.id, selectReceiverCredential(tagged, enrolled, ticket, legacyReserved = true)?.id)
+        assertNull(selectReceiverCredential(tagged, listOf(old), ticket, legacyReserved = true))
+        assertEquals(ticket.id, selectReceiverCredential(Wire.receiverHello(request, listOf(ticket.key)),
+            enrolled, ticket, legacyReserved = true)?.id)
+    }
+
+    @Test fun separateReceiverSessionsRejectEachOthersFramesAndRekeyIndependently() {
+        val firstKey = psk
+        val secondKey = ByteArray(32) { (it + 32).toByte() }
+        val first = Wire.CentralHello()
+        val second = Wire.CentralHello()
+        val (firstReply, firstSender) = Wire.makeHello(firstKey, first.request)
+        val (secondReply, secondSender) = Wire.makeHello(secondKey, second.request)
+        val firstClient = first.accept(firstKey, firstReply)
+        val secondClient = second.accept(secondKey, secondReply)
+        assertFalse(firstSender.next.contentEquals(secondSender.next))
+        val firstFrame = firstClient.seal(ready)
+        val secondFrame = secondClient.seal(ready)
+        assertThrows(AEADBadTagException::class.java) { secondSender.open(firstFrame) }
+        assertThrows(AEADBadTagException::class.java) { firstSender.open(secondFrame) }
+        assertArrayEquals(ready, firstSender.open(firstFrame))
+        assertArrayEquals(ready, secondSender.open(secondFrame))
+        val reconnect = Wire.CentralHello()
+        val tagged = Wire.receiverHello(reconnect.request, listOf(firstKey, firstSender.next))
+        assertFalse(Wire.matchesReceiverHello(secondSender.next, tagged))
+        val (reply, sender) = Wire.makeHello(firstSender.next, tagged.copyOf(66))
+        assertArrayEquals(ready, sender.open(reconnect.accept(firstSender.next, reply).seal(ready)))
+        assertArrayEquals(ready, secondSender.open(secondClient.seal(ready)))
+    }
+
     @Test fun framesSplitAtEveryByteAndRejectsOversize() {
         val reader = Wire.Reader()
         val bodies = mutableListOf<ByteArray>()

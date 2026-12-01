@@ -47,8 +47,10 @@ expect(end, "if let entry = entries.removeValue(forKey: id)")
 
 let start = method(bridge, "perform action: CXStartCallAction)")
 expect(start, "\n        provider.reportCall(with: id, updated: update(")
-expect(method(bridge, "func update("), "update.supportsHolding = false")
-expect(method(bridge, "perform action: CXSetHeldCallAction)"), "action.fail()")
+expect(method(bridge, "func update("), "update.supportsHolding = hold")
+let hold = method(bridge, "perform action: CXSetHeldCallAction)")
+expectOrder(hold, "relay?.managedHoldState(id)", "relay?.setManagedHold(id")
+expect(hold, "action.fail()")
 
 for signature in ["func callObserver(", "timedOutPerforming action: CXAction)"] {
     expect(method(bridge, signature), "relay?.callPresentationEnded(")

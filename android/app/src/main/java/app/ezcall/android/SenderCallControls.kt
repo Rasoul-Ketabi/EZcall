@@ -13,8 +13,8 @@ internal class SenderCallControls(private val context: Context) {
     private val ownership = CallOwnership()
     private data class Swap(val active: String, val target: String, val receiver: String, val resuming: Boolean = false)
     private var swap: Swap? = null
-    private var announced = emptyMap<String, Snapshot>()
-    private var announcedTakeover = false
+    private data class Published(val calls: Map<String, Snapshot>, val takeover: Boolean)
+    private val announced = mutableMapOf<String, Published>()
 
     data class Snapshot(val call: RelayService.Call, val owner: String?, val hold: Boolean,
                         val incoming: Boolean, val sim: Int?) {
@@ -33,24 +33,33 @@ internal class SenderCallControls(private val context: Context) {
         entries.clear()
         ownership.clear()
         swap = null
-        announced = emptyMap()
-        announcedTakeover = false
+        announced.clear()
     }
     fun clearReceiver(receiver: String) {
         entries.values.forEach { ownership.release(it.id, receiver) }
         swap = null
     }
 
-    fun refresh(matchDial: (String, String?) -> String?, receiver: String): List<Snapshot> {
+    fun clearReceivers() {
+        ownership.clear()
+        swap = null
+    }
+
+    fun forgetReceiver(receiver: String) {
+        clearReceiver(receiver)
+        announced.remove(receiver)
+    }
+
+    fun refresh(matchDial: (String, String?) -> Pair<String, String>?): List<Snapshot> {
         val calls = if (enabled()) SenderInCallService.calls() else emptyMap()
         for ((native, id) in calls) {
             if (native in entries || state(native) == null || !shareable(native)) continue
             val outgoing = native.details.callDirection == Call.Details.DIRECTION_OUTGOING
-            val remoteID = if (outgoing) matchDial(number(native), native.details.intentExtras?.getString(DIAL_ID)) else null
-            val entry = Entry(native, remoteID ?: id, native.details.creationTimeMillis.takeIf { it > 0 }
-                ?: System.currentTimeMillis(), remoteID != null)
+            val remote = if (outgoing) matchDial(number(native), native.details.intentExtras?.getString(DIAL_ID)) else null
+            val entry = Entry(native, remote?.first ?: id, native.details.creationTimeMillis.takeIf { it > 0 }
+                ?: System.currentTimeMillis(), remote != null)
             entries[native] = entry
-            if (remoteID != null) ownership.claim(entry.id, receiver)
+            if (remote != null) ownership.claim(entry.id, remote.second)
         }
         val added = entries.filterKeys { it in calls && state(it) != null && shareable(it) }
         for (entry in entries.values.filter { it.native !in added }) ownership.end(entry.id)
@@ -70,14 +79,14 @@ internal class SenderCallControls(private val context: Context) {
     fun publish(snapshots: List<Snapshot>, takeover: Boolean, receiver: String, force: Boolean,
                 send: (JSONObject) -> Unit) {
         val next = snapshots.associateBy { it.call.id }
-        announced.values.filter { it.call.id !in next }.forEach {
+        val previous = announced[receiver]
+        previous?.calls.orEmpty().values.filter { it.call.id !in next }.forEach {
             send(it.copy(call = it.call.copy(state = "ended"), hold = false).packet(receiver, false))
         }
         snapshots.sortedBy { when (it.call.state) { "held" -> 0; "active" -> 2; else -> 1 } }
-            .filter { force || announced[it.call.id] != it || announcedTakeover != takeover && it.owner == null }
+            .filter { force || previous?.calls?.get(it.call.id) != it || previous?.takeover != takeover && it.owner == null }
             .forEach { send(it.packet(receiver, takeover)) }
-        announced = next
-        announcedTakeover = takeover
+        announced[receiver] = Published(next, takeover)
     }
 
     fun answerPending(id: String, receiver: String) = receiverOwns(id, receiver) && call(id)?.let(::state) == "ringing"

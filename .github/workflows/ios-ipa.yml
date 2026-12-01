@@ -39,7 +39,7 @@ jobs:
 
       - name: Verify the Swift relay protocol
         run: |
-          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/ezcall-wire-check"
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/ezcall-wire-check"
           "$RUNNER_TEMP/ezcall-wire-check" tests/protocol-v1.json tests/protocol-scenario.json
 
       - name: Verify call playback buffering

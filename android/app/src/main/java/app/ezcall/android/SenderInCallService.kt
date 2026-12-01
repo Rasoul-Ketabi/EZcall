@@ -123,10 +123,10 @@ internal class SenderInCallService : InCallService() {
         private val live = linkedMapOf<Call, String>()
         val listeners = mutableSetOf<() -> Unit>()
         fun calls(): Map<Call, String> = live.toMap()
-        fun roleHeld(context: Context) = context.getSystemService(RoleManager::class.java)
-            ?.isRoleHeld(RoleManager.ROLE_DIALER) == true
+        fun roleHeld(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 
-        fun emergency(context: Context, number: String): Boolean = number.isNotEmpty() &&
+        fun emergency(context: Context, number: String): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && number.isNotEmpty() &&
             runCatching { context.getSystemService(TelephonyManager::class.java).isEmergencyNumber(number) }.getOrDefault(false)
     }
 }
