@@ -134,8 +134,7 @@ class MainActivity : AppCompatActivity() {
     private var sharingRequestFromGuide: Boolean? = null
     private var sharingDenied = false
     private var lastState: RelayState? = null
-    private var pairingAgain = false
-    private var pairingHint: String? = null
+    private var addingReceiver = false
     private var qrImage: Bitmap? = null
     private var qrValue: String? = null
     private enum class SetupPermission(val title: Int, val description: Int) {
@@ -189,8 +188,7 @@ class MainActivity : AppCompatActivity() {
         setupAudioReady = savedInstanceState?.getString("setupAudioReady")?.let(CallAudio.Status::valueOf)
         setupAudioError = savedInstanceState?.getInt("setupAudioError")?.takeIf { it != 0 }
         connectionIssue = savedInstanceState?.getInt("connectionIssue")?.takeIf { it != 0 }
-        pairingAgain = savedInstanceState?.getBoolean("pairingAgain") == true
-        pairingHint = savedInstanceState?.getString("pairingHint")
+        addingReceiver = savedInstanceState?.getBoolean("addingReceiver") == true
         showTestRun = savedInstanceState?.getBoolean("showTestRun") == true
         page = Page.entries.getOrElse(savedInstanceState?.getInt("page") ?: 0) { Page.CONNECTION }
         detail = savedInstanceState?.getString("detail")?.let(Detail::valueOf)
@@ -199,7 +197,7 @@ class MainActivity : AppCompatActivity() {
         with(getPreferences(MODE_PRIVATE)) {
             val saved = getString("senderGuideStep", null)
             val legacy = getString("setupStep", null)
-            val paired = PairKey(this@MainActivity).exists()
+            val paired = PairedReceivers.exists(this@MainActivity)
             step = Step.restore(saved, legacy, paired)
             if (savedInstanceState == null) {
                 detail = when {
@@ -502,8 +500,7 @@ class MainActivity : AppCompatActivity() {
         setupAudioReady?.let { outState.putString("setupAudioReady", it.name) }
         setupAudioError?.let { outState.putInt("setupAudioError", it) }
         connectionIssue?.let { outState.putInt("connectionIssue", it) }
-        outState.putBoolean("pairingAgain", pairingAgain)
-        pairingHint?.let { outState.putString("pairingHint", it) }
+        outState.putBoolean("addingReceiver", addingReceiver)
         outState.putBoolean("showTestRun", showTestRun)
         outState.putInt("page", page.ordinal)
         detail?.let { outState.putString("detail", it.name) }
@@ -518,7 +515,7 @@ class MainActivity : AppCompatActivity() {
         RelayState.listener = ::render
         val state = RelayState.current
         render(state)
-        if (!state.running && state.detail == null && PairKey(this).exists() &&
+        if (!state.running && state.detail == null && PairedReceivers.exists(this) &&
             RelayService.hasBluetoothPermissions(this)) startRelay()
     }
 
@@ -555,14 +552,8 @@ class MainActivity : AppCompatActivity() {
         }
         val changed = lastState != state
         lastState = state
-        if (pairingAgain && !state.running) {
-            pairingAgain = false
-            pairingHint = state.detail
-            if (!PairKey(this).exists()) ensureBluetooth()
-        }
         if (!state.connected) testRequestFailed = false
         if (state.connected) {
-            pairingHint = null
             connectionIssue = null
         }
         if (state.connected && detail == Detail.GUIDE && step == Step.LINK) {
@@ -579,7 +570,7 @@ class MainActivity : AppCompatActivity() {
     private fun renderLink(state: RelayState) {
         val panel = connectionPanel ?: return
         val inGuide = detail == Detail.GUIDE
-        val paired = PairKey(this).exists()
+        val paired = PairedReceivers.exists(this)
         val qr = state.qr
         if (qr == null) {
             qrValue = null
@@ -596,6 +587,7 @@ class MainActivity : AppCompatActivity() {
                 panel.addView(textButton(getString(R.string.ez_cancel_pairing)) {
                     RelayState.cancelPairing?.invoke()
                 }, space(top = 12))
+                renderReceivers(panel, state, showAdd = false)
             }
             return
         }
@@ -699,58 +691,107 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
+            if (paired || state.running) renderReceivers(panel, state)
             renderConnectionTips(panel)
             if (!welcome) {
                 panel.addView(divider(0), space(top = 20))
                 val guideLabel = if (step != null) R.string.s_ui_resume_guide else R.string.s_guide
                 panel.addView(textButton(getString(guideLabel), ::openGuide), space(top = 2))
             }
-            if (paired && !state.connected) {
-                panel.addView(textButton(getString(R.string.s_forget_receiver), ::forgetLink), space(top = 4))
-            }
         }
     }
 
     private fun connectedCard(state: RelayState): View {
-        val receiverName = state.receiverName?.let {
-            BidiFormatter.getInstance(resources.configuration.locales[0]).unicodeWrap(it)
+        val connected = state.receivers.filter { it.connected }
+        val receiverName = connected.singleOrNull()?.name?.let(::deviceLabel)
+        val title = when {
+            receiverName != null -> getString(R.string.s_redesign_connected_to, receiverName)
+            connected.size > 1 -> getString(R.string.s_receivers_connected, connected.size)
+            else -> getString(R.string.s_redesign_connected)
         }
-        val title = if (receiverName == null) getString(R.string.s_redesign_connected)
-            else getString(R.string.s_redesign_connected_to, receiverName)
-        val message = stack().apply {
+        return stack().apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            minimumHeight = dp(110)
+            background = rounded(getColor(R.color.sender_hero_blue), 24)
+            setPaddingRelative(dp(20), dp(16), dp(20), dp(16))
             addView(sectionTitle(title, R.style.TextAppearance_ezcall_SenderStatus).apply {
                 setTextColor(Color.WHITE)
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END
             }, space())
-            val description = when {
-                state.tested -> R.string.ez_test_passed
-                receiverName != null -> R.string.s_redesign_bluetooth
-                else -> R.string.s_redesign_connected_detail
-            }
-            addView(text(getString(description), R.style.TextAppearance_ezcall_BodyMedium, Color.WHITE), space(top = 4))
-        }
-        val forget = actionButton(getString(R.string.ez_forget), ::forgetLink).apply {
-            backgroundTintList = ColorStateList.valueOf(Color.WHITE)
-            setTextColor(getColor(R.color.sender_forget_ink))
-            rippleColor = ColorStateList.valueOf(0x24B42318)
-            minWidth = dp(88)
-            minimumWidth = dp(88)
-        }
-        return row().apply {
-            orientation = if (largeText) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            minimumHeight = dp(110)
-            background = rounded(getColor(R.color.sender_hero_blue), 24)
-            setPaddingRelative(dp(20), dp(16), dp(20), dp(16))
-            if (largeText) {
-                addView(message, space())
-                addView(forget, space(top = 12))
-            } else {
-                addView(message, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(12) })
-                addView(forget, LinearLayout.LayoutParams(-2, -2))
+            if (state.tested) {
+                addView(text(getString(R.string.ez_test_passed), R.style.TextAppearance_ezcall_BodyMedium, Color.WHITE),
+                    space(top = 4))
             }
         }
+    }
+
+    private fun deviceLabel(name: String): String =
+        BidiFormatter.getInstance(resources.configuration.locales[0]).unicodeWrap(name)
+
+    private fun renderReceivers(panel: LinearLayout, state: RelayState, showAdd: Boolean = true) {
+        val receivers = if (state.running) state.receivers else runCatching {
+            PairedReceivers(this).records().map { ReceiverDevice(it.id, it.name, connected = false, paused = it.paused) }
+        }.getOrDefault(emptyList())
+        if (receivers.isNotEmpty()) {
+            panel.addView(sectionTitle(getString(R.string.s_paired_devices), R.style.TextAppearance_ezcall_TitleLarge),
+                space(top = 20))
+            val duplicateNames = receivers.groupingBy { it.name }.eachCount()
+            val rows = receivers.map { receiver ->
+                val suffix = deviceLabel(receiver.id.takeLast(6))
+                val label = when {
+                    receiver.name == null -> getString(R.string.s_paired_device_number, suffix)
+                    duplicateNames[receiver.name] != 1 -> getString(R.string.s_paired_device_named, deviceLabel(receiver.name), suffix)
+                    else -> deviceLabel(receiver.name)
+                }
+                val status = when {
+                    receiver.connected -> R.string.s_redesign_connected
+                    receiver.paused -> R.string.s_device_paused
+                    else -> R.string.s_device_offline
+                }
+                settingsRow(R.drawable.ic_bluetooth, label, getString(status)) {
+                    val connectionAction = if (receiver.paused) R.string.s_reconnect else R.string.s_disconnect_device
+                    MaterialAlertDialogBuilder(this).setTitle(label)
+                        .setItems(arrayOf(getString(connectionAction), getString(R.string.ez_forget))) { _, choice ->
+                            if (choice == 0) setReceiverPaused(receiver.id, !receiver.paused)
+                            else confirmForgetReceiver(receiver.id, label)
+                        }
+                        .setNegativeButton(R.string.ez_cancel, null).show()
+                }
+            }
+            panel.addView(settingsGroup(*rows.toTypedArray()), space(top = 8))
+        }
+        if (showAdd && receivers.size < PairedReceivers.LIMIT) {
+            panel.addView(actionButton(getString(R.string.s_add_receiver)) {
+                val add = RelayState.addReceiver
+                if (add != null) add() else {
+                    addingReceiver = true
+                    ensureBluetooth()
+                }
+            }, space(top = 8))
+        }
+    }
+
+    private fun setReceiverPaused(id: String, paused: Boolean) {
+        val update = RelayState.pauseReceiver
+        if (update != null) update(id, paused)
+        else if (runCatching { PairedReceivers(this).pause(id, paused) }.isSuccess) {
+            renderLink(RelayState.current)
+            if (!paused) ensureBluetooth()
+        } else alert(getString(R.string.s_update_receiver_failed))
+    }
+
+    private fun confirmForgetReceiver(id: String, label: String) {
+        MaterialAlertDialogBuilder(this).setTitle(getString(R.string.s_forget_device_title, label))
+            .setMessage(getString(R.string.s_forget_device_detail))
+            .setNegativeButton(R.string.ez_cancel, null)
+            .setPositiveButton(R.string.ez_forget) { _, _ ->
+                val forget = RelayState.forget
+                if (forget != null) forget(id)
+                else if (runCatching { PairedReceivers(this).forget(id) }.isSuccess) {
+                    renderLink(RelayState.current)
+                } else alert(getString(R.string.s_erase_failed))
+            }.show()
     }
 
     private fun renderConnectionTips(panel: LinearLayout) {
@@ -776,7 +817,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderPairingCode(panel: LinearLayout, qr: String, expiresAt: Long?) {
-        pairingHint?.let { panel.addView(body(senderNotice(it)).apply { gravity = Gravity.CENTER }, space(top = 4)) }
         panel.addView(setupHero(R.drawable.sender_pairing_art).apply {
             setPaddingRelative(dp(20), dp(44), dp(20), dp(22))
             addView(qrView(qr), centered(top = 0))
@@ -821,25 +861,6 @@ class MainActivity : AppCompatActivity() {
         paired -> R.string.s_reconnect
         expired -> R.string.s_ui_new_qr
         else -> R.string.s_show_qr
-    }
-
-    private fun forgetLink() {
-        MaterialAlertDialogBuilder(this).setTitle(getString(R.string.s_forget_receiver_title))
-            .setMessage(getString(R.string.s_forget_receiver_detail))
-            .setNegativeButton(getString(R.string.ez_cancel), null)
-            .setPositiveButton(getString(R.string.ez_forget)) { _, _ ->
-                saveStep(null)
-                val forget = RelayState.forget
-                if (forget != null) {
-                    pairingAgain = true
-                    forget()
-                } else if (runCatching { PairKey(this).forget() }.isSuccess) {
-                    pairingHint = "If the receiving phone still shows the old link, forget this phone there before scanning."
-                    lastState = null
-                    render(RelayState.current)
-                    ensureBluetooth()
-                } else alert(getString(R.string.s_erase_failed))
-            }.show()
     }
 
     private fun renderSharing() {
@@ -903,7 +924,7 @@ class MainActivity : AppCompatActivity() {
         if (inGuide) {
             val label = when {
                 needsPermission -> R.string.s_sharing_permissions
-                PairKey(this).exists() -> R.string.ez_continue
+                PairedReceivers.exists(this) -> R.string.ez_continue
                 else -> R.string.s_ui_continue_pairing
             }
             setGuideAction(label, canContinue = sharingRequestFromGuide == null) { applySharing(fromGuide = true) }
@@ -983,7 +1004,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGuide() {
         guideFromSettings = detail == Detail.SETTINGS
-        val next = if (step == Step.LINK && PairKey(this).exists()) Step.AUDIO else step ?: Step.SHARING
+        val next = if (step == Step.LINK && PairedReceivers.exists(this)) Step.AUDIO else step ?: Step.SHARING
         saveStep(next)
         showDetail(Detail.GUIDE)
         if (next == Step.LINK && !RelayState.current.running) ensureBluetooth()
@@ -1046,7 +1067,7 @@ class MainActivity : AppCompatActivity() {
             Step.SHARING -> sharingPanel = stack().also { content.addView(it, space(top = 18)) }
             Step.LINK -> connectionPanel = stack().also { content.addView(it, space(top = 16)) }
             Step.AUDIO -> content.addView(setupHero(R.drawable.sender_audio_art).apply {
-                if (PairKey(this@MainActivity).exists()) {
+                if (PairedReceivers.exists(this@MainActivity)) {
                     addView(stack().apply {
                         setPaddingRelative(dp(12), dp(6), dp(14), dp(6))
                         background = rounded(color(MaterialR.attr.colorPrimaryContainer), 24)
@@ -1669,7 +1690,7 @@ class MainActivity : AppCompatActivity() {
             !display.connected -> {
                 panel.addView(body(getString(R.string.s_reconnect_detail)).apply { gravity = Gravity.CENTER }, space(top = 12))
                 setGuideAction(R.string.s_reconnect, !relayStarting) {
-                    if (!PairKey(this).exists()) moveTo(Step.LINK)
+                    if (!PairedReceivers.exists(this)) moveTo(Step.LINK)
                     ensureBluetooth()
                 }
             }
@@ -1882,7 +1903,7 @@ class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) return
         renderAudio()
-        if (detail == null && page == Page.CONNECTION && step == null && PairKey(this).exists() &&
+        if (detail == null && page == Page.CONNECTION && step == null && PairedReceivers.exists(this) &&
             RelayState.testCall?.inProgress != true &&
             getSystemService(AudioManager::class.java).mode == AudioManager.MODE_NORMAL &&
             (!hasPermission(permission.READ_PHONE_STATE) ||
@@ -1960,7 +1981,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun continueAfterSharing() {
-        val next = Step.afterSharing(PairKey(this).exists())
+        val next = Step.afterSharing(PairedReceivers.exists(this))
         moveTo(next)
         if (next == Step.LINK && !RelayState.current.running) {
             if (RelayService.hasBluetoothPermissions(this)) ensureBluetooth()
@@ -2166,10 +2187,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun serviceIntent() = Intent(this, RelayService::class.java).setAction(RelayService.ACTION_START)
     private fun startRelay() {
         if (relayStarting) return
-        if (runCatching { startForegroundService(serviceIntent()) }.isFailure) {
+        val action = if (addingReceiver) RelayService.ACTION_ADD_RECEIVER else RelayService.ACTION_START
+        addingReceiver = false
+        if (runCatching { startForegroundService(Intent(this, RelayService::class.java).setAction(action)) }.isFailure) {
             showLinkIssue(R.string.s_relay_open_app)
         } else {
             relayStarting = true

@@ -54,7 +54,7 @@ internal object ReceiverState {
     var audioMode = "none"
     var inCall: ReceivedCall? = null
     var presentedCall: String? = null
-    val canControlCurrentCall get() = connected && (canControl || inCall?.simulated == true)
+    val canControlCurrentCall get() = connected && inCall?.controlOffered != false && (canControl || inCall?.simulated == true)
     fun canPresentIncoming(id: String?) =
         id != null && paired && canControlCurrentCall && inCall?.id == id && inCall?.state == "ringing"
     var pendingCall = false
@@ -595,7 +595,8 @@ internal class ReceiverService : Service() {
             testLog(call.id)?.let { link?.describeTestLink(it) }
         }
         recovery?.let {
-            if (it.id == call.id) it.confirmedActive = call.state == "active" || call.state == "dialing"
+            if (it.id == call.id && call.controlOffered == false) finishRecovery()
+            else if (it.id == call.id) it.confirmedActive = call.state == "active" || call.state == "dialing"
             else if (call.state != "ended") finishRecovery()
         }
         when (call.state) {
@@ -608,8 +609,14 @@ internal class ReceiverService : Service() {
             pendingCall = null
             state.pendingCall = false
         }
+        if (call.controlOffered == false && answeredHere == call.id) {
+            answeredHere = null
+            pendingCall = null
+            state.pendingCall = false
+            stopAudio()
+        }
         updateCallPriority()
-        val ringingID = state.inCall?.takeIf { it.state == "ringing" }?.id
+        val ringingID = state.inCall?.takeIf { it.state == "ringing" && it.controlOffered != false }?.id
         if (lastCallAlert != ringingID) {
             alerts.cancel(CALL_ALERT)
             lastCallAlert = ringingID

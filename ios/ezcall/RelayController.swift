@@ -14,12 +14,13 @@ final class RelayController: NSObject, ObservableObject {
     static let shared = RelayController()
 
     enum Status: Equatable {
-        case unlinked, waiting, bluetoothOff, denied, unsupported
+        case unlinked, paused, waiting, bluetoothOff, denied, unsupported
         case searching, connecting, authenticating, connected, unavailable
 
         var title: String {
             switch self {
             case .unlinked: "No phone linked"
+            case .paused: "Disconnected"
             case .waiting: "Starting Bluetooth"
             case .bluetoothOff: "Bluetooth is off"
             case .denied: "Bluetooth access is off"
@@ -189,6 +190,10 @@ final class RelayController: NSObject, ObservableObject {
 
     private let service = CBUUID(string: "1C79EA10-64D7-4F93-94EE-881ACB0D5E74")
     private let rx = CBUUID(string: "1C79EA11-64D7-4F93-94EE-881ACB0D5E74")
+    private let receiverKeys = CBUUID(string: "1C79EA15-64D7-4F93-94EE-881ACB0D5E74")
+    private var usesReceiverKeys = false
+    private var controlSubscribed = false
+    private var awaitingAudioSubscription = false
     private let tx = CBUUID(string: "1C79EA12-64D7-4F93-94EE-881ACB0D5E74")
     private let audioRx = CBUUID(string: "1C79EA13-64D7-4F93-94EE-881ACB0D5E74")
     private let audioTx = CBUUID(string: "1C79EA14-64D7-4F93-94EE-881ACB0D5E74")
@@ -230,6 +235,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var alerts = UNAuthorizationStatus.notDetermined
     @Published private(set) var openedSMSNotifications: [String] = []
     @Published private(set) var callControl = false
+    @Published private(set) var connectionPaused = UserDefaults.standard.bool(forKey: "ezcall.connectionPaused")
     @Published private(set) var canDial = false
     @Published private(set) var audioMode = AudioMode.off
     @Published private(set) var callAudioActive = false
@@ -468,6 +474,20 @@ final class RelayController: NSObject, ObservableObject {
         status = .unlinked
     }
 
+    func setConnectionPaused(_ paused: Bool) {
+        guard isPaired, paused != connectionPaused else { return }
+        connectionPaused = paused
+        UserDefaults.standard.set(paused, forKey: "ezcall.connectionPaused")
+        feedback = nil
+        if paused {
+            stopBluetooth()
+            status = .paused
+        } else {
+            status = .waiting
+            prepareBluetooth()
+        }
+    }
+
     @Published private(set) var retainedData: RelayData?
 
     func forgetPhone(keepingData: Bool = false, acknowledging id: String? = nil) {
@@ -482,6 +502,8 @@ final class RelayController: NSObject, ObservableObject {
             try LocalVault.removePairing()
             pairing = nil
             isPaired = false
+            connectionPaused = false
+            UserDefaults.standard.removeObject(forKey: "ezcall.connectionPaused")
             stopLiveStatus()
             data = RelayData()
             siriDestination = nil
@@ -680,7 +702,8 @@ final class RelayController: NSObject, ObservableObject {
     // MARK: CallKit actions
 
     func callAnswer(_ id: UUID) -> Bool {
-        guard outgoingDial == nil, let call = activeCall, call.state == .ringing, UUID(uuidString: call.id) == id,
+        guard outgoingDial == nil, let call = activeCall, call.state == .ringing, call.call_control != false,
+              UUID(uuidString: call.id) == id,
               (handshake == .authenticated && (callControl || call.simulated == true)) || callReconnecting else { return false }
         callMuted(false)
         queuedAnswer = id
@@ -701,6 +724,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func callHangUp(_ id: UUID) {
+        if activeCall?.id == id.uuidString.lowercased(), activeCall?.call_control == false { return }
         if data.declineRingingCall(id.uuidString.lowercased()) { persist() }
         if handshake != .authenticated, callReconnecting,
            sentOutgoingCall?.id == id || activeCall.flatMap({ UUID(uuidString: $0.id) }) == id,
@@ -772,7 +796,9 @@ final class RelayController: NSObject, ObservableObject {
         // CallKit can end its presentation while the Android SIM call is still live.
         guard phoneCall?.id == id, outgoingDial?.id != id else { return }
         phoneCall = nil
-        if data.endCalls(matching: id.uuidString.lowercased()) { persist() }
+        let callID = id.uuidString.lowercased()
+        if activeCall?.id == callID, activeCall?.call_control == false { return }
+        if data.endCalls(matching: callID) { persist() }
     }
 
     func endPhoneCall(_ id: UUID) {
@@ -985,8 +1011,8 @@ final class RelayController: NSObject, ObservableObject {
             guard record != nil else { return }
             if data.endCalls() { persist() }
             indexContacts()
-            status = .waiting
-            prepareBluetooth()
+            status = connectionPaused ? .paused : .waiting
+            if !connectionPaused { prepareBluetooth() }
             if let activity = Activity<RelayActivityAttributes>.activities.first(where: {
                 $0.activityState == .active || $0.activityState == .stale
             }) {
@@ -1005,7 +1031,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private var shouldConnect: Bool {
-        isPairing || pairing != nil
+        isPairing || (pairing != nil && !connectionPaused)
     }
 
     private func prepareBluetooth() {
@@ -1092,6 +1118,9 @@ final class RelayController: NSObject, ObservableObject {
         handshake = .idle
         acknowledgingUnpair = false
         clientKey = nil
+        usesReceiverKeys = false
+        controlSubscribed = false
+        awaitingAudioSubscription = false
         writeChannel = nil
         audioChannel = nil
         pendingAudioWrites.removeAll(keepingCapacity: true)
@@ -1265,12 +1294,14 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func startHandshake() {
-        guard handshake == .idle, writeChannel != nil else { return }
+        guard handshake == .idle, writeChannel != nil, controlSubscribed, !awaitingAudioSubscription else { return }
         let key = P256.KeyAgreement.PrivateKey()
         clientKey = key
         handshake = .serverHello
         do {
-            try enqueue(Data([1]) + key.publicKey.x963Representation)
+            let request = Data([1]) + key.publicKey.x963Representation
+            let keys = pendingSecret.map { [$0] } ?? [pairing?.secret, pairing?.next].compactMap { $0 }
+            try enqueue(usesReceiverKeys ? RelayWire.receiverHello(request, keys: keys) : request)
         } catch {
             dropPeer("Couldn’t start a secure link.")
         }
@@ -1393,7 +1424,7 @@ final class RelayController: NSObject, ObservableObject {
                 cancelPairing()
                 feedback = "Couldn’t save the link securely. Unlock this iPhone and try again."
             } else {
-                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1"])
+                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "call_ownership": "1", "audio_route_v2": "1", "lan_audio": "1"])
             }
             return
         }
@@ -1412,7 +1443,8 @@ final class RelayController: NSObject, ObservableObject {
             namedSuffixes.removeAll()
             outgoingSMS = nil
         }
-        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1"])
+        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "call_ownership": "1", "audio_route_v2": "1", "lan_audio": "1",
+              "device_name": UIDevice.current.model])
     }
 
     private func completeHandshake() {
@@ -1472,7 +1504,8 @@ final class RelayController: NSObject, ObservableObject {
             if call.state != .ended, !matchesOutgoing,
                outgoing != nil || id.map({ outgoingCallIDs.contains($0) }) == true { return }
             if matchesOutgoing, outgoing?.connectedAt != nil, call.state == .ringing { return }
-            let isNew = simulated ? activeCall?.id != call.id : !data.calls.contains { $0.id == call.id }
+            let controlRestored = activeCall?.id == call.id && activeCall?.call_control == false && call.call_control == true
+            let isNew = controlRestored || (simulated ? activeCall?.id != call.id : !data.calls.contains { $0.id == call.id })
             if !simulated { data.update(call) }
             let wasRingingDuringRecovery = outgoing == nil && callReconnecting &&
                 activeCall?.id == call.id && activeCall?.state == .ringing
@@ -1486,6 +1519,13 @@ final class RelayController: NSObject, ObservableObject {
                 activeCall = call
             }
             if !simulated { persist() }
+            if call.call_control == false, call.state != .ended, let id {
+                if wasRingingDuringRecovery || callReconnecting && phoneCall?.id == id { finishCallRecovery() }
+                if queuedAnswer == id { queuedAnswer = nil }
+                calls.ended(id, reason: .answeredElsewhere)
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID("call", call.id)])
+                return
+            }
             if wasRingingDuringRecovery, let id = UUID(uuidString: call.id) {
                 if call.state == .ringing {
                     calls.setReconnecting(id, name: name(for: call.address), reconnecting: false)
@@ -1616,7 +1656,9 @@ final class RelayController: NSObject, ObservableObject {
                 let alertID = notificationID("call", call.id)
                 calls.reportIncoming(id, address: call.address, name: name(for: call.address),
                                      simulated: call.simulated == true) { [weak self] in
-                    self?.alert(ezText("Incoming call on Android"), id: alertID)
+                    guard let self, activeCall?.id == call.id, activeCall?.state == .ringing,
+                          activeCall?.call_control != false else { return }
+                    alert(ezText("Incoming call on Android"), id: alertID)
                 }
             } else if isNew {
                 alert(ezText("Incoming call on Android"), id: notificationID("call", call.id))
@@ -2045,6 +2087,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         defer { publishRelayStatus() }
         guard shouldConnect else {
             if central.state == .poweredOn { central.stopScan() }
+            if connectionPaused && isPaired { status = .paused }
             return
         }
         switch central.state {
@@ -2153,7 +2196,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
             dropPeer("Android’s Bluetooth service wasn’t available.")
             return
         }
-        candidate.discoverCharacteristics([rx, tx, audioRx, audioTx], for: match)
+        candidate.discoverCharacteristics([rx, tx, audioRx, audioTx, receiverKeys], for: match)
     }
 
     func peripheral(_ candidate: CBPeripheral, didDiscoverCharacteristicsFor found: CBService, error: Error?) {
@@ -2166,12 +2209,14 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
             return
         }
         writeChannel = input
+        usesReceiverKeys = found.characteristics?.contains(where: { $0.uuid == receiverKeys }) == true
         // Older Android builds have no audio channel. Calls then keep their audio on Android.
         audioChannel = found.characteristics?.first { $0.uuid == audioRx && $0.properties.contains(.writeWithoutResponse) }
-        subscribe(to: output, on: candidate)
         if let audio = found.characteristics?.first(where: { $0.uuid == audioTx && $0.properties.contains(.notify) }) {
+            awaitingAudioSubscription = true
             subscribe(to: audio, on: candidate)
         }
+        subscribe(to: output, on: candidate)
     }
 
     private func subscribe(to characteristic: CBCharacteristic, on candidate: CBPeripheral) {
@@ -2187,12 +2232,20 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
             candidate.setNotifyValue(true, for: characteristic)
             return
         }
-        guard characteristic.uuid == tx, status == .authenticating else { return }
+        guard status == .authenticating else { return }
+        if characteristic.uuid == audioTx {
+            awaitingAudioSubscription = false
+            if error != nil || !characteristic.isNotifying { audioChannel = nil }
+            startHandshake()
+            return
+        }
+        guard characteristic.uuid == tx else { return }
         guard error == nil, characteristic.isNotifying else {
             dropPeer("Couldn’t subscribe to Android’s Bluetooth stream.")
             return
         }
         logger.info("GATT indication subscription enabled")
+        controlSubscribed = true
         startHandshake()
     }
 

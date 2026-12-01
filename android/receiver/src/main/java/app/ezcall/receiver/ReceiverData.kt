@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
-                                 val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null)
+                                 val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
+                                 val controlOffered: Boolean? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String)
 internal data class ReceivedContact(val id: String, val name: String, val numbers: List<String>)
@@ -93,7 +94,8 @@ internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
     val state = optString("state").takeIf { it in setOf("ringing", "dialing", "active", "ended") } ?: return null
     return ReceivedCall(id, optString("address").take(128), optLong("date"), state, optBoolean("simulated"),
         optBoolean("test_audio_confirmation"), optBoolean("test_audio_diagnostics"),
-        if (saved) CallKind.entries.firstOrNull { it.name == optString("kind") } else null)
+        if (saved) CallKind.entries.firstOrNull { it.name == optString("kind") } else null,
+        if (saved) null else opt("call_control") as? Boolean)
 }
 
 internal fun JSONObject.sms(): ReceivedSms? {

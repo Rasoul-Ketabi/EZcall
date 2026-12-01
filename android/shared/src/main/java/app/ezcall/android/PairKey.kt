@@ -20,6 +20,10 @@ internal class PairKey(context: Context) {
     /** [slot] "next" holds a receiver's rotated key until the sender proves it switched. */
     fun load(slot: String = "secret"): ByteArray? {
         val encoded = preferences.getString(slot, null) ?: return null
+        return decrypt(encoded)
+    }
+
+    fun decrypt(encoded: String): ByteArray {
         val blob = Base64.decode(encoded, Base64.NO_WRAP)
         require(blob.size == 60)
         val key = store.getKey(ALIAS, null) as SecretKey
@@ -35,7 +39,7 @@ internal class PairKey(context: Context) {
         check(changes.commit())
     }
 
-    private fun encrypt(value: ByteArray): String {
+    fun encrypt(value: ByteArray): String {
         require(value.size == 32)
         val key = store.getKey(ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance(
             KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore"

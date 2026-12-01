@@ -1447,6 +1447,15 @@ private struct RelaySettings: View {
                         Text(LocalizedStringKey(relay.status.title))
                     }
                 }
+                Button {
+                    relay.setConnectionPaused(!relay.connectionPaused)
+                } label: {
+                    if relay.connectionPaused {
+                        Label("Reconnect Android", systemImage: "link")
+                    } else {
+                        Label("Disconnect Android", systemImage: "link.badge.minus")
+                    }
+                }
                 Button(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection")) { relay.testConnection() }
                     .disabled(relay.status != .connected || relay.testing)
                 if let result = relay.testResult {
@@ -1461,7 +1470,11 @@ private struct RelaySettings: View {
             } header: {
                 Text("Android")
             } footer: {
-                Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                if relay.connectionPaused {
+                    Text("Reconnect to resume relaying calls and messages.")
+                } else {
+                    Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                }
             }
 
             Section {

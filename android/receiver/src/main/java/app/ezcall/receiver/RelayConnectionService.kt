@@ -98,6 +98,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
                 STATE_DIALING -> DisconnectCause.ERROR
                 else -> DisconnectCause.REMOTE
             })
+            call.controlOffered == false -> close(DisconnectCause.ANSWERED_ELSEWHERE)
             else -> {
                 display(call)
                 connectionCapabilities = if (ReceiverState.microphoneAvailable) CAPABILITY_MUTE else 0

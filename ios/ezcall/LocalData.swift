@@ -33,6 +33,7 @@ struct RelayCall: Codable, Identifiable, Hashable {
     let simulated: Bool?
     let test_audio_confirmation: Bool?
     var missed: Bool? = nil
+    var call_control: Bool? = nil
 
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
 

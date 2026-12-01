@@ -50,6 +50,7 @@ internal class BleReceiver(
     private var audioRx: BluetoothGattCharacteristic? = null
     private var reader = Wire.Reader()
     private var hello: Wire.CentralHello? = null
+    private var usesReceiverKeys = false
     private var session: Wire.Session? = null
     private var ready = false
     private var discovering = false
@@ -260,6 +261,7 @@ internal class BleReceiver(
             check(status == BluetoothGatt.GATT_SUCCESS)
             val service = checkNotNull(gatt.getService(Wire.service))
             rx = checkNotNull(service.getCharacteristic(Wire.receive))
+            usesReceiverKeys = service.getCharacteristic(Wire.receiverKeys) != null
             val audioOut = service.getCharacteristic(Wire.audioOut)
             if (maxWrite >= 100 && audioOut != null) {
                 audioRx = service.getCharacteristic(Wire.audioIn)
@@ -278,7 +280,9 @@ internal class BleReceiver(
                 this@BleReceiver.status("Securing the Bluetooth link…")
                 val handshake = Wire.CentralHello()
                 hello = handshake
-                enqueue(handshake.request)
+                val request = if (usesReceiverKeys) Wire.receiverHello(handshake.request, listOfNotNull(secret, candidate))
+                    else handshake.request
+                enqueue(request)
             }
         }
 
@@ -421,9 +425,11 @@ internal class BleReceiver(
                 secret = used
                 candidate = keys.next
             }
-            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
-                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
-            enqueue(keys.seal(ready.toByteArray()))
+            val ready = JSONObject().put("type", "ready").put("unpair", "1")
+                .put("audio_pairs", "1").put("call_progress", "1").put("call_ownership", "1")
+                .put("audio_route_v2", "1").put("lan_audio", "1").put("device_name", Build.MODEL)
+            if (rotated) ready.put("rekey", "1")
+            enqueue(keys.seal(ready.toString().toByteArray()))
             return
         }
         val envelope = JSONObject(Wire.decode(checkNotNull(session).open(body)))
@@ -468,6 +474,7 @@ internal class BleReceiver(
         audioRx = null
         reader = Wire.Reader()
         hello = null
+        usesReceiverKeys = false
         session = null
         ready = false
         discovering = false

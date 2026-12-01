@@ -22,4 +22,14 @@
     <string name="s_redesign_report_privacy">لا يتضمن أرقام الهواتف أو جهات الاتصال أو الرسائل.</string>
     <string name="s_redesign_connected_to">متصل بـ %1$s</string>
     <string name="s_redesign_bluetooth">بلوتوث</string>
+    <string name="s_paired_devices">الأجهزة المقترنة</string>
+    <string name="s_paired_device_number">جهاز الاستقبال %1$s</string>
+    <string name="s_device_paused">الاتصال متوقف مؤقتًا</string>
+    <string name="s_device_offline">غير متصل</string>
+    <string name="s_disconnect_device">قطع الاتصال</string>
+    <string name="s_add_receiver">إضافة جهاز استقبال</string>
+    <string name="s_receivers_connected">الأجهزة المتصلة %1$d</string>
+    <string name="s_forget_device_title">هل تريد إزالة %1$s؟</string>
+    <string name="s_forget_device_detail">سيحتاج هذا الجهاز إلى رمز اقتران جديد للاتصال مرة أخرى.</string>
+    <string name="s_update_receiver_failed">تعذر تحديث جهاز الاستقبال. حاول مرة أخرى.</string>
 </resources>

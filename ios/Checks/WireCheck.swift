@@ -34,6 +34,12 @@ struct WireCheck {
         let request = Data([1]) + client.publicKey.x963Representation
         try check(request == hex(vector.clientHello), "SEC1 client hellos match")
 
+        let taggedHello = try RelayWire.receiverHello(request, keys: [secret])
+        try check(try taggedHello == request + hex("2885f635c034da92225f25cf055b5bc3"), "Receiver key tag agrees with Android")
+        let rotated = try hex(vector.nextKey)
+        let reconnect = try RelayWire.receiverHello(request, keys: [secret, rotated])
+        try check(reconnect.prefix(taggedHello.count) == taggedHello && reconnect.count == 98,
+                  "Reconnect keeps both current and rotated key tags")
         let response = try hex(vector.androidHello)
         var link = try SecureLink(secret: secret, clientKey: client, response: response)
         try check(link.next == hex(vector.nextKey), "iOS derives the rotated pairing key")

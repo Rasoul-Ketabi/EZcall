@@ -22,4 +22,14 @@
     <string name="s_redesign_report_privacy">شامل شماره‌ها، مخاطبان یا پیام‌ها نمی‌شود.</string>
     <string name="s_redesign_connected_to">متصل به %1$s</string>
     <string name="s_redesign_bluetooth">بلوتوث</string>
+    <string name="s_paired_devices">دستگاه‌های جفت‌شده</string>
+    <string name="s_paired_device_number">گیرندهٔ %1$s</string>
+    <string name="s_device_paused">اتصال متوقف شده</string>
+    <string name="s_device_offline">آفلاین</string>
+    <string name="s_disconnect_device">قطع اتصال</string>
+    <string name="s_add_receiver">افزودن دستگاه گیرنده</string>
+    <string name="s_receivers_connected">%1$d دستگاه متصل</string>
+    <string name="s_forget_device_title">‏%1$s فراموش شود؟</string>
+    <string name="s_forget_device_detail">این دستگاه برای اتصال دوباره به کد جفت‌سازی تازه نیاز دارد.</string>
+    <string name="s_update_receiver_failed">به‌روزرسانی دستگاه گیرنده ممکن نشد. دوباره تلاش کنید.</string>
 </resources>
