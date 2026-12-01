@@ -1,5 +1,7 @@
+import PhotosUI
 import SwiftUI
 import UIKit
+import Vision
 import VisionKit
 
 @MainActor
@@ -8,6 +10,7 @@ struct ScannerSheet: View {
     @Environment(\.openURL) private var openURL
     @State private var problem = false
     @State private var invalidCode = false
+    @State private var pairingImage: PhotosPickerItem?
     let scanned: (String) -> Void
 
     var body: some View {
@@ -35,25 +38,53 @@ struct ScannerSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { cancel }
             } else {
-                ContentUnavailableView {
-                    Label("Camera Unavailable", systemImage: "camera")
-                } description: {
-                    Text(ezText(DataScannerViewController.isSupported
-                         ? "Allow camera access to scan the pairing code."
-                         : "Open ezcall on an iPhone to scan the pairing code."))
-                } actions: {
-                    if DataScannerViewController.isSupported {
-                        Button("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                            dismiss()
+                ScrollView {
+                    VStack(spacing: 12) {
+                        EzcallEmptyState("Camera Unavailable", systemImage: "camera",
+                                         description: Text(DataScannerViewController.isSupported
+                                             ? LocalizedStringKey("Allow camera access to scan the pairing code.")
+                                             : LocalizedStringKey("Choose an image of the pairing QR code.")))
+                        PhotosPicker(selection: $pairingImage, matching: .images) {
+                            Label("Choose Pairing Image", systemImage: "photo")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        if invalidCode {
+                            Text("Use the code shown by ezcall on Android.")
+                                .foregroundStyle(.secondary)
+                                .padding()
+                        }
+                        if DataScannerViewController.isSupported {
+                            Button("Open Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                                dismiss()
+                            }
+                            .buttonStyle(.bordered)
+                        }
                     }
+                    .frame(maxWidth: 480)
+                    .frame(maxWidth: .infinity)
+                    .padding()
                 }
                 .navigationTitle("Scan QR Code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { cancel }
             }
+        }
+        .task(id: pairingImage) { if let pairingImage { await importPairingImage(pairingImage) } }
+    }
+
+    private func importPairingImage(_ item: PhotosPickerItem) async {
+        let data = try? await item.loadTransferable(type: Data.self)
+        guard !Task.isCancelled else { return }
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        defer { pairingImage = nil }
+        if let data, (try? VNImageRequestHandler(data: data).perform([request])) != nil,
+           let code = request.results?.compactMap(\.payloadStringValue)
+               .first(where: { RelayWire.pairingSecret($0) != nil }) {
+            scanned(code)
+        } else {
+            invalidCode = true
         }
     }
 

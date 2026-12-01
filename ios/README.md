@@ -2,7 +2,7 @@
 
 [Join the EasyCall Relay beta on TestFlight](https://testflight.apple.com/join/gRnJCZ5E).
 
-Requires iOS 17 or later. Liquid Glass is available on iOS 26 or later. Use Xcode 26 or later on macOS to build. Open `ezcall.xcodeproj` and select the same signing team for ezcall and ezcallWidgets. Set the project’s `EZCALL_BUNDLE_IDENTIFIER` build setting to a bundle ID belonging to that team. The widget target uses that ID with the `.widgets` suffix. Register the App Group with the `group.` prefix followed by `EZCALL_BUNDLE_IDENTIFIER` and enable it in both targets’ provisioning profiles. Select a physical iPhone to try Bluetooth and QR scanning.
+Source builds target iOS and iPadOS 16 or later. iPad shows a native sidebar at regular widths and tabs in compact windows. Liquid Glass is available on iOS and iPadOS 26 or later. Use Xcode 26 or later on macOS to build. Open `ezcall.xcodeproj` and select the same signing team for ezcall and ezcallWidgets. Set the project’s `EZCALL_BUNDLE_IDENTIFIER` build setting to a bundle ID belonging to that team. The widget target uses that ID with the `.widgets` suffix. Register the App Group with the `group.` prefix followed by `EZCALL_BUNDLE_IDENTIFIER` and enable it in both targets’ provisioning profiles. Select a physical iPhone or iPad to try Bluetooth and QR scanning. If the live scanner is unavailable, choose a saved image of the Sender’s QR code.
 
 From the repository root, check that the app builds without device signing.
 
@@ -39,7 +39,7 @@ Open EasyCall once after installing or updating it. With Siri set to English, yo
 Say **“Hey Siri, make a call with EasyCall”** to open a contact picker. Tap a number to call it through Android. Say **“Hey Siri, send a message with EasyCall”** to open a new SMS. Choose a contact or enter a number, then write and send the message. The picker shows shared Android contacts and iPhone contacts you’ve allowed EasyCall to access.
 
 - **“Show my missed calls in EasyCall”** opens the missed-call list. EasyCall records missed calls it sees ringing and ending unanswered over the relay.
-- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android. On iOS 17, confirm the number in EasyCall.
+- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android. On iOS 16 and 17, confirm the number in EasyCall.
 - **“Check my Android connection with EasyCall”** runs the same Bluetooth round-trip test as Settings and reports the result.
 - **“Find Sara in EasyCall”** searches contacts by name. You can also say **“Find a contact in EasyCall”** and give the name when Siri asks. Open EasyCall once after changing contact access or syncing contacts so Siri can refresh the available names.
 
@@ -59,6 +59,12 @@ To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, sea
 7. Add the Home Screen widget and tap both shortcuts. Turn Bluetooth off and back on, then check that the widget shows Disconnected until the Android link reconnects. Send a fresh SMS and check that its Lock Screen notification shows the blue EasyCall app icon.
 8. On a paired iPhone, ask Siri to call a named iPhone contact with EasyCall and verify the call uses Android’s SIM. Try a contact with multiple numbers and verify Siri asks which number to call. Repeat while locked and verify iOS requires unlocking. Run the call and SMS shortcuts in Shortcuts. Check that Siri reports the SMS as sent after Android confirms it, that canceling confirmation sends nothing, and that EasyCall reports a connection failure when Android Bluetooth is off.
 9. From the Home Screen, say “Make a call with EasyCall.” Choose a phone number from shared Android contacts or an allowed iPhone contact and verify that Android places the call. Say “Send a message with EasyCall,” choose a recipient, and verify the SMS is sent when you tap Send. Cancel each screen and check that no request reaches Android.
+
+## Optional sideload build
+
+Run **Build ezcall IPA** manually in Actions and download the `ezcall-unsigned` artifact. The same workflow can be called from a release workflow via `uses: ./.github/workflows/ios-ipa.yml`. It returns `artifact-name` for `actions/download-artifact`. Its archive contains the versioned IPA and `SHA256SUMS`. Verify with `shasum -a 256 -c SHA256SUMS` on macOS or compare the value from `Get-FileHash -Algorithm SHA256 <IPA>` on Windows.
+
+The IPA requires signing with your own Apple provisioning and an installer that supports it. To retain widget and shared status functionality, provision both bundle identifiers and the matching App Group described above. The existing TestFlight invitation remains the signed installation path.
 
 ## Required TestFlight updates
 

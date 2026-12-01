@@ -3,6 +3,7 @@ package app.ezcall.android
 import android.Manifest.permission
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Build
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
@@ -21,7 +22,7 @@ internal class SenderSim(context: Context) {
     private val telephony = context.getSystemService(TelephonyManager::class.java)
     private val systemSms = runCatching { SubscriptionManager.getDefaultSmsSubscriptionId() }
         .getOrNull()?.let(SimRoutes::subscriptionID)
-    private val accounts = if (subscriptions.isEmpty()) emptyMap() else runCatching {
+    private val accounts = if (Build.VERSION.SDK_INT < 30 || subscriptions.isEmpty()) emptyMap() else runCatching {
         telecom.callCapablePhoneAccounts.mapNotNull { handle ->
             runCatching { telephony.getSubscriptionId(handle) }.getOrNull()
                 ?.let(SimRoutes::subscriptionID)?.let { it to handle }
@@ -42,6 +43,13 @@ internal class SenderSim(context: Context) {
         configured
     )
 
+    @Suppress("DEPRECATION")
+    private fun modemCount() = if (Build.VERSION.SDK_INT >= 30) telephony.activeModemCount else telephony.phoneCount
+
+    fun hasMultipleModems() = runCatching {
+        (if (Build.VERSION.SDK_INT >= 30) telephony.supportedModemCount else modemCount()) > 1
+    }.getOrDefault(false)
+
     fun setDefault(id: Int?) {
         preferences.edit().putInt("subscription", id ?: -1).apply()
     }
@@ -57,7 +65,7 @@ internal class SenderSim(context: Context) {
         require(routes.available(calls).size <= 1)
         if (calls || subscriptions.isNotEmpty()) return null
         return systemSms.also {
-            require(it != null || runCatching { telephony.activeModemCount <= 1 }.getOrDefault(true))
+            require(it != null || runCatching { modemCount() <= 1 }.getOrDefault(true))
         }
     }
 }

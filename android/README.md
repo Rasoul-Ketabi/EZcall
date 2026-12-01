@@ -2,7 +2,7 @@
 
 To receive on a second Android phone, install [ezcall Receiver](receiver/README.md).
 
-The sender runs on Android 11 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed to observe cellular calls and SMS.
+Source builds support the basic Sender on Android 8 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed to observe cellular calls and SMS.
 
 Sender 0.1.9 uses the new application ID `app.ezcall.android`. Android installs it separately from Sender 0.1.8. Set up sharing and pair the receiver with the new Sender, then repeat Wireless debugging pairing if using call audio. The receiver’s **Forget sending phone** action clears its local synced history.
 
@@ -76,7 +76,7 @@ Shizuku starts the same local call audio component as the USB and Wireless debug
 
 On a dual-SIM Sender, use **Sharing → Default SIM** to select EasyCall's preferred line for outgoing calls and SMS. Leave it on **Android default** to use the system defaults. The receiver can pick a different available line for an individual call or SMS.
 
-1. Enable **Call alerts**, then **Call control** to answer, decline, end and place calls from the receiving phone. Android asks for the phone and answer-calls permissions. On Android 11, 12 and 12L you can use these controls while speaking and listening on the Sender. Two-way relayed SIM audio requires Android 13 or later and support from the sending phone's audio hardware. Shizuku and the other setup methods use the same audio route.
+1. Enable **Call alerts**, then **Call control** to answer, decline, end and place calls from the receiving phone. Android asks for the phone and answer-calls permissions. On Android 8 through 12L, use the sending phone for call audio. Android 8.0 and 8.1 can present and answer a call or place a call with the system-selected SIM. End or decline it on the Sender. Android versions below 11 use the system-selected SIM for calls. Two-way relayed SIM audio requires Android 13 or later and support from the sending phone's audio hardware. Shizuku and the other setup methods use the same audio route.
 2. In **Settings → Call audio**, choose direct root, Shizuku, USB, or Wireless debugging. ezcall starts a local audio component and reports what this phone allows.
 3. **Two-way audio ready** means the receiver can take over both directions. **Audio stays on this phone** means the sender can still relay call controls while the conversation stays on the sender.
 4. Answer or place a call on the receiving phone. Calls answered on Android keep their audio on Android.

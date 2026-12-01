@@ -1,6 +1,56 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "End or decline this call on the sending Android phone.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس را روی گوشی اندرویدی فرستنده پایان دهید یا رد کنید."
+          }
+        }
+      }
+    },
+    "See calls and texts from your Android on this device.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس‌ها و پیامک‌های گوشی اندرویدی را روی این دستگاه ببینید."
+          }
+        }
+      }
+    },
+    "Choose an image of the pairing QR code.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصویری از کد QR جفت‌سازی را انتخاب کنید."
+          }
+        }
+      }
+    },
+    "Choose Pairing Image": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتخاب تصویر جفت‌سازی"
+          }
+        }
+      }
+    },
+    "No Results": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نتیجه‌ای پیدا نشد"
+          }
+        }
+      }
+    },
     "SIM": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },

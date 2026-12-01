@@ -179,7 +179,8 @@ internal class ReceiverService : Service() {
         val locale = ezcallContext()
         // Android freezes channel sound on creation. Keep an existing user's explicit choice.
         val legacy = alerts.getNotificationChannel("calls")
-        if (legacy != null && (legacy.hasUserSetImportance() || legacy.hasUserSetSound())) callChannel = legacy.id
+        if (legacy != null && (legacy.hasUserSetImportance() ||
+                (Build.VERSION.SDK_INT >= 30 && legacy.hasUserSetSound()))) callChannel = legacy.id
         alerts.createNotificationChannels(listOf(
             NotificationChannel("link", locale.getString(R.string.r_channel_link), NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(callChannel, locale.getString(R.string.r_channel_calls), NotificationManager.IMPORTANCE_HIGH).apply {
@@ -198,7 +199,7 @@ internal class ReceiverService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!hasNearby(this)) {
+        if (!ReceiverBluetooth.canScan(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -231,7 +232,7 @@ internal class ReceiverService : Service() {
                 }
             }, 120_000)
         }
-        return START_STICKY
+        return if (ReceiverBluetooth.needsLocation()) START_NOT_STICKY else START_STICKY
     }
 
     override fun onDestroy() {
@@ -822,7 +823,8 @@ internal class ReceiverService : Service() {
             if (detail != null) {
                 val output = runCatching {
                     val stream = AudioManager.STREAM_VOICE_CALL
-                    "communication device type=${manager.communicationDevice?.type ?: "unknown"} volume=${manager.getStreamVolume(stream)}/${manager.getStreamMaxVolume(stream)}"
+                    val device = if (Build.VERSION.SDK_INT >= 31) manager.communicationDevice?.type else null
+                    "communication device type=${device ?: "unknown"} volume=${manager.getStreamVolume(stream)}/${manager.getStreamMaxVolume(stream)}"
                 }.getOrDefault("Android did not provide device and volume information")
                 detail("Audio output: $output route setup=${SystemClock.elapsedRealtime() - startedAt}ms")
             }
@@ -1168,7 +1170,8 @@ internal class ReceiverService : Service() {
 
     private fun updateForeground() {
         val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-            (if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+            (if (Build.VERSION.SDK_INT >= 30 && microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+            (if (ReceiverBluetooth.needsLocation()) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         startForeground(LINK_ALERT, linkNotification(), types)
     }
 
@@ -1244,9 +1247,6 @@ internal class ReceiverService : Service() {
         var current: ReceiverService? = null
             private set
 
-        fun hasNearby(context: Context) = arrayOf(permission.BLUETOOTH_SCAN, permission.BLUETOOTH_CONNECT)
-            .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-
         fun start(context: Context, secret: ByteArray? = null) {
             context.startForegroundService(Intent(context, ReceiverService::class.java).apply {
                 if (secret != null) putExtra(PAIR, secret)
@@ -1260,7 +1260,7 @@ internal class ReceiverService : Service() {
 internal class ReceiverBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) ||
-            !ReceiverService.hasNearby(context) || !PairKey(context).exists()) return
+            ReceiverBluetooth.needsLocation() || !ReceiverBluetooth.hasPermission(context) || !PairKey(context).exists()) return
         runCatching { ReceiverService.start(context) }
     }
 }

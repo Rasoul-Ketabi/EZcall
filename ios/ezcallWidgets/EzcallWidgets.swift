@@ -5,7 +5,9 @@ import WidgetKit
 struct EzcallWidgetBundle: WidgetBundle {
     var body: some Widget {
         EzcallWidgets()
-        RelayStatusWidget()
+        if #available(iOS 16.2, *) {
+            RelayStatusWidget()
+        }
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
         }
@@ -16,44 +18,51 @@ struct EzcallWidgets: Widget {
     var body: some WidgetConfiguration {
         // Keep the Calls kind so widgets placed by earlier versions update in place.
         StaticConfiguration(kind: WidgetConnection.kind, provider: ShortcutProvider()) { entry in
-            VStack(alignment: .leading, spacing: 8) {
-                if let state = entry.status {
-                    let badge = RelayStatusBadge(state: state)
-                    HStack(spacing: 4) {
-                        badge.connectionIcon.accessibilityHidden(true)
-                        badge.connection
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                        Spacer(minLength: 2)
-                        badge.compactBattery
-                    }
-                    .font(.caption.weight(.semibold))
-                    HStack(spacing: 6) {
-                        badge.hotspotIcon.accessibilityHidden(true)
-                        badge.hotspotLabel
-                            .font(.caption)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .foregroundStyle(.secondary)
-                } else {
-                    Label("Status Unavailable", systemImage: "questionmark.circle")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 8) {
-                    shortcut(.calls, title: "Calls", symbol: "phone.fill")
-                    shortcut(.messages, title: "Messages", symbol: "message.fill")
-                }
+            if #available(iOS 17, *) {
+                content(entry).containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
+            } else {
+                content(entry).padding(12).background(Color(uiColor: .systemBackground))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .containerBackground(for: .widget) { Color(uiColor: .systemBackground) }
-            .widgetURL(WidgetDestination.status.url)
         }
         .configurationDisplayName("Calls & Messages")
         .description("See Android connection, hotspot and battery status, and open Calls or Messages.")
         .supportedFamilies([.systemSmall])
+    }
+
+    private func content(_ entry: ShortcutProvider.Entry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let state = entry.status {
+                let badge = RelayStatusBadge(state: state)
+                HStack(spacing: 4) {
+                    badge.connectionIcon.accessibilityHidden(true)
+                    badge.connection
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Spacer(minLength: 2)
+                    badge.compactBattery
+                }
+                .font(.caption.weight(.semibold))
+                HStack(spacing: 6) {
+                    badge.hotspotIcon.accessibilityHidden(true)
+                    badge.hotspotLabel
+                        .font(.caption)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(.secondary)
+            } else {
+                Label("Status Unavailable", systemImage: "questionmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                shortcut(.calls, title: "Calls", symbol: "phone.fill")
+                shortcut(.messages, title: "Messages", symbol: "message.fill")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .widgetURL(WidgetDestination.status.url)
     }
 
     private func shortcut(_ destination: WidgetDestination, title: LocalizedStringKey, symbol: String) -> some View {

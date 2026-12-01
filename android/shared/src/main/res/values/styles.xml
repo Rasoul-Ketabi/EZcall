@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.ezcall" parent="Theme.ezcall.FontBase">
         <item name="textAppearanceDisplayLarge">@style/TextAppearance.ezcall.DisplayLarge</item>
         <item name="textAppearanceDisplayMedium">@style/TextAppearance.ezcall.DisplayMedium</item>
@@ -39,7 +39,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">@bool/ezcall_light_system_bars</item>
-        <item name="android:windowLightNavigationBar">@bool/ezcall_light_system_bars</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/ezcall_light_system_bars</item>
         <item name="bottomNavigationStyle">@style/Widget.ezcall.BottomNavigation</item>
     </style>
     <style name="ThemeOverlay.ezcall.TextButton" parent="">

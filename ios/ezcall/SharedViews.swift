@@ -248,10 +248,12 @@ struct ContactCard: View {
                         .listRowBackground(rowBackground)
                         .accessibilityLabel(ezText("Call %@", number))
                         .contextMenu {
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = number }
+                            Button { UIPasteboard.general.string = number } label: { Label("Copy", systemImage: "doc.on.doc") }
                             if showsMessage {
-                                Button("Send Message", systemImage: "message") {
+                                Button {
                                     conversation = relay.threadAddress(for: number)
+                                } label: {
+                                    Label("Send Message", systemImage: "message")
                                 }
                             }
                         }
@@ -271,7 +273,7 @@ struct ContactCard: View {
                 .ignoresSafeArea()
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $conversation) { address in
+        .ezcallDestination(item: $conversation) { address in
             ConversationView(relay: relay, address: address)
         }
     }
@@ -307,5 +309,66 @@ extension RelayController {
         while syncing, ContinuousClock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         }
+    }
+}
+
+
+extension View {
+    @ViewBuilder
+    func ezcallContentBounce() -> some View {
+        if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) }
+        else { self }
+    }
+
+    @ViewBuilder
+    func ezcallDestination<Item: Hashable, Destination: View>(
+        item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> Destination
+    ) -> some View {
+        if #available(iOS 17, *) {
+            navigationDestination(item: item, destination: destination)
+        } else {
+            navigationDestination(isPresented: Binding(
+                get: { item.wrappedValue != nil },
+                set: { if !$0 { item.wrappedValue = nil } }
+            )) {
+                if let value = item.wrappedValue { destination(value) }
+            }
+        }
+    }
+}
+
+struct EzcallEmptyState: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let description: Text?
+
+    init(_ title: LocalizedStringKey, systemImage: String, description: Text? = nil) {
+        self.title = title
+        self.systemImage = systemImage
+        self.description = description
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 17, *) {
+            ContentUnavailableView(title, systemImage: systemImage, description: description)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.largeTitle).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(title).font(.title2.weight(.semibold))
+                if let description { description.font(.body).foregroundStyle(.secondary) }
+            }
+            .padding(24)
+            .multilineTextAlignment(.center)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    static func search(text: String) -> some View {
+        if #available(iOS 17, *) { ContentUnavailableView.search(text: text) }
+        else { EzcallEmptyState("No Results", systemImage: "magnifyingglass") }
     }
 }
