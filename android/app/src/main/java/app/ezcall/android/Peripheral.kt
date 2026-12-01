@@ -139,6 +139,7 @@ internal class Peripheral(
         var audioRouteV2 = false
         var lanAudio = false
         var callProgress = false
+        var callControls = false
         val urgent = ArrayDeque<ControlFrame>()
         val normal = ArrayDeque<ControlFrame>()
         val audio = ArrayDeque<PendingAudio>()
@@ -437,6 +438,8 @@ internal class Peripheral(
     fun supportsAudioRouteV2() = peer?.audioRouteV2 == true
     fun supportsLanAudio() = peer?.lanAudio == true
 
+    fun supportsCallControls() = peer?.callControls == true
+
     fun supportsCallProgress() = peer?.callProgress == true
 
     fun audioPayloadLimit() = peer?.let { (it.gattPayload - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
@@ -562,6 +565,7 @@ internal class Peripheral(
             connection.lanAudio = message.optString("lan_audio") == "1"
             connection.supportsCoC = message.optString(BluetoothMediaWire.CAPABILITY) == "1"
             connection.callProgress = message.optString("call_progress") == "1"
+            connection.callControls = message.optString("call_controls") == "1"
             val next = session.next.takeIf { message.optString("rekey") == "1" }
             require(message.optString("type") == "ready")
             val receiverName = bluetoothPeerLabel(runCatching { connection.device.name }.getOrNull())

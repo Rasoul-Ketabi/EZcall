@@ -16,13 +16,14 @@ struct RelaySMS: Codable, Identifiable, Hashable {
 
 struct RelayCall: Codable, Identifiable, Hashable {
     enum State: String, Codable, Hashable {
-        case ringing, dialing, active, ended
+        case ringing, dialing, active, held, ended
 
         var label: String {
             switch self {
             case .ringing: "Incoming"
             case .dialing: "Dialing"
             case .active: "In progress"
+            case .held: "On hold"
             case .ended: "Ended"
             }
         }
@@ -35,6 +36,12 @@ struct RelayCall: Codable, Identifiable, Hashable {
     let simulated: Bool?
     let test_audio_confirmation: Bool?
     var missed: Bool? = nil
+    var managed: Bool? = nil
+    var owner: String? = nil
+    var hold: Bool? = nil
+    var take: Bool? = nil
+
+    var owned: Bool { owner == "receiver" }
 
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
 
@@ -112,7 +119,7 @@ struct RelayData: Codable {
             call.missed = previous?.missed == true || (previous?.state == .ringing && previous?.missed != false)
         case .ringing:
             call.missed = previous?.missed == false || previous?.state == .active || previous?.state == .dialing ? false : nil
-        case .active, .dialing:
+        case .active, .dialing, .held:
             call.missed = nil
         }
         calls.removeAll { $0.id == call.id }

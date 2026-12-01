@@ -48,7 +48,7 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Receiver | `call_answer` | `id` of a ringing call |
 | Receiver | `call_end` | `id` of a ringing, active or requested call |
 | Receiver | `call_dial` | `id` (new UUID), `address`, optional `sim` (a callable subscription ID in `sim_routes`) |
-| Receiver | `call_dtmf` | Active call `id`, `digit` (one of `0`–`9`, `*`, `#`). Send only if `audio_start` advertised `dtmf: true`. |
+| Receiver | `call_dtmf` | Active call `id`, `digit` (one of `0`–`9`, `*`, `#`). For a managed call, the Sender uses Telecom DTMF. Otherwise, send only when `audio_start` advertises `dtmf: true`. |
 | Receiver | `call_resume` | `id` of the interrupted active call, `audio` (`"1"` if the audio session is retained) |
 | Android | `call_resumed` | `id`, `audio` (whether the retained audio stream resumed) |
 | Receiver | `audio_ready`, `audio_paused` | `id` of the active SIM call. With `audio_route_v2`, include `audio_session` from the offer and a positive `ready_id` for this activation. A pause repeats the activation's `ready_id`. |
@@ -80,6 +80,17 @@ After the Android owner confirms **Forget receiving phone**, Android deletes its
 Android sends `capabilities` after each authentication and when call audio starts or stops on Android. Call IDs are lowercase UUID strings and work as CallKit UUIDs on iPhone. For an incoming call, the receiver answers or declines with the ID from `ringing`. For an outgoing call, the receiver sends a new ID with `call_dial`. Android uses it for that call's `active` and `ended` events. The SIM call stays on Android if the link drops.
 
 If Android advertises `resume_call: true` in capabilities, the receiver can retain an active call during a short outage and send `call_resume` after authenticating again. Android confirms only the matching active call within its recovery window. Both sides drop queued audio. For a real SIM call with version 2 audio routing, the Sender reports `audio: false` on resume and issues a fresh audio offer, key, and counters. Simulated calls and legacy peers keep the live key and counters when resuming the existing stream. A call that ended during the outage cannot resume.
+
+### Managed call controls
+
+The Receiver advertises `call_controls: "1"` in the authenticated `ready` command. The Sender advertises `call_controls: true` when sharing and call control are enabled and EZcall holds Android’s optional Phone role. `take_call: true` also requires the Sender’s two-way audio bridge. The Sender may send managed state to a capable Receiver while call control is disabled so that the Receiver can still show shared call alerts.
+
+Managed `call` events carry `managed: true`, the existing per-call `id`, a state that can also be `held`, `owner` (`sender`, `receiver` for the authenticated recipient, or `other`), and booleans `hold`, `take`, and `incoming`. The optional integer `sim` identifies the Sender subscription when known. A capable Receiver tracks calls by ID. The Sender projects one call at a time for older Receivers. Ownership decides who may control a connected call and receive bridged audio. Each Receiver identity must come from the authenticated link. Raw Receiver identities stay on the Sender.
+
+Send `{"type":"call_control","id":"<call UUID>","action":"…"}` with `hold`, `resume`, `swap` (target the held call), `take` (target an active handset call with `take: true`), or `handset` (return owned call audio to the Sender). Existing `call_answer` and `call_end` still use call IDs. `call_resume` still means Bluetooth recovery. The Sender publishes the resulting state after Telecom confirmation and reports rejected operations with `call_error`. An active handoff uses the existing audio readiness handshake, and the Sender returns ownership to the handset if that handshake fails.
+
+`sim_phone_accounts: true` advertises per-SIM Android Receiver Phone accounts using `sender_status.sim_routes`. Enable each desired line in Android’s calling account settings. Calls shown through a managed account enter Android’s Telecom call log. The Receiver's fallback uses its in-app history.
+
 
 With `audio_route: true`, a receiver with an active two-way audio engine can signal readiness even while muted. Version 2 applies when the Receiver sends `audio_route_v2: "1"` in authenticated `ready` and the Sender advertises `audio_route_v2: true`. The Sender includes a new positive `audio_session` in each real `audio_start` offer. The Receiver checks its playback engine and first microphone buffer, then sends `audio_ready` with a `ready_id` that increases within that session. The Sender verifies the telephony mode and capture and injection streams, then sends `audio_active` before queuing live media. The Receiver transfers audio only after the matching confirmation. A pause clears that activation; a new readiness ID is required to activate the same offer again. Legacy peers continue using the call ID alone.
 

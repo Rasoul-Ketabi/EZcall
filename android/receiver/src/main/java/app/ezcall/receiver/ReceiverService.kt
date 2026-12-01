@@ -66,6 +66,10 @@ internal object ReceiverState {
     var networkFailed = false
     var audioMode = "none"
     var inCall: ReceivedCall? = null
+    var managedCalls: Map<String, ReceivedCall> = emptyMap()
+    var callControls = false
+    var perSimAccounts = false
+    fun call(id: String?) = managedCalls[id] ?: inCall?.takeIf { it.id == id }
     var presentedCall: String? = null
     val canControlCurrentCall get() = connected && (canControl || inCall?.simulated == true)
     fun canPresentIncoming(id: String?) =
@@ -145,11 +149,11 @@ internal class ReceiverService : Service() {
     private var phoneRequest: Pair<String, String>? = null
     private var pendingCall: CallAction? = null
     private val pendingCallID get() = pendingCall?.id
-    var systemCall: RelayConnection? = null
+    val systemCalls = mutableMapOf<String, RelayConnection>()
+    private val locallyAnswered = mutableSetOf<String>()
     var awaitingSystemCall: String? = null
         private set
-    var answeredHere: String? = null
-        private set
+    fun answeredLocally(id: String) = id in locallyAnswered
     fun isDialing(id: String) = pendingCallID == id && state.inCall == null && state.connected
     private var lastCallAlert: String? = null
     private var snapshot: Snapshot? = null
@@ -380,11 +384,11 @@ internal class ReceiverService : Service() {
 
     fun answer(callID: String, allowMic: Boolean) {
         testLog(callID)?.add("Receiver action: answer, microphoneRequested=$allowMic")
-        if (!state.canControlCurrentCall || state.inCall?.takeIf { it.state == "ringing" }?.id != callID || state.pendingCall) return
+        if (!state.canControlCurrentCall || state.call(callID)?.state != "ringing" || state.pendingCall) return
         prepareMicrophone(allowMic)
         if (send("call_answer", callID)) {
             testStep(ReceiverTestStep.ANSWER_QUEUED, callID)
-            answeredHere = callID
+            locallyAnswered.add(callID)
             waitForCall(callID, "call_answer", "Answering on the sending phone…")
         } else {
             testStep(ReceiverTestStep.ANSWER_FAILED, callID)
@@ -394,12 +398,44 @@ internal class ReceiverService : Service() {
 
     fun end(callID: String) {
         testLog(callID)?.add("Receiver action: end, state=${state.inCall?.state ?: "none"}")
-        if ((!state.canControlCurrentCall || state.inCall?.id != callID) && !isDialing(callID)) return
+        val call = state.call(callID)
+        if ((!state.canControlCurrentCall || call == null ||
+            call.control?.let { !it.owned && call.state != "ringing" } == true) && !isDialing(callID)) return
         if (send("call_end", callID)) {
             testStep(ReceiverTestStep.END_QUEUED, callID)
-            stopAudio()
+            if (audioID == callID) stopAudio()
             waitForCall(callID, "call_end", "Ending the call…")
         } else testStep(ReceiverTestStep.END_FAILED, callID)
+    }
+
+    fun control(callID: String, action: String, allowMic: Boolean = false): Boolean {
+        val call = state.managedCalls[callID] ?: return false
+        val control = call.control ?: return false
+        if (!state.connected || !state.canControl || !state.callControls || state.pendingCall) return false
+        val valid = when (action) {
+            "hold" -> control.owned && control.hold && call.state == "active"
+            "resume", "swap" -> control.owned && control.hold && call.state == "held"
+            "handset" -> control.owned && call.state == "active"
+            "take" -> control.take && !control.owned && call.state == "active"
+            else -> false
+        }
+        if (!valid) return false
+        if (action == "take" && !allowMic) {
+            show("Allow microphone access to take the call.")
+            return false
+        }
+        if (action in setOf("take", "resume", "swap") && audioID == null) prepareMicrophone(allowMic)
+        if (send("call_control", callID, JSONObject().put("action", action))) return true
+        if (audioID == null) releaseMicrophone()
+        show("The sending phone could not complete the call action.")
+        return false
+    }
+
+    fun tone(callID: String, digit: Char): Boolean {
+        val call = state.managedCalls[callID] ?: return false
+        if (!state.connected || !state.callControls || call.control?.owned != true || call.state != "active" ||
+            digit !in "0123456789*#") return false
+        return send("call_dtmf", callID, JSONObject().put("digit", digit.toString()))
     }
 
     fun dial(number: String, allowMic: Boolean, sim: Int? = null): String? {
@@ -626,7 +662,7 @@ internal class ReceiverService : Service() {
     }
 
     fun setSystemMuted(id: String, value: Boolean) {
-        if (systemCall?.id != id) return
+        if (systemCalls[id] == null) return
         if (value != muted) realAudioLog()?.add("System microphone muted=$value")
         muted = value
         if (muted) clearMicrophonePackets()
@@ -669,6 +705,8 @@ internal class ReceiverService : Service() {
                 val firstCapabilities = sharing == null
                 state.canControl = message.optBoolean("control")
                 state.canDial = message.optBoolean("dial")
+                state.callControls = message.optBoolean("call_controls")
+                state.perSimAccounts = message.optBoolean("sim_phone_accounts")
                 state.canSendSms = message.optBoolean("send_sms")
                 state.audioMode = message.optString("audio", "none")
                 supportsAudioRoute = message.optBoolean("audio_route")
@@ -722,12 +760,17 @@ internal class ReceiverService : Service() {
             }
             "sender_status" -> {
                 state.senderStatusSeen = true
-                state.simRoutes = message.optJSONObject("sim_routes")?.let(SimRoutes::parse)
                 state.phoneTools = message.optJSONObject("phone_tools")
                 if (state.phoneTools?.optBoolean("phone_allowed") != true) {
                     state.carrierSession = null
                     state.carrierText = null
                 }
+                val routes = message.optJSONObject("sim_routes")?.let(SimRoutes::parse)
+                if (state.perSimAccounts && (routes != state.simRoutes ||
+                    routes?.available(calls = true)?.isNotEmpty() == true && !RelayConnectionService.hasSimAccounts(this))) {
+                    RelayConnectionService.register(this, routes)
+                }
+                state.simRoutes = routes
                 state.senderBattery = (message.opt("battery") as? Int)?.let(SenderNetwork::batteryPercent)
                 state.senderNetworkAllowed = message.opt("network_allowed") as? Boolean
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
@@ -745,13 +788,17 @@ internal class ReceiverService : Service() {
             }
             "phone_tools_result" -> if (phoneRequest?.first == id) finishPhoneTool(message)
             "call" -> message.call()?.let(::receiveCall)
-            "call_error" -> if (id == pendingCallID || id == state.inCall?.id || id == recovery?.id) {
+            "call_error" -> if (id == pendingCallID || state.call(id) != null || id == recovery?.id) {
                 testStep(ReceiverTestStep.CALL_ERROR, id)
-                if (answeredHere == id && state.inCall?.state == "ringing") answeredHere = null
-                pendingCall = null
-                state.pendingCall = false
+                if (state.call(id)?.state == "ringing") {
+                    locallyAnswered.remove(id)
+                }
+                if (id == pendingCallID) {
+                    pendingCall = null
+                    state.pendingCall = false
+                    if (audio == null) releaseMicrophone()
+                }
                 if (recovery?.id == id) finishRecovery()
-                else if (audio == null) releaseMicrophone()
                 updateCallPriority()
                 show(message.optString("message", "The sending phone could not complete the call action.").take(250))
             }
@@ -790,11 +837,15 @@ internal class ReceiverService : Service() {
                 realAudioLog()?.add("Sender call audio active in ${mode} mode")
                 show("Call audio is on this phone.")
             }
-            "audio_stop" -> if (id == audioID || audioID == null && (id == state.inCall?.id || id == pendingCallID)) {
+            "audio_stop" -> if (id == audioID || audioID == null && (state.call(id) != null || id == pendingCallID)) {
                 if (audioSession != null && message.optInt("audio_session") != audioSession) return
                 testStep(ReceiverTestStep.AUDIO_STOPPED, id)
-                stopAudio()
-                show(message.optString("message", "Call audio is on the sending phone.").take(250))
+                val preserveMic = state.managedCalls.values.any { it.control?.owned == true }
+                if (preserveMic) stopPlayback() else stopAudio()
+                val messageText = message.optString("message")
+                if (state.call(id)?.state != "held" || messageText.isNotEmpty()) {
+                    show(messageText.ifEmpty { "Call audio is on the sending phone." }.take(250))
+                }
             }
             "sync_begin", "sms_batch", "sms_unread_batch", "contacts_batch", "sync_end", "error" -> receiveSnapshot(type, id, message)
             "unpair" -> if (runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) {
@@ -818,12 +869,16 @@ internal class ReceiverService : Service() {
 
     private fun receiveCall(call: ReceivedCall) {
         val previous = state.inCall
+        val priorManaged = state.managedCalls[call.id]
+        if (call.control != null && priorManaged == null && call.state != "ended" && state.managedCalls.size >= 8) return
         val existing = state.data.calls.find { it.id == call.id }
         val action = pendingCall?.takeIf { it.id == call.id }?.command
         val kind = when {
             call.state == "ringing" -> CallKind.INCOMING
             call.state == "dialing" || action == "call_dial" -> CallKind.OUTGOING
-            call.state == "ended" && previous?.id == call.id && previous.state == "ringing" && action != "call_end" -> CallKind.MISSED
+            call.state == "ended" && (priorManaged ?: previous?.takeIf { it.id == call.id })?.state == "ringing" &&
+                action != "call_end" -> CallKind.MISSED
+            call.control != null -> if (call.control.incoming) CallKind.INCOMING else CallKind.OUTGOING
             else -> existing?.kind
         }
         if (call.simulated && call.state != "ended" && state.audioTest?.id != call.id) {
@@ -832,9 +887,13 @@ internal class ReceiverService : Service() {
         }
         recovery?.let {
             if (it.id == call.id) it.confirmedActive = call.state == "active" || call.state == "dialing"
-            else if (call.state != "ended") finishRecovery()
+            else if (call.control == null && call.state != "ended") finishRecovery()
         }
-        when (call.state) {
+        if (call.control != null) {
+            state.managedCalls = if (call.state == "ended") state.managedCalls - call.id
+                else state.managedCalls + (call.id to call)
+            state.inCall = state.managedCalls.values.foregroundCall()
+        } else when (call.state) {
             "ringing", "dialing", "active" -> state.inCall = call
             "ended" -> if (previous?.id == call.id) state.inCall = null
         }
@@ -850,15 +909,20 @@ internal class ReceiverService : Service() {
             alerts.cancel(CALL_ALERT)
             lastCallAlert = ringingID
             awaitingSystemCall = ringingID
-            if (ringingID != null) {
-                if (state.canControlCurrentCall && RelayConnectionService.report(this, call)) {
+            val ringing = state.inCall?.takeIf { it.id == ringingID }
+            if (ringing != null && ringingID != null) {
+                if (state.canControlCurrentCall && RelayConnectionService.report(this, ringing)) {
                     handler.postDelayed({ if (awaitingSystemCall == ringingID) ringFallback(ringingID) }, 5_000)
                 } else ringFallback(ringingID)
             }
         }
         if (call.state == "ended") {
             if (recovery?.id == call.id) finishRecovery()
-            if (audioID == call.id || previous?.id == call.id) stopAudio()
+            if (audioID == call.id || call.control == null && previous?.id == call.id) {
+                val preserveMic = call.control != null && state.managedCalls.values.any { it.control?.owned == true }
+                if (preserveMic) stopPlayback() else stopAudio()
+            }
+            locallyAnswered.remove(call.id)
         }
         if (call.simulated) {
             val step = when (call.state) {
@@ -1020,7 +1084,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun startAudio(id: String, message: JSONObject) {
-        if (state.inCall?.id != id && pendingCallID != id) return
+        if (state.call(id) == null && pendingCallID != id) return
         val offerReceivedAt = SystemClock.elapsedRealtime()
         Log.i("EzcallReceiver", "Call audio offer received")
         testStep(ReceiverTestStep.AUDIO_START, id)
@@ -1066,7 +1130,7 @@ internal class ReceiverService : Service() {
         val diagnostics = log ?: realAudioLog()
         val echoSequence = message.optLong("test_echo_sequence", -1L)
             .takeIf { log != null && it == TEST_ECHO_SEQUENCE }
-        val usesSystemCall = systemCall?.id == id
+        val usesSystemCall = systemCalls[id]?.state == android.telecom.Connection.STATE_ACTIVE
         diagnostics?.add("Audio setup: uplink=${state.microphoneOffered} pairedPackets=$pairedAudio micEnabled=$microphone systemCall=$usesSystemCall")
         val detail: ((String) -> Unit)? = diagnostics?.let { report -> { message ->
             val at = SystemClock.elapsedRealtime()
@@ -1299,7 +1363,7 @@ internal class ReceiverService : Service() {
         checkingSms = false
         smsLookupSupported = false
         if (recovery == null && state.connected && resumeSupported && !leaving && !closing && audioID != null &&
-            (state.inCall?.state == "active" || state.inCall?.state == "dialing")) {
+            state.call(audioID)?.state in setOf("active", "dialing")) {
             val interrupted = Recovery(checkNotNull(audioID), SystemClock.elapsedRealtime() + 18_000)
             recovery = interrupted
             if (audioSession != null) {
@@ -1319,6 +1383,14 @@ internal class ReceiverService : Service() {
             stopAudio()
         } else recovery?.confirmedActive = false
         state.connected = false
+        state.managedCalls = recovery?.let { interrupted ->
+            state.managedCalls.filterKeys { it == interrupted.id }
+        }.orEmpty()
+        if (leaving || closing) {
+            locallyAnswered.clear()
+        }
+        state.callControls = false
+        state.perSimAccounts = false
         state.canControl = false
         state.canDial = false
         state.canSendSms = false
@@ -1456,7 +1528,7 @@ internal class ReceiverService : Service() {
     fun ringFallback(callID: String) {
         val call = state.inCall
         if (awaitingSystemCall != callID || call?.id != callID ||
-            call.state != "ringing" || systemCall?.id == callID) return
+            call.state != "ringing" || systemCalls[callID] != null) return
         awaitingSystemCall = null
         if (!alerts.areNotificationsEnabled()) return
         val screen = PendingIntent.getActivity(this, 0, receiverCallScreen(callID), PendingIntent.FLAG_IMMUTABLE)

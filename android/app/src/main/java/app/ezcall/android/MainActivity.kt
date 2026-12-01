@@ -525,10 +525,15 @@ class MainActivity : AppCompatActivity() {
             RelayService.hasBluetoothPermissions(this)) startRelay()
     }
 
+    private val requestPhoneRole = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) {
+        RelayState.refreshSharing?.invoke()
+        renderSharing()
+    }
+
     override fun onResume() {
         super.onResume()
-        renderSharing()
         RelayState.refreshSharing?.invoke()
+        renderSharing()
         lastState = null
         render(RelayState.current)
     }
@@ -861,6 +866,20 @@ class MainActivity : AppCompatActivity() {
             if (heading == R.string.s_ui_calls_group && !callsEnabled) {
                 panel.addView(text(getString(R.string.s_ui_guide_call_dependency),
                     R.style.TextAppearance_ezcall_BodySmall, color(MaterialR.attr.colorOnSurfaceVariant)), space(top = 6))
+            }
+        }
+        if (!inGuide) {
+            val roles = getSystemService(android.app.role.RoleManager::class.java)
+            if (roles?.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER) == true) {
+                val held = SenderInCallService.roleHeld(this)
+                panel.addView(surfaceCard(settingsRow(R.drawable.ic_call, getString(R.string.s_native_calls),
+                    getString(if (held) R.string.s_native_role_on else R.string.s_native_role_off), enabled = true) {
+                    if (held) startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+                    else requestPhoneRole.launch(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER))
+                }.view), space(top = 12))
+                if (held) panel.addView(textButton(getString(R.string.s_native_open)) {
+                    startActivity(Intent(this, SenderDialerActivity::class.java).setAction(Intent.ACTION_DIAL))
+                }, space(top = 6))
             }
         }
         val applying = sharingRequestFromGuide != null

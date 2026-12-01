@@ -135,6 +135,14 @@ internal class RelayService : Service() {
     private var registered = false
     private var failure: String? = null
     private var call: Call? = null
+    private val nativeCalls = SenderCallControls(this)
+    private var usingNativeCalls = false
+    private val nativeCallListener: () -> Unit = { refreshNativeCalls() }
+    private var nativeAudioDesired: String? = null
+    private var takingCall: String? = null
+    private val pendingNativeStates = mutableMapOf<String, Pair<String, Any>>()
+    // A multi-receiver transport supplies its authenticated peer ID here.
+    private val callPeer = "paired-receiver"
     private var anonymousRing: Runnable? = null
     private val callSetupWakeLock by lazy {
         getSystemService(PowerManager::class.java)
@@ -175,10 +183,12 @@ internal class RelayService : Service() {
     private var recoveringCall: CallRecovery? = null
     private var answeringCall: String? = null
     private var pendingDial: Dial? = null
+    private var canceledNativeDial: Dial? = null
     private var outgoingAnswerMonitor: Thread? = null
 
     internal data class Call(val id: String, val address: String, val date: Long, val state: String,
-                             val fromReceiver: Boolean = false, val awaitingAnswer: Boolean = false) {
+                             val fromReceiver: Boolean = false, val awaitingAnswer: Boolean = false,
+                             val sim: Int? = null) {
         fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?, retriedId: String?) =
             state == "active" && id == failedId && id == relayedId && id != handsetId && id != retriedId
 
@@ -187,7 +197,7 @@ internal class RelayService : Service() {
 
         fun packet(simulated: Boolean = false, callProgress: Boolean = false) = PhoneData.packet("call", id).put("address", address)
             .put("date", date).put("state", if (callProgress && awaitingAnswer && state == "active") "dialing" else state)
-            .put("simulated", simulated)
+            .put("simulated", simulated).put("sim", sim)
             .apply {
                 if (simulated) {
                     put("test_audio_confirmation", true)
@@ -206,6 +216,7 @@ internal class RelayService : Service() {
                 if (stopped) return@post
                 RelayState.setAudio(status)
                 sendCapabilities()
+                if (usingNativeCalls) refreshNativeCalls(force = true)
                 refreshNetwork()
             }
         }
@@ -257,6 +268,7 @@ internal class RelayService : Service() {
                     return@post
                 }
                 audioCommitted = true
+                if (takingCall == id) takingCall = null
                 clearAudioDeadline()
                 Log.i("EzcallRelay", "Call audio active in ${route} mode")
             }
@@ -302,6 +314,11 @@ internal class RelayService : Service() {
                 if (audioRouteV2) stop.put("audio_session", attempt)
                 if (reason != null) stop.put("message", reason)
                 transport?.send(stop)
+                if (takingCall == callId && reason != null) {
+                    takingCall = null
+                    nativeCalls.release(callId, callPeer)
+                    refreshNativeCalls()
+                } else nativeAudioDesired?.takeIf { it != callId && !stopped && recoveringCall == null }?.let(::startAudio)
                 if (!stopped) startVisible(RelayState.current.connected)
             }
         }
@@ -377,6 +394,8 @@ internal class RelayService : Service() {
             enrolling = key == null
             secret = key ?: PairKey.random()
             listen()
+            SenderInCallService.listeners.add(nativeCallListener)
+            refreshNativeCalls()
             callAudio = CallAudio(applicationContext, audioEvents).also {
                 it.connect(launch = CallAudio.Setup.enabled(this))
             }
@@ -579,6 +598,10 @@ internal class RelayService : Service() {
 
     private fun useHandsetAudio(id: String) {
         val current = callAudioControl(RelayState.current.connected)?.takeIf { it.id == id } ?: return
+        if (usingNativeCalls && nativeCalls.release(id, callPeer)) {
+            refreshNativeCalls()
+            return
+        }
         handsetAudioCall = id
         relayedCall = null
         if (recoveringCall?.id == id) recoveringCall = null
@@ -613,7 +636,8 @@ internal class RelayService : Service() {
             sendCapabilities()
             publishSenderStatus()
             refreshNetwork()
-            if (Feature.CALLS.active(this)) call?.takeUnless { it.id == handsetAudioCall }
+            if (usingNativeCalls) refreshNativeCalls(force = true)
+            else if (Feature.CALLS.active(this)) call?.takeUnless { it.id == handsetAudioCall }
                 ?.let { publishCall(it.withCallerSharing(Feature.CALLER.active(this))) }
         }
         return true
@@ -665,6 +689,10 @@ internal class RelayService : Service() {
         recoveringCall = null
         stopSimulation(TestCallReport.Stage.LINK_LOST)
         relayedCall = null
+        nativeAudioDesired = null
+        takingCall = null
+        pendingNativeStates.clear()
+        if (usingNativeCalls) nativeCalls.clearReceiver(callPeer)
         stopAudio()
     }
 
@@ -675,6 +703,10 @@ internal class RelayService : Service() {
             .put("control", calls && hasPermission(permission.ANSWER_PHONE_CALLS))
             .put("dial", calls && hasPermission(permission.CALL_PHONE))
             .put("resume_call", true)
+            .put("call_controls", usingNativeCalls && controlAllowed(permission.ANSWER_PHONE_CALLS) &&
+                transport?.supportsCallControls() == true)
+            .put("take_call", canTakeNativeCall())
+            .put("sim_phone_accounts", true)
             .put("audio_route", true)
             .put("audio_route_v2", true)
             .put("active_call_id", (simulatedCall ?: call?.takeUnless { it.id == handsetAudioCall || it.state == "ended" })?.id.orEmpty())
@@ -909,6 +941,7 @@ internal class RelayService : Service() {
             snapshotID = null
             busySync = false
         }
+        if (usingNativeCalls || nativeCalls.enabled()) refreshNativeCalls(force = true)
         val current = call
         val visible = current?.withCallerSharing(Feature.CALLER.active(this))
         call = visible
@@ -965,6 +998,7 @@ internal class RelayService : Service() {
                 sync(id, since, contactsVersion, message.optInt("smsWorkflow") == 1)
             }
             "contact_save" -> saveContact(id, message)
+            "call_control" -> controlNativeCall(id.lowercase(), message.opt("action") as? String)
             "call_answer" -> answer(id.lowercase())
             "call_end" -> hangUp(id.lowercase())
             "call_resume" -> resumeCall(id.lowercase(), message.optString("audio") == "1")
@@ -1012,7 +1046,10 @@ internal class RelayService : Service() {
             "call_dtmf" -> {
                 val digit = (message.opt("digit") as? String)?.singleOrNull()
                 val callId = id.lowercase()
-                if (digit != null && digit in AudioBridge.DTMF_DIGITS &&
+                if (digit != null && digit in AudioBridge.DTMF_DIGITS && usingNativeCalls &&
+                    controlAllowed(permission.ANSWER_PHONE_CALLS)) {
+                    nativeCalls.tone(callId, callPeer, digit)
+                } else if (digit != null && digit in AudioBridge.DTMF_DIGITS &&
                     call?.id == callId && call?.state == "active" && relayedCall == callId &&
                     audioCall == callId && audioCommitted && handsetAudioCall != callId && recoveringCall == null &&
                     controlAllowed(permission.ANSWER_PHONE_CALLS)) {
@@ -1032,6 +1069,20 @@ internal class RelayService : Service() {
     private fun answer(id: String) {
         simulatedCall?.takeIf { it.id == id && it.state == "ringing" }?.let {
             answerSimulation(it)
+            return
+        }
+        if (usingNativeCalls) {
+            if (!controlAllowed(permission.ANSWER_PHONE_CALLS) || !nativeCalls.answer(id, callPeer)) {
+                sendCallError(id, "The call is no longer ringing.")
+            } else {
+                handler.postDelayed({
+                    if (nativeCalls.answerPending(id, callPeer)) {
+                        nativeCalls.release(id, callPeer)
+                        refreshNativeCalls()
+                        sendCallError(id, "Android couldn't answer the call. You can still answer on Android if it's ringing.")
+                    }
+                }, 8_000)
+            }
             return
         }
         val current = call
@@ -1072,6 +1123,16 @@ internal class RelayService : Service() {
             RelayState.testLog?.add("Sender handling call_end: state=${test.state}")
             if (test.state == "ringing") stopSimulation(TestCallReport.Stage.NO_ANSWER)
             else stopSimulation()
+            return
+        }
+        if (usingNativeCalls) {
+            if (pendingDial?.canCancel(id, call, SystemClock.elapsedRealtime()) == true) {
+                canceledNativeDial = pendingDial
+                pendingDial = null
+                releaseCallSetupWakeLock()
+            } else if (controlAllowed(permission.ANSWER_PHONE_CALLS)) {
+                nativeCalls.end(id, callPeer)
+            }
             return
         }
         val dialing = pendingDial?.canCancel(id, call, SystemClock.elapsedRealtime()) == true
@@ -1124,13 +1185,16 @@ internal class RelayService : Service() {
         val number = dialable(address)
         val waiting = pendingDial?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
         when {
-            number == null -> sendCallError(id, "That number can't be dialed.")
-            call != null || waiting != null -> sendCallError(id, "Finish the current call on Android first.")
+            number == null || usingNativeCalls && SenderInCallService.emergency(this, number) -> sendCallError(id, "That number can't be dialed.")
+            call != null || usingNativeCalls && nativeCalls.busy() || waiting != null ||
+                canceledNativeDial?.let { SystemClock.elapsedRealtime() < it.deadline } == true -> sendCallError(id, "Finish the current call on Android first.")
             !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.")
             else -> {
                 val extras = runCatching {
                     val sender = SenderSim(this)
                     Bundle().apply {
+                        if (usingNativeCalls) putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS,
+                            Bundle().apply { putString(SenderCallControls.DIAL_ID, id) })
                         sender.resolve(requestedSim, calls = true)?.let {
                             putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, checkNotNull(sender.callAccount(it)))
                         }
@@ -1261,7 +1325,8 @@ internal class RelayService : Service() {
         if (trial != null) RelayState.set(RelayState.current)
         val channel = transport ?: return
         val payloadLimit = channel.audioPayloadLimit()
-        if (recoveringCall != null || audioCall == id || !channel.audioReady() || payloadLimit == 0) return
+        if (recoveringCall != null || audioCall == id || usingNativeCalls && audioCall != null ||
+            !channel.audioReady() || payloadLimit == 0) return
         callSetupWakeLock.acquire(AUDIO_SETUP_TIMEOUT_MS)
         audioCall = id
         audioAttempt++
@@ -1430,7 +1495,123 @@ internal class RelayService : Service() {
     }
 
     @Suppress("DEPRECATION")
+    private fun canTakeNativeCall() = usingNativeCalls && controlAllowed(permission.ANSWER_PHONE_CALLS) &&
+        transport?.supportsCallControls() == true && transport?.audioReady() == true &&
+        callAudio?.status == CallAudio.Status.TWO_WAY && supportsPstnCallAudio()
+
+    private fun controlNativeCall(id: String, action: String?) {
+        if (!usingNativeCalls || transport?.supportsCallControls() != true ||
+            !controlAllowed(permission.ANSWER_PHONE_CALLS)) return
+        val accepted = when (action) {
+            "hold" -> nativeCalls.hold(id, callPeer, true)
+            "resume" -> nativeCalls.hold(id, callPeer, false)
+            "swap" -> nativeCalls.swap(id, callPeer)
+            "take" -> (canTakeNativeCall() && nativeAudioDesired == null && nativeCalls.take(id, callPeer)).also { taken ->
+                if (taken) {
+                    takingCall = id
+                    handler.postDelayed({
+                        if (takingCall == id) {
+                            takingCall = null
+                            nativeCalls.release(id, callPeer)
+                            refreshNativeCalls()
+                            sendCallError(id, "Android couldn't move the call.")
+                        }
+                    }, AUDIO_SETUP_TIMEOUT_MS)
+                }
+            }
+            "handset" -> nativeCalls.release(id, callPeer)
+            else -> false
+        }
+        if (!accepted) {
+            sendCallError(id, "The sending phone could not complete the call action.")
+            return
+        }
+        val expected = when (action) {
+            "hold" -> "held"
+            "resume", "swap" -> "active"
+            else -> null
+        }
+        if (expected != null) {
+            val confirmation = expected to Any()
+            pendingNativeStates[id] = confirmation
+            handler.postDelayed({
+                if (!pendingNativeStates.remove(id, confirmation)) return@postDelayed
+                nativeCalls.expireSwap(id)
+                if (nativeCalls.receiverOwns(id, callPeer) && nativeCalls.stateOf(id) != null) {
+                    sendCallError(id, "The sending phone could not complete the call action.")
+                }
+            }, 6_000)
+        }
+        refreshNativeCalls()
+    }
+
+    private fun refreshNativeCalls(force: Boolean = false) {
+        if (stopped) return
+        val enabled = nativeCalls.enabled()
+        if (!enabled && !usingNativeCalls) return
+        val channel = transport
+        if (usingNativeCalls != enabled) {
+            if (enabled || channel?.supportsCallControls() != true) {
+                call?.takeIf { it.id != handsetAudioCall }?.let { publishCall(it.copy(state = "ended")) }
+            }
+            call = null
+            handsetAudioCall = null
+            relayedCall = null
+            nativeAudioDesired = null
+            takingCall = null
+            stopAudio()
+            cancelAnonymousRing()
+            stopOutgoingAnswerMonitor()
+            usingNativeCalls = enabled
+            sendCapabilities()
+        }
+        if (!controlAllowed(permission.ANSWER_PHONE_CALLS)) nativeCalls.clearReceiver(callPeer)
+        val now = SystemClock.elapsedRealtime()
+        val rows = nativeCalls.refresh({ number, request ->
+            val dial = (pendingDial ?: canceledNativeDial)?.takeIf {
+                now < it.deadline && it.id == request && it.address == dialable(number)
+            }
+            if (dial != null && dial === pendingDial) pendingDial = null
+            dial?.id
+        }, callPeer)
+        canceledNativeDial?.let { canceled ->
+            if (rows.any { it.call.id == canceled.id }) nativeCalls.end(canceled.id, callPeer)
+            if (now >= canceled.deadline || rows.any { it.call.id == canceled.id }) canceledNativeDial = null
+        }
+        if (rows.isNotEmpty() && simulatedCall != null) stopSimulation(TestCallReport.Stage.PHONE_BUSY)
+        val controlled = rows.filter { it.owner == callPeer }
+        pendingNativeStates.entries.removeAll { (id, confirmation) ->
+            val row = controlled.firstOrNull { it.call.id == id }
+            row == null || row.call.state == confirmation.first
+        }
+        val active = controlled.firstOrNull { it.call.state == "active" }?.call
+        val previous = call
+        val primary = if (channel?.supportsCallControls() == true) null else
+            controlled.firstOrNull { it.call.id == previous?.id && it.call.state != "held" } ?:
+                rows.firstOrNull { it.call.state == "ringing" }
+        call = active ?: primary?.call ?: controlled.firstOrNull()?.call
+        nativeAudioDesired = active?.id
+        relayedCall = active?.id ?: controlled.firstOrNull()?.call?.id
+        if (channel?.supportsCallControls() == true) {
+            nativeCalls.publish(rows, canTakeNativeCall() && nativeAudioDesired == null, callPeer, force) { channel.send(it) }
+        } else {
+            val current = primary?.call ?: active ?: controlled.firstOrNull { it.call.state == "dialing" }?.call
+            if (previous != null && previous.id != current?.id) publishCall(previous.copy(state = "ended"))
+            if (current != null && (force || current != previous)) publishCall(current)
+        }
+        val offered = nativeAudioDesired
+        if (recoveringCall != null && recoveringCall?.id != call?.id) recoveringCall = null
+        if (audioCall != null && audioCall != offered && !stoppingAudio) stopAudio()
+        else if (offered != null && audioCall == null && RelayState.current.connected) startAudio(offered)
+        startVisible(RelayState.current.connected)
+        if (!enabled) nativeCalls.reset()
+    }
+
     private fun handleCall(intent: Intent) {
+        if (usingNativeCalls || nativeCalls.enabled()) {
+            refreshNativeCalls()
+            if (usingNativeCalls) return
+        }
         if (!Feature.CALLS.active(this)) {
             stopOutgoingAnswerMonitor()
             call = null
@@ -1438,6 +1619,7 @@ internal class RelayService : Service() {
         }
         val number = if (Feature.CALLER.active(this))
             intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER).orEmpty().take(80) else ""
+        val sim = SimRoutes.subscriptionID(intent.getIntExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, -1))
         when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 if (pendingDial != null) releaseCallSetupWakeLock()
@@ -1445,11 +1627,11 @@ internal class RelayService : Service() {
                 stopSimulation(TestCallReport.Stage.PHONE_BUSY)
                 if (number.isNotBlank() || !Feature.CALLER.active(this)) {
                     cancelAnonymousRing()
-                    sendCall("ringing", number)
+                    sendCall("ringing", number, sim = sim)
                 } else if (call?.state != "ringing" && anonymousRing == null) {
                     val delayed = Runnable {
                         anonymousRing = null
-                        if (Feature.CALLS.active(this) && !stopped) sendCall("ringing", "")
+                        if (Feature.CALLS.active(this) && !stopped) sendCall("ringing", "", sim = sim)
                     }
                     anonymousRing = delayed
                     handler.postDelayed(delayed, 250)
@@ -1522,12 +1704,12 @@ internal class RelayService : Service() {
         outgoingAnswerMonitor = null
     }
 
-    private fun sendCall(state: String, address: String, id: String? = null, awaitingAnswer: Boolean? = null) {
+    private fun sendCall(state: String, address: String, id: String? = null, awaitingAnswer: Boolean? = null, sim: Int? = null) {
         val previous = call
         val number = address.ifBlank { previous?.address.orEmpty() }
         val update = Call(previous?.id ?: id ?: UUID.randomUUID().toString(), number,
             previous?.date ?: System.currentTimeMillis(), state, previous?.fromReceiver ?: (id != null),
-            awaitingAnswer ?: (previous?.awaitingAnswer == true && state == "active"))
+            awaitingAnswer ?: (previous?.awaitingAnswer == true && state == "active"), sim ?: previous?.sim)
             .withCallerSharing(Feature.CALLER.active(this))
         if (update == previous) return
         call = update
@@ -1813,6 +1995,7 @@ internal class RelayService : Service() {
     override fun onDestroy() {
         if (instance === this) instance = null
         stopped = true
+        SenderInCallService.listeners.remove(nativeCallListener)
         stopOutgoingAnswerMonitor()
         showCallAudioOverlay(null)
         RelayState.cancelPairing = null

@@ -1,6 +1,7 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.ezcallContext
+import app.ezcall.android.SimRoutes
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.Icon
@@ -18,10 +19,10 @@ import android.util.Log
 internal class RelayConnectionService : ConnectionService() {
     override fun onCreateIncomingConnection(manager: PhoneAccountHandle?, request: ConnectionRequest): Connection {
         val id = request.extras?.getString(CALL_ID)
-        val call = ReceiverState.inCall
+        val call = ReceiverState.call(id)
         val relay = ReceiverService.current
-        if (request.accountHandle != handle(this) || relay == null || call == null ||
-            !ReceiverState.canPresentIncoming(id) || relay.awaitingSystemCall != id || relay.systemCall?.id == id) return failed()
+        if (relay == null || call == null || request.accountHandle !in accountHandles(this) ||
+            !ReceiverState.canPresentIncoming(id) || relay.awaitingSystemCall != id || relay.systemCalls[id] != null) return failed()
         return RelayConnection(relay, call.id, outgoing = false).apply { display(call); setRinging() }
     }
 
@@ -31,38 +32,93 @@ internal class RelayConnectionService : ConnectionService() {
 
     override fun onCreateOutgoingConnection(manager: PhoneAccountHandle?, request: ConnectionRequest): Connection {
         val relay = ReceiverService.current ?: return failed()
-        if (request.accountHandle != handle(this) || request.address?.scheme != PhoneAccount.SCHEME_TEL) return failed()
-        val id = relay.dial(request.address.schemeSpecificPart, ReceiverState.audioMode == "two_way") ?: return failed()
+        val account = request.accountHandle ?: return failed()
+        val address = request.address?.takeIf { it.scheme == PhoneAccount.SCHEME_TEL } ?: return failed()
+        if (account !in accountHandles(this)) return failed()
+        val sim = account.id.removePrefix("relay-sim-").toIntOrNull()
+        if (sim != null && ReceiverState.simRoutes?.available(calls = true)?.none { it.id == sim } != false) return failed()
+        val id = relay.dial(address.schemeSpecificPart, ReceiverState.audioMode == "two_way", sim) ?: return failed()
         return RelayConnection(relay, id, outgoing = true).apply {
-            setAddress(request.address, TelecomManager.PRESENTATION_ALLOWED)
+            setAddress(address, TelecomManager.PRESENTATION_ALLOWED)
             setDialing()
         }
     }
 
     companion object {
         private const val CALL_ID = "app.ezcall.receiver.CALL_ID"
-        private fun handle(context: Context) = PhoneAccountHandle(
-            ComponentName(context, RelayConnectionService::class.java), "relay")
+        private fun handle(context: Context, id: String = "relay") = PhoneAccountHandle(
+            ComponentName(context, RelayConnectionService::class.java), id)
         private fun failed() = Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
+        private fun accountPreferences(context: Context) = context.getSharedPreferences("relay_phone_accounts", Context.MODE_PRIVATE)
+        private fun simAccounts(context: Context) = accountPreferences(context).getStringSet("sims", emptySet()).orEmpty()
+        private fun accountHandles(context: Context) = simAccounts(context).map { handle(context, it) } + handle(context)
+        fun hasSimAccounts(context: Context) = simAccounts(context).isNotEmpty()
 
-        fun register(context: Context) = runCatching {
-            val account = PhoneAccount.builder(handle(context), context.ezcallContext().getString(R.string.r_receiver_name))
-                .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
-                .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER)
-                .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_TEL)).build()
-            context.getSystemService(TelecomManager::class.java).registerPhoneAccount(account)
-        }.isSuccess
+        fun register(context: Context, routes: SimRoutes? = ReceiverState.simRoutes): Boolean {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val label = context.ezcallContext().getString(R.string.r_receiver_name)
+            fun account(id: String, name: String) = runCatching {
+                telecom.registerPhoneAccount(PhoneAccount.builder(handle(context, id), name)
+                    .setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher))
+                    .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER)
+                    .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_TEL)).build())
+            }.isSuccess
+            val generic = account("relay", label)
+            if (routes == null) return generic
+            val known = simAccounts(context)
+            val desired = routes.available(calls = true).associate { "relay-sim-${it.id}" to "$label · ${it.label}" }
+            val removed = (known - desired.keys).filter {
+                runCatching { telecom.unregisterPhoneAccount(handle(context, it)) }.isSuccess
+            }
+            val registered = desired.filter { (id, name) -> account(id, name) }.keys
+            accountPreferences(context).edit().putStringSet("sims", (known - removed.toSet()) + registered).apply()
+            return generic || registered.isNotEmpty()
+        }
 
         fun unregister(context: Context) {
-            runCatching { context.getSystemService(TelecomManager::class.java).unregisterPhoneAccount(handle(context)) }
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val remaining = simAccounts(context).filterNot {
+                runCatching { telecom.unregisterPhoneAccount(handle(context, it)) }.isSuccess
+            }
+            runCatching { telecom.unregisterPhoneAccount(handle(context)) }
+            accountPreferences(context).edit().putStringSet("sims", remaining.toSet()).apply()
         }
 
         fun report(context: Context, call: ReceivedCall): Boolean = runCatching {
-            context.getSystemService(TelecomManager::class.java).addNewIncomingCall(handle(context), Bundle().apply {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val generic = handle(context)
+            val specific = call.sim?.let { handle(context, "relay-sim-$it") }?.takeIf { it in accountHandles(context) }
+            val candidates = listOfNotNull(specific, generic)
+            val enabled = if (android.os.Build.VERSION.SDK_INT >= 35) {
+                val registered = runCatching { telecom.registeredPhoneAccounts }.getOrNull()
+                registered?.filter { it.isEnabled }?.map { it.accountHandle }
+            } else null
+            val accounts = if (enabled == null) candidates else candidates.filter { it in enabled }
+            check(accounts.isNotEmpty())
+            // Reserve the relay ID before handing the call to Telecom, which owns the managed call log.
+            val history = accountPreferences(context)
+            val presented = history.getString("presented", "").orEmpty().split('|').filter(String::isNotEmpty)
+            check(call.id !in presented && '|' !in call.id)
+            check(history.edit().putString("presented", (presented + call.id).takeLast(128).joinToString("|")).commit())
+            val extras = Bundle().apply {
                 putString(CALL_ID, call.id)
                 if (call.address.isNotBlank()) putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS,
                     Uri.fromParts("tel", call.address, null))
-            })
+            }
+            try {
+                for ((index, account) in accounts.withIndex()) {
+                    try {
+                        telecom.addNewIncomingCall(account, extras)
+                        break
+                    } catch (rejected: SecurityException) {
+                        // API 31–34 can enforce account enablement without a phone-number permission here.
+                        if (index == accounts.lastIndex) throw rejected
+                    }
+                }
+            } catch (error: SecurityException) {
+                history.edit().putString("presented", presented.joinToString("|")).apply()
+                throw error
+            }
         }.isSuccess
     }
 }
@@ -74,7 +130,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
 
     init {
         audioModeIsVoip = true
-        relay.systemCall = this
+        relay.systemCalls[id] = this
         ReceiverState.listeners.add(::refresh)
     }
 
@@ -90,7 +146,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
     }
 
     private fun refresh() {
-        val call = ReceiverState.inCall?.takeIf { it.id == id }
+        val call = ReceiverState.call(id)
         when {
             call == null && outgoing && relay.isDialing(id) -> return
             call == null || !ReceiverState.paired -> close(localEnd ?: when (state) {
@@ -100,9 +156,16 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
             })
             else -> {
                 display(call)
-                connectionCapabilities = if (ReceiverState.microphoneAvailable) CAPABILITY_MUTE else 0
-                if (call.state == "active" && state != STATE_ACTIVE) {
-                    if (outgoing || relay.answeredHere == id) setActive() else close(DisconnectCause.ANSWERED_ELSEWHERE)
+                val control = call.control
+                connectionCapabilities = (if (ReceiverState.microphoneAvailable) CAPABILITY_MUTE else 0) or
+                    (if (control?.owned == true && control.hold) CAPABILITY_SUPPORT_HOLD or CAPABILITY_HOLD else 0)
+                if (control != null && !control.owned && call.state != "ringing") {
+                    close(if (state == STATE_RINGING) DisconnectCause.ANSWERED_ELSEWHERE else DisconnectCause.OTHER)
+                } else if (call.state == "held" && state != STATE_HOLDING) {
+                    setOnHold()
+                } else if (call.state == "active" && state != STATE_ACTIVE) {
+                    if (outgoing || relay.answeredLocally(id) || control?.owned == true) setActive()
+                    else close(DisconnectCause.ANSWERED_ELSEWHERE)
                 }
             }
         }
@@ -115,6 +178,12 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
     override fun onReject(replyMessage: String?) = onReject()
     override fun onAbort() = end(DisconnectCause.CANCELED)
     override fun onDisconnect() = end(DisconnectCause.LOCAL)
+    override fun onHold() { relay.control(id, "hold") }
+    override fun onUnhold() {
+        val active = ReceiverState.managedCalls.values.any { it.id != id && it.state == "active" && it.control?.owned == true }
+        relay.control(id, if (active) "swap" else "resume", ReceiverState.audioMode == "two_way")
+    }
+    override fun onPlayDtmfTone(c: Char) { relay.tone(id, c) }
 
     private fun end(cause: Int) {
         Log.i("EzcallReceiver", "Telecom requested call end, cause=$cause, state=$state")
@@ -132,7 +201,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
 
     private fun close(cause: Int) {
         ReceiverState.listeners.remove(::refresh)
-        if (relay.systemCall === this) relay.systemCall = null
+        relay.systemCalls.remove(id, this)
         setDisconnected(DisconnectCause(cause))
         destroy()
     }

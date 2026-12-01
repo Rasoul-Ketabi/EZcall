@@ -439,7 +439,7 @@ internal class BleReceiver(
             }
             val ready = JSONObject().put("type", "ready").put("unpair", "1")
                 .put("audio_pairs", "1").put("call_progress", "1").put("audio_route_v2", "1")
-                .put("lan_audio", "1").put(BluetoothMediaWire.CAPABILITY, "1")
+                .put("call_controls", "1").put("lan_audio", "1").put(BluetoothMediaWire.CAPABILITY, "1")
                 .apply { if (rotated) put("rekey", "1") }
             enqueue(keys.seal(ready.toString().toByteArray()))
             return

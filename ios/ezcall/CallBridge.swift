@@ -21,11 +21,14 @@ final class CallBridge: NSObject {
     private let logger = Logger(subsystem: "app.xcall.relay", category: "CallKit")
     private var entries = [UUID: Entry]()
     private var answering: CXAnswerCallAction?
+    private var holds = [UUID: CXSetHeldCallAction]()
+    private var reconciling = Set<UUID>()
+    private var takeoverActions = Set<UUID>()
 
     override init() {
         let configuration = CXProviderConfiguration()
         configuration.supportsVideo = false
-        configuration.maximumCallGroups = 1
+        configuration.maximumCallGroups = 2
         configuration.maximumCallsPerCallGroup = 1
         configuration.supportedHandleTypes = [.phoneNumber, .generic]
         configuration.includesCallsInRecents = true
@@ -64,9 +67,9 @@ final class CallBridge: NSObject {
         provider.reportCall(with: id, updated: details)
     }
 
-    func reportIncoming(_ id: UUID, address: String, name: String, simulated: Bool,
+    func reportIncoming(_ id: UUID, address: String, name: String, simulated: Bool, hold: Bool = false,
                         fallback: @escaping @MainActor () -> Void) {
-        let details = update(address: address, name: name)
+        let details = update(address: address, name: name, hold: hold, dtmf: !simulated && relay?.enhancedCalls == true)
         if simulated { details.remoteHandle = CXHandle(type: .generic, value: name) }
         if entries[id] != nil {
             provider.reportCall(with: id, updated: details)
@@ -82,10 +85,16 @@ final class CallBridge: NSObject {
         }
     }
 
-    func requestOutgoingCall(_ action: CXStartCallAction, onRejection: @escaping @MainActor () -> Void) {
-        controller.request(CXTransaction(action: action)) { error in
+    func requestOutgoingCall(_ action: CXStartCallAction, takeover: Bool = false,
+                             onRejection: @escaping @MainActor () -> Void) {
+        let actionID = action.uuid
+        if takeover { takeoverActions.insert(actionID) }
+        controller.request(CXTransaction(action: action)) { [weak self] error in
             guard error != nil else { return }
-            Task { @MainActor in onRejection() }
+            Task { @MainActor in
+                self?.takeoverActions.remove(actionID)
+                onRejection()
+            }
         }
     }
 
@@ -112,6 +121,7 @@ final class CallBridge: NSObject {
 
     func ended(_ id: UUID, reason: CXCallEndedReason) {
         let entry = entries.removeValue(forKey: id)
+        finishHold(id, with: nil)
         finishAnswer(id)
         relay?.phoneCallEnded(id)
         guard let entry else { return }
@@ -151,15 +161,44 @@ final class CallBridge: NSObject {
         }
     }
 
-    private func update(address: String, name: String) -> CXCallUpdate {
+    func requestHold(_ id: UUID, held: Bool) {
+        guard has(id) else { return }
+        controller.request(CXTransaction(action: CXSetHeldCallAction(call: id, onHold: held))) { [weak self] error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.relay?.callFailed("Couldn’t change the hold state.") }
+        }
+    }
+
+    func finishHold(_ id: UUID, with state: Bool?) {
+        guard let action = holds[id], state == nil || state == action.isOnHold else { return }
+        holds[id] = nil
+        if let state, state == action.isOnHold { action.fulfill() }
+        else { action.fail() }
+    }
+
+    func reconcileHold(_ id: UUID, held: Bool) {
+        guard has(id), holds[id] == nil,
+              let call = controller.callObserver.calls.first(where: { $0.uuid == id }),
+              call.isOnHold != held, reconciling.insert(id).inserted else { return }
+        controller.request(CXTransaction(action: CXSetHeldCallAction(call: id, onHold: held))) { [weak self] _ in
+            Task { @MainActor in self?.reconciling.remove(id) }
+        }
+    }
+
+    func updateManaged(_ id: UUID, address: String, name: String, hold: Bool) {
+        guard has(id) else { return }
+        provider.reportCall(with: id, updated: update(address: address, name: name, hold: hold, dtmf: true))
+    }
+
+    private func update(address: String, name: String, hold: Bool = false, dtmf: Bool = false) -> CXCallUpdate {
         let update = CXCallUpdate()
         update.remoteHandle = address.isEmpty ? CXHandle(type: .generic, value: name) : CXHandle(type: .phoneNumber, value: address)
         if !name.isEmpty { update.localizedCallerName = name }
         update.hasVideo = false
-        update.supportsHolding = false
+        update.supportsHolding = hold
         update.supportsGrouping = false
         update.supportsUngrouping = false
-        update.supportsDTMF = false
+        update.supportsDTMF = dtmf
         return update
     }
 
@@ -182,6 +221,7 @@ extension CallBridge: @preconcurrency CXCallObserverDelegate {
             let otherCall = callObserver.calls.contains { $0.uuid != call.uuid && !$0.hasEnded }
             logger.notice("CallKit observer reports local end (audio active=\(self.audioActive, privacy: .public), another call=\(otherCall, privacy: .public))")
             entries[call.uuid] = nil
+            finishHold(call.uuid, with: nil)
             finishAnswer(call.uuid)
             relay?.callPresentationEnded(call.uuid)
             relay?.phoneCallEnded(call.uuid)
@@ -195,6 +235,8 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) {
         logger.notice("CallKit provider reset")
         answering = nil
+        holds.removeAll()
+        reconciling.removeAll()
         entries.removeAll()
         audioActive = false
         relay?.callsReset()
@@ -217,6 +259,10 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
             logger.info("EasyCall end transaction timed out")
             relay?.phoneCallEndFailed(end.callUUID)
         }
+        if let held = action as? CXSetHeldCallAction, holds[held.callUUID] === held {
+            holds[held.callUUID] = nil
+            relay?.callFailed("Couldn’t change the hold state.")
+        }
         guard let answer = action as? CXAnswerCallAction else { return }
         logger.notice("CallKit answer action timed out")
         guard answering === answer else { return }
@@ -228,6 +274,7 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         let id = action.callUUID
         if let entry = entries.removeValue(forKey: id) {
+            finishHold(id, with: nil)
             let fromApp = entry.appEndAction == action.uuid
             let answerExpired = answering.map { $0.callUUID == id && $0.timeoutDate <= Date() } ?? false
             finishAnswer(id)
@@ -250,7 +297,11 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
         let id = action.callUUID
         let number = action.handle.value
         entries[id] = Entry(outgoing: true)
-        guard let relay, relay.callDial(id, number: number) else {
+        guard let relay else { entries[id] = nil; action.fail(); return }
+        let taking = takeoverActions.remove(action.uuid) != nil
+        guard taking ? (relay.isTakingCall(id) && relay.controlManagedCall(id, action: "take"))
+                     : relay.callDial(id, number: number) else {
+            if taking { relay.takeoverFailed(id) }
             entries[id] = nil
             action.fail()
             return
@@ -264,8 +315,21 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
     }
 
     func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
-        logger.notice("Rejecting unsupported CallKit hold action (on hold=\(action.isOnHold, privacy: .public))")
-        action.fail()
+        let id = action.callUUID
+        guard has(id), let current = relay?.managedHoldState(id) else { action.fail(); return }
+        if current == action.isOnHold { action.fulfill(); return }
+        guard holds[id] == nil, relay?.setManagedHold(id, onHold: action.isOnHold) == true else {
+            action.fail()
+            return
+        }
+        holds[id] = action
+    }
+
+    func provider(_ provider: CXProvider, perform action: CXPlayDTMFCallAction) {
+        guard has(action.callUUID), let digit = action.digits.first, action.digits.count == 1,
+              relay?.canSendSystemTone(action.callUUID) == true,
+              relay?.sendCallTone(digit, for: action.callUUID) == true else { action.fail(); return }
+        action.fulfill()
     }
 
     func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {

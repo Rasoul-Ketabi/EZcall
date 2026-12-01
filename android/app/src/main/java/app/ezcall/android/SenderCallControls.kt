@@ -1,0 +1,171 @@
+package app.ezcall.android
+
+import android.content.Context
+import android.telecom.Call
+import android.telecom.TelecomManager
+import android.telecom.PhoneAccount
+import org.json.JSONObject
+
+/** All access is on the main looper with Telecom callbacks and relay commands. */
+internal class SenderCallControls(private val context: Context) {
+    private data class Entry(val native: Call, val id: String, val date: Long, val dialedHere: Boolean)
+    private val entries = linkedMapOf<Call, Entry>()
+    private val ownership = CallOwnership()
+    private data class Swap(val active: String, val target: String, val receiver: String, val resuming: Boolean = false)
+    private var swap: Swap? = null
+    private var announced = emptyMap<String, Snapshot>()
+    private var announcedTakeover = false
+
+    data class Snapshot(val call: RelayService.Call, val owner: String?, val hold: Boolean,
+                        val incoming: Boolean, val sim: Int?) {
+        fun packet(receiver: String, takeover: Boolean): JSONObject = call.packet().put("managed", true)
+            .put("owner", when (owner) { null -> "sender"; receiver -> "receiver"; else -> "other" })
+            .put("hold", hold).put("incoming", incoming).put("sim", sim)
+            .put("take", takeover && owner == null && call.state == "active")
+    }
+
+    fun enabled() = SenderInCallService.roleHeld(context) && Feature.CALLS.active(context)
+    fun busy() = entries.isNotEmpty()
+    fun stateOf(id: String) = call(id)?.let(::state)
+    fun receiverOwns(id: String, receiver: String) = ownership.receiver(id) == receiver
+    fun release(id: String, receiver: String) = ownership.release(id, receiver)
+    fun reset() {
+        entries.clear()
+        ownership.clear()
+        swap = null
+        announced = emptyMap()
+        announcedTakeover = false
+    }
+    fun clearReceiver(receiver: String) {
+        entries.values.forEach { ownership.release(it.id, receiver) }
+        swap = null
+    }
+
+    fun refresh(matchDial: (String, String?) -> String?, receiver: String): List<Snapshot> {
+        val calls = if (enabled()) SenderInCallService.calls() else emptyMap()
+        for ((native, id) in calls) {
+            if (native in entries || state(native) == null || !shareable(native)) continue
+            val outgoing = native.details.callDirection == Call.Details.DIRECTION_OUTGOING
+            val remoteID = if (outgoing) matchDial(number(native), native.details.intentExtras?.getString(DIAL_ID)) else null
+            val entry = Entry(native, remoteID ?: id, native.details.creationTimeMillis.takeIf { it > 0 }
+                ?: System.currentTimeMillis(), remoteID != null)
+            entries[native] = entry
+            if (remoteID != null) ownership.claim(entry.id, receiver)
+        }
+        val added = entries.filterKeys { it in calls && state(it) != null && shareable(it) }
+        for (entry in entries.values.filter { it.native !in added }) ownership.end(entry.id)
+        entries.keys.retainAll(added.keys)
+        finishSwap()
+        val shareCaller = Feature.CALLER.active(context)
+        return entries.values.mapNotNull { entry ->
+            val native = entry.native
+            val state = state(native) ?: return@mapNotNull null
+            Snapshot(RelayService.Call(entry.id, number(native), entry.date, state, entry.dialedHere)
+                .withCallerSharing(shareCaller), ownership.receiver(entry.id),
+                native.details.can(Call.Details.CAPABILITY_HOLD),
+                native.details.callDirection == Call.Details.DIRECTION_INCOMING, native.sendableSim(context))
+        }
+    }
+
+    fun publish(snapshots: List<Snapshot>, takeover: Boolean, receiver: String, force: Boolean,
+                send: (JSONObject) -> Unit) {
+        val next = snapshots.associateBy { it.call.id }
+        announced.values.filter { it.call.id !in next }.forEach {
+            send(it.copy(call = it.call.copy(state = "ended"), hold = false).packet(receiver, false))
+        }
+        snapshots.sortedBy { when (it.call.state) { "held" -> 0; "active" -> 2; else -> 1 } }
+            .filter { force || announced[it.call.id] != it || announcedTakeover != takeover && it.owner == null }
+            .forEach { send(it.packet(receiver, takeover)) }
+        announced = next
+        announcedTakeover = takeover
+    }
+
+    fun answerPending(id: String, receiver: String) = receiverOwns(id, receiver) && call(id)?.let(::state) == "ringing"
+
+    fun answer(id: String, receiver: String): Boolean {
+        val native = call(id) ?: return false
+        if (state(native) != "ringing" || !ownership.claim(id, receiver)) return false
+        return runCatching { native.answerAudio() }.isSuccess.also { if (!it) release(id, receiver) }
+    }
+
+    fun end(id: String, receiver: String): Boolean {
+        val native = call(id) ?: return false
+        val owner = ownership.receiver(id)
+        if (owner != receiver && (owner != null || state(native) != "ringing")) return false
+        return runCatching {
+            if (state(native) == "ringing") native.reject(false, null) else native.disconnect()
+        }.isSuccess
+    }
+
+    fun take(id: String, receiver: String) = call(id)?.let { state(it) == "active" && ownership.claim(id, receiver) } == true
+
+    fun hold(id: String, receiver: String, held: Boolean): Boolean {
+        if (!receiverOwns(id, receiver)) return false
+        val call = call(id) ?: return false
+        if (state(call) != (if (held) "active" else "held") || !call.details.can(Call.Details.CAPABILITY_HOLD)) return false
+        return runCatching { if (held) call.hold() else call.unhold() }.isSuccess
+    }
+
+    fun swap(id: String, receiver: String): Boolean {
+        if (swap != null || !receiverOwns(id, receiver)) return false
+        val target = call(id) ?: return false
+        if (state(target) != "held" || !target.details.can(Call.Details.CAPABILITY_HOLD)) return false
+        val active = entries.values.firstOrNull { state(it.native) == "active" }
+            ?: return hold(id, receiver, false)
+        swap = Swap(active.id, id, receiver)
+        return hold(active.id, receiver, true).also { if (!it) swap = null }
+    }
+
+    fun expireSwap(id: String) {
+        val pending = swap?.takeIf { it.target == id } ?: return
+        swap = null
+        if (entries.values.none { state(it.native) == "active" }) hold(pending.active, pending.receiver, false)
+    }
+
+    private fun finishSwap() {
+        val pending = swap ?: return
+        val targetState = stateOf(pending.target)
+        if (targetState == "active") {
+            swap = null
+        } else if (targetState != "held" || !receiverOwns(pending.target, pending.receiver)) {
+            expireSwap(pending.target)
+        } else if (!pending.resuming && stateOf(pending.active) in setOf(null, "held")) {
+            if (hold(pending.target, pending.receiver, false)) swap = pending.copy(resuming = true)
+            else expireSwap(pending.target)
+        }
+    }
+
+    fun tone(id: String, receiver: String, digit: Char): Boolean {
+        if (!receiverOwns(id, receiver)) return false
+        val native = call(id)?.takeIf { state(it) == "active" } ?: return false
+        val service = SenderInCallService.current ?: return false
+        return runCatching { service.tone(native, digit) }.isSuccess
+    }
+
+    private fun call(id: String) = entries.values.firstOrNull { it.id == id }?.native?.takeIf(::shareable)
+    private fun number(call: Call) = call.details.handle?.takeIf { it.scheme == "tel" }?.schemeSpecificPart.orEmpty().take(80)
+    private fun shareable(call: Call): Boolean {
+        val details = call.details
+        val account = details.accountHandle ?: return false
+        val telecom = context.getSystemService(TelecomManager::class.java)
+        return !details.hasProperty(Call.Details.PROPERTY_EMERGENCY_CALLBACK_MODE) &&
+            !details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL) &&
+            !details.hasProperty(Call.Details.PROPERTY_CONFERENCE) &&
+            !SenderInCallService.emergency(context, number(call)) &&
+            (call.sendableSim(context) != null ||
+                runCatching { telecom.getPhoneAccount(account)?.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) }
+                    .getOrNull() == true)
+    }
+
+    companion object {
+        const val DIAL_ID = "app.ezcall.android.RELAY_DIAL_ID"
+    }
+
+    private fun state(call: Call) = when (call.stateCompat) {
+        Call.STATE_RINGING -> "ringing"
+        Call.STATE_DIALING, Call.STATE_CONNECTING -> "dialing"
+        Call.STATE_ACTIVE -> "active"
+        Call.STATE_HOLDING -> "held"
+        else -> null
+    }
+}

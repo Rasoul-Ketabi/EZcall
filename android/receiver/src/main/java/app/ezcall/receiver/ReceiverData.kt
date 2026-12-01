@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
-                                 val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null)
+                                 val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
+                                 val control: RemoteCallControl? = null, val sim: Int? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
                                 val row: Long? = null, val read: Boolean? = null)
@@ -109,10 +110,14 @@ internal data class ReceiverData(
 
 internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
     val id = optString("id").takeIf { it.length in 1..128 } ?: return null
-    val state = optString("state").takeIf { it in setOf("ringing", "dialing", "active", "ended") } ?: return null
+    val state = optString("state").takeIf { it in setOf("ringing", "dialing", "active", "held", "ended") } ?: return null
     return ReceivedCall(id, optString("address").take(128), optLong("date"), state, optBoolean("simulated"),
         optBoolean("test_audio_confirmation"), optBoolean("test_audio_diagnostics"),
-        if (saved) CallKind.entries.firstOrNull { it.name == optString("kind") } else null)
+        if (saved) CallKind.entries.firstOrNull { it.name == optString("kind") } else null,
+        if (!saved && optBoolean("managed")) {
+            val owner = optString("owner").takeIf { it in setOf("sender", "receiver", "other") } ?: return null
+            RemoteCallControl(owner, optBoolean("hold"), optBoolean("take"), optBoolean("incoming"))
+        } else null, if (!saved) app.ezcall.android.SimRoutes.subscriptionID(opt("sim")) else null)
 }
 
 internal fun JSONObject.sms(): ReceivedSms? {

@@ -97,3 +97,7 @@ When the app has a public App Store listing, set `EZCALL_REVIEW_APP_ID` in the e
 - [CallKit](https://developer.apple.com/documentation/callkit)
 - [TelephonyMessagingKit](https://developer.apple.com/documentation/telephonymessagingkit)
 - [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines)
+
+## Optional Default Calling App
+
+On iOS 18.2 or later, give the app’s provisioning profile the Default Calling App entitlement. Set the ezcall app target’s `EZCALL_CALLING_APP_ENTITLEMENTS` build setting to `EzcallDefaultCalling.entitlements`, or pass that setting to `xcodebuild`. On the signed device, choose EasyCall under **Settings → Apps → Default Apps → Calling**. A `tel:` link uses the paired Sender when available. The link failure sheet can send the displayed number to iPhone Phone after the user taps **Use iPhone Phone**. [Apple’s Default Calling App setup](https://developer.apple.com/documentation/callkit/preparing-your-app-to-be-the-default-calling-app)
