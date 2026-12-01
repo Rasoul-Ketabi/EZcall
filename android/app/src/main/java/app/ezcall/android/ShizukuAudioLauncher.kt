@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Process
 import androidx.annotation.Keep
+import androidx.core.content.pm.PackageInfoCompat
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -42,7 +43,7 @@ class ShizukuAudioLauncher(private val context: Context) : IShizukuAudioLauncher
                 Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED)
             val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuAudioLauncher::class.java))
                 .processNameSuffix("audio_launcher").daemon(false)
-                .version(context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toInt())
+                .version(PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt())
             val bound = CompletableFuture<IShizukuAudioLauncher>()
             val connection = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName, binder: IBinder) {

@@ -59,7 +59,7 @@ internal class ConversationActivity : AppCompatActivity() {
             state.paired = PairKey(this).exists()
             if (state.paired) {
                 state.data = ReceiverVault(this).load()
-                if (ReceiverService.hasNearby(this)) ReceiverService.start(this)
+                if (ReceiverBluetooth.canScan(this)) ReceiverService.start(this)
             }
         }
         if (!state.paired) { finish(); return }

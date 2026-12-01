@@ -107,7 +107,7 @@ internal object SenderNetworkControl {
         } else null
         val telephony = if (!telephonyReady) null else runCatching {
             val sim = SubscriptionManager.getDefaultDataSubscriptionId()
-            if (!SubscriptionManager.isValidSubscriptionId(sim)) null
+            if (sim < 0) null
             else TelephonyManager::class.java.getConstructor(Context::class.java).newInstance(context)
                 .createForSubscriptionId(sim)
         }.getOrNull()

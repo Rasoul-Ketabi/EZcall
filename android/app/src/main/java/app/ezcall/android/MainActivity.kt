@@ -30,7 +30,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -46,6 +45,8 @@ import androidx.appcompat.widget.Toolbar
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isNotEmpty
 import com.google.android.material.R as MaterialR
@@ -176,7 +177,7 @@ class MainActivity : AppCompatActivity() {
         support = Support(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         savedInstanceState?.getStringArrayList("selectedSharing")?.mapTo(selectedSharing, Feature::valueOf)
         savedInstanceState?.getBundle("setupChanges")?.let { changes ->
             SetupPermission.entries.filter { changes.containsKey(it.name) }.forEach {
@@ -216,8 +217,8 @@ class MainActivity : AppCompatActivity() {
 
         screen = stack()
         val column = stack()
-        screen.setOnApplyWindowInsetsListener { view, insets ->
-            val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
             val width = resources.displayMetrics.widthPixels - safe.left - safe.right
             val columnWidth = width.coerceAtMost(dp(600))
@@ -226,7 +227,7 @@ class MainActivity : AppCompatActivity() {
                 params.width = columnWidth
                 column.layoutParams = params
             }
-            WindowInsets.CONSUMED
+            WindowInsetsCompat.CONSUMED
         }
         toolbar = MaterialToolbar(this).apply {
             minimumHeight = dp(68)
@@ -248,7 +249,7 @@ class MainActivity : AppCompatActivity() {
             minimumHeight = dp(64)
             addView(text(getString(R.string.s_guide), R.style.TextAppearance_ezcall_TitleMedium).apply {
                 gravity = Gravity.CENTER
-                isAccessibilityHeading = true
+                ViewCompat.setAccessibilityHeading(this, true)
                 setPaddingRelative(dp(62), dp(12), dp(62), dp(12))
             }, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
             addView(headerButton(R.drawable.ic_sender_back, "", filled = false, action = ::navigateBack),
@@ -448,7 +449,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.menu.setGroupVisible(0, detail == null || detail == Detail.SETTINGS || detail == Detail.NOTIFICATIONS)
         content.setPaddingRelative(dp(24), dp(if (guide) 0 else 8), dp(24), dp(24))
 
-        content.accessibilityPaneTitle = getString(detail?.title ?: if (page == Page.SHARING) R.string.s_sharing else page.title)
+        ViewCompat.setAccessibilityPaneTitle(content, getString(detail?.title ?: if (page == Page.SHARING) R.string.s_sharing else page.title))
         back.isEnabled = detail != null || page != Page.CONNECTION
 
         when (detail) {
@@ -888,8 +889,7 @@ class MainActivity : AppCompatActivity() {
         }), space(top = 6))
         val sim = SenderSim(this)
         if (sim.routes.lines.size > 1 || sim.configured != null ||
-            (!hasPermission(permission.READ_PHONE_STATE) &&
-                runCatching { getSystemService(android.telephony.TelephonyManager::class.java).supportedModemCount > 1 }.getOrDefault(false))) {
+            (!hasPermission(permission.READ_PHONE_STATE) && sim.hasMultipleModems())) {
             val detail = sim.routes.lines.firstOrNull { it.id == sim.configured }?.label
                 ?: getString(if (sim.configured == null) R.string.ez_sim_system else R.string.ez_sim_unavailable)
             panel.addView(surfaceCard(settingsRow(R.drawable.ic_call, getString(R.string.ez_sim_default), detail,
@@ -2299,7 +2299,7 @@ class MainActivity : AppCompatActivity() {
     private fun row() = LinearLayout(this).apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }
 
     private fun sectionTitle(value: String, appearance: Int) =
-        text(value, appearance).apply { isAccessibilityHeading = true }
+        text(value, appearance).apply { ViewCompat.setAccessibilityHeading(this, true) }
 
     private fun groupLabel(label: Int) = sectionTitle(getString(label), R.style.TextAppearance_ezcall_LabelMedium)
         .apply { setTextColor(color(MaterialR.attr.colorOnSurfaceVariant)) }
@@ -2416,7 +2416,7 @@ class MainActivity : AppCompatActivity() {
         val view = row().apply {
             minimumHeight = dp(68)
             setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
-            isScreenReaderFocusable = true
+            ViewCompat.setScreenReaderFocusable(this, true)
             if (!largeText) {
                 addView(iconTile(icon), LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
             }

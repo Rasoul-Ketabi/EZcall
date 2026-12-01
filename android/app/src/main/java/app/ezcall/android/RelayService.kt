@@ -507,6 +507,10 @@ internal class RelayService : Service() {
                 }
             }
             .setOnlyAlertOnce(true).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT < 29) {
+            startForeground(17, notification)
+            return
+        }
         val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
             if (Build.VERSION.SDK_INT >= 34 && Feature.SMS.active(this))
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
@@ -533,8 +537,10 @@ internal class RelayService : Service() {
         if (id == null) return
         runCatching {
             val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-            val context = createDisplayContext(display).createWindowContext(type, null)
+            val context = if (Build.VERSION.SDK_INT >= 30) {
+                val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+                createDisplayContext(display).createWindowContext(type, null)
+            } else this
             val window = context.getSystemService(WindowManager::class.java)
             val density = context.resources.displayMetrics.density
             val themed = ContextThemeWrapper(context, R.style.Theme_ezcall_CallAudioOverlay)
@@ -674,7 +680,9 @@ internal class RelayService : Service() {
         if (!RelayState.current.connected || forgetID != null || stopped) return
         val allowed = SenderNetworkControl.allowed(this)
         val battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        val signal = runCatching { getSystemService(TelephonyManager::class.java)?.signalStrength?.level }.getOrNull()
+        val signal = if (Build.VERSION.SDK_INT >= 28) runCatching {
+            getSystemService(TelephonyManager::class.java)?.signalStrength?.level
+        }.getOrNull() else null
         val packet = JSONObject().put("type", "sender_status")
             .put("battery", SenderNetwork.batteryPercent(battery)).put("network_allowed", allowed)
             .put(SenderNetwork.CELLULAR_SIGNAL_FIELD, SenderNetwork.cellularSignalLevel(signal))
@@ -726,15 +734,17 @@ internal class RelayService : Service() {
 
     private var snapshotSharing = false to false
     private var snapshotID: String? = null
+    private var dataChangePending = false
     private val notifyDataChanged = Runnable {
+        dataChangePending = false
         if (RelayState.current.connected && forgetID == null && !stopped) {
             transport?.send(JSONObject().put("type", "sync_changed"))
         }
     }
     private val dataObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean) {
-            if (watchingData && !handler.hasCallbacks(notifyDataChanged)) {
-                handler.postDelayed(notifyDataChanged, 1_000)
+            if (watchingData && !dataChangePending) {
+                dataChangePending = handler.postDelayed(notifyDataChanged, 1_000)
             }
         }
     }
@@ -761,6 +771,7 @@ internal class RelayService : Service() {
         if (watchingData) contentResolver.unregisterContentObserver(dataObserver)
         watchingData = false
         handler.removeCallbacks(notifyDataChanged)
+        dataChangePending = false
     }
     private data class OutgoingSms(val id: String, var remaining: Int, var failed: Boolean = false)
     private var outgoingSms: OutgoingSms? = null
@@ -965,8 +976,10 @@ internal class RelayService : Service() {
             relayedCall = null
             stopAudio()
         }
-        if (controlAllowed(permission.ANSWER_PHONE_CALLS)) {
+        if (Build.VERSION.SDK_INT >= 28 && controlAllowed(permission.ANSWER_PHONE_CALLS)) {
             runCatching { getSystemService(TelecomManager::class.java).endCall() }
+        } else if (Build.VERSION.SDK_INT < 28) {
+            sendCallError(id, "End or decline this call on the sending Android phone.")
         }
     }
 

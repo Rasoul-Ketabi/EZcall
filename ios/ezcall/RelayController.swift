@@ -222,7 +222,12 @@ final class RelayController: NSObject, ObservableObject {
         didSet { publishRelayStatus() }
     }
     @Published private(set) var liveStatusActive = false
-    private var liveStatusActivity: Activity<RelayActivityAttributes>?
+    private var liveStatusStorage: AnyObject?
+    @available(iOS 16.2, *)
+    private var liveStatusActivity: Activity<RelayActivityAttributes>? {
+        get { liveStatusStorage as? Activity<RelayActivityAttributes> }
+        set { liveStatusStorage = newValue }
+    }
     private var liveStatusObserver: Task<Void, Never>?
     private var liveStatusUpdate: Task<Void, Never>?
     @Published private(set) var networkPending = false
@@ -234,7 +239,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var audioMode = AudioMode.off
     @Published private(set) var callAudioActive = false
     @Published private(set) var callReconnecting = false
-    @Published private(set) var microphone = AVAudioApplication.shared.recordPermission
+    @Published private(set) var microphone = RelayMicrophonePermission.current
     @Published private(set) var canSendSMS = false
     @Published private(set) var sendingSMS = false
     @Published private(set) var smsStatus: (id: String, sent: Bool, message: String)?
@@ -336,7 +341,7 @@ final class RelayController: NSObject, ObservableObject {
         protectedDataBecameAvailable()
         refreshAlerts()
         refreshLiveStatus()
-        microphone = AVAudioApplication.shared.recordPermission
+        microphone = RelayMicrophonePermission.current
         if let recoveryDeadline, ContinuousClock.now >= recoveryDeadline { expireCallRecovery() }
         if peripheral?.state == .disconnected {
             peripheral = nil
@@ -348,8 +353,17 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    static var supportsLiveStatus: Bool {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            if #available(iOS 17, *) { return true }
+            return false
+        }
+        if #available(iOS 16.2, *) { return true }
+        return false
+    }
+
     func startLiveStatus() -> Bool {
-        guard isPaired, ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+        guard #available(iOS 16.2, *), Self.supportsLiveStatus, isPaired, ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
         if liveStatusActivity != nil { return true }
         do {
             let activity = try Activity.request(
@@ -366,7 +380,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func stopLiveStatus() {
-        guard let activity = liveStatusActivity else { return }
+        guard #available(iOS 16.2, *), let activity = liveStatusActivity else { return }
         clearLiveStatus()
         Task { await activity.end(nil, dismissalPolicy: .immediate) }
     }
@@ -389,6 +403,7 @@ final class RelayController: NSObject, ObservableObject {
         WidgetConnection.publish(liveStatusState)
     }
 
+    @available(iOS 16.2, *)
     private func trackLiveStatus(_ activity: Activity<RelayActivityAttributes>) {
         liveStatusActivity = activity
         liveStatusActive = true
@@ -409,12 +424,12 @@ final class RelayController: NSObject, ObservableObject {
         liveStatusUpdate?.cancel()
         liveStatusObserver = nil
         liveStatusUpdate = nil
-        liveStatusActivity = nil
+        liveStatusStorage = nil
         liveStatusActive = false
     }
 
     private func refreshLiveStatus() {
-        guard let activity = liveStatusActivity, liveStatusUpdate == nil else { return }
+        guard #available(iOS 16.2, *), let activity = liveStatusActivity, liveStatusUpdate == nil else { return }
         liveStatusUpdate = Task { [weak self] in
             guard let self else { return }
             defer {
@@ -584,7 +599,7 @@ final class RelayController: NSObject, ObservableObject {
                 : "Connect to your Android to make calls.")
             return
         }
-        let needsPermission = audioMode == .twoWay && AVAudioApplication.shared.recordPermission == .undetermined
+        let needsPermission = audioMode == .twoWay && RelayMicrophonePermission.current == .undetermined
         guard !needsPermission || UIApplication.shared.applicationState == .active else { return }
         let id = UUID()
         outgoingCallIDs.insert(id)
@@ -634,11 +649,11 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func requestMicrophone(completion: (@MainActor () -> Void)? = nil) {
-        microphone = AVAudioApplication.shared.recordPermission
+        microphone = RelayMicrophonePermission.current
         guard microphone == .undetermined, UIApplication.shared.applicationState == .active else { return }
-        AVAudioApplication.requestRecordPermission { _ in
+        RelayMicrophonePermission.request { _ in
             DispatchQueue.main.async {
-                RelayController.shared.microphone = AVAudioApplication.shared.recordPermission
+                RelayController.shared.microphone = RelayMicrophonePermission.current
                 completion?()
             }
         }
@@ -987,7 +1002,8 @@ final class RelayController: NSObject, ObservableObject {
             indexContacts()
             status = .waiting
             prepareBluetooth()
-            if let activity = Activity<RelayActivityAttributes>.activities.first(where: {
+            if #available(iOS 16.2, *), Self.supportsLiveStatus,
+               let activity = Activity<RelayActivityAttributes>.activities.first(where: {
                 $0.activityState == .active || $0.activityState == .stale
             }) {
                 trackLiveStatus(activity)
@@ -1649,7 +1665,7 @@ final class RelayController: NSObject, ObservableObject {
         let maxWrite = peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 0
         let payloadLimit = min(AudioSeal.maxPayload, maxWrite - AudioSeal.overhead)
         let uplink = start.uplink && audioChannel != nil && payloadLimit > 0 &&
-            AVAudioApplication.shared.recordPermission == .granted
+            RelayMicrophonePermission.current == .granted
         downlinkPacketMs = start.audio_pairs == true ? 40 : 20
         if audioReportCallID != id {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"

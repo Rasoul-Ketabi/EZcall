@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -95,13 +96,15 @@ internal class ReceiverAudio(
             var decoder: Opus.Decoder? = Opus.Decoder()
             try {
                 val startFrames = if (live == null) 3 else 1
-                sink.setStartThresholdInFrames(minOf(sink.bufferSizeInFrames, Opus.FRAME_SAMPLES * startFrames))
+                val startThreshold = if (Build.VERSION.SDK_INT >= 31) {
+                    sink.setStartThresholdInFrames(minOf(sink.bufferSizeInFrames, Opus.FRAME_SAMPLES * startFrames))
+                } else sink.bufferSizeInFrames
                 sink.play()
                 check(sink.playState == AudioTrack.PLAYSTATE_PLAYING)
-                onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=${sink.startThresholdInFrames} frames")
+                onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=$startThreshold frames")
                 onPlaying()
                 if (live != null) {
-                    playLive(sink, checkNotNull(decoder), live)
+                    playLive(sink, checkNotNull(decoder), live, startThreshold)
                     return
                 }
                 val downlink = checkNotNull(testDownlink)
@@ -182,12 +185,12 @@ internal class ReceiverAudio(
         }
     }
 
-    private fun playLive(sink: AudioTrack, decoder: Opus.Decoder, buffer: AdaptiveSpeechPlayback) {
+    private fun playLive(sink: AudioTrack, decoder: Opus.Decoder, buffer: AdaptiveSpeechPlayback, startThreshold: Int) {
         val concealment = SpeechConcealment()
         var writtenSamples = 0L
         var headAdvancedAt = SystemClock.elapsedRealtime()
         var previousHead = 0L
-        val nativeReserve = maxOf(Opus.FRAME_SAMPLES, sink.startThresholdInFrames - 1)
+        val nativeReserve = maxOf(Opus.FRAME_SAMPLES, startThreshold - 1)
         var decoded = 0
         var empty = 0
         var patched = 0

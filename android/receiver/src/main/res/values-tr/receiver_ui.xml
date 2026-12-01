@@ -28,4 +28,8 @@
     <string name="r_settings_microphone">Mikrofon</string>
     <string name="r_permission_on">İzin verildi</string>
     <string name="r_permission_off">Kapalı</string>
+    <string name="r_allow_legacy_location">Konum erişimine izin ver</string>
+    <string name="r_enable_legacy_location">Konumu aç</string>
+    <string name="r_legacy_location_detail">Android’in gönderen telefonu Bluetooth ile bulabilmesi için kesin konuma izin verin ve konumu açın.</string>
+    <string name="r_need_legacy_location">Konum erişimi gerekli</string>
 </resources>
