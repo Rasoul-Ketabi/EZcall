@@ -14,6 +14,7 @@ struct EzcallApp: App {
     @UIApplicationDelegateAdaptor(EzcallDelegate.self) private var appDelegate
     @StateObject private var relay = RelayController.shared
     @State private var settings = false
+    @State private var phoneToolDestination: PhoneToolDestination?
     @State private var minimizedCall: UUID?
     @State private var pendingRedial: PendingRedial?
     @State private var redialError = ""
@@ -77,6 +78,7 @@ struct EzcallApp: App {
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openPhoneToolIfReady()
             }
         }
     }
@@ -172,7 +174,10 @@ struct EzcallApp: App {
             .onAppear {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openPhoneToolIfReady()
             }
+            .onChange(of: setupComplete) { _ in openPhoneToolIfReady() }
+            .onChange(of: relay.phoneToolDestination) { _ in openPhoneToolIfReady() }
             .onChange(of: relay.smsNotificationDestination) { _ in openSMSNotificationIfReady() }
             .onChange(of: relay.siriDestination) { _ in openSiriDestinationIfReady() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -300,8 +305,11 @@ struct EzcallApp: App {
                 if selected != .messages { lastCallTab = selected }
                 if selected != .contacts { choosingCallRecipient = false }
             }
-            .sheet(isPresented: $settings, onDismiss: openSiriDestinationIfReady) {
-                NavigationStack { RelaySettings(relay: relay) }
+            .sheet(isPresented: $settings, onDismiss: {
+                phoneToolDestination = nil
+                openSiriDestinationIfReady()
+            }) {
+                NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
             }
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
                 Button("OK", role: .cancel) {}
@@ -467,6 +475,13 @@ struct EzcallApp: App {
     }
 
     private func openSettings() {
+        settings = true
+    }
+
+    private func openPhoneToolIfReady() {
+        guard relay.isPaired, setupComplete, let destination = relay.phoneToolDestination else { return }
+        relay.phoneToolDestination = nil
+        phoneToolDestination = destination
         settings = true
     }
 
@@ -1116,6 +1131,7 @@ private struct KeypadView: View {
     @State private var tones = KeypadTones()
     @State private var showingMatches = false
     @State private var enteredPlus = false
+    @State private var carrierEntry: KeypadCarrierEntry?
 
     private struct Match: Identifiable {
         let id: String
@@ -1152,6 +1168,15 @@ private struct KeypadView: View {
                         }
                     }
                     .padding(.bottom, 24)
+                    if relay.senderStatus?.phone_tools?.phone_allowed == true || relay.carrierSession != nil {
+                        Button {
+                            carrierEntry = KeypadCarrierEntry(code: CarrierEntry.isCode(number) ? number : "")
+                        } label: {
+                            Label("Carrier code (USSD)", systemImage: "number")
+                        }
+                        .buttonStyle(.bordered)
+                        .padding(.bottom, 24)
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
@@ -1159,6 +1184,25 @@ private struct KeypadView: View {
         }
         .onChange(of: relay.phoneCall?.id) { _ in
             if relay.phoneCall != nil { number = "" }
+        }
+        .sheet(item: $carrierEntry) { entry in
+            NavigationStack {
+                Form {
+                    if let status = relay.senderStatus?.phone_tools, status.phone_allowed {
+                        CarrierToolSection(relay: relay, lines: status.lines ?? [], initialCode: entry.code,
+                                           preferredSIM: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true))
+                    } else {
+                        Text(relay.status == .connected
+                             ? LocalizedStringKey("Allow Phone Tools in Sharing on the sending phone.")
+                             : LocalizedStringKey("Connect to the sending phone to use these tools."))
+                    }
+                }
+                .navigationTitle("Carrier code (USSD)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { carrierEntry = nil } }
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange)) { _ in
             contactRevision += 1
@@ -1335,15 +1379,17 @@ private struct KeypadView: View {
     }
 
     private func callKey(size: CGFloat) -> some View {
-        Button(action: call) {
-            Image(systemName: "phone.fill")
+        let isCarrierCode = CarrierEntry.isCode(number)
+        return Button(action: call) {
+            Image(systemName: isCarrierCode ? "number" : "phone.fill")
                 .font(.system(size: size * 0.36))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
         }
         .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen)))
-        .accessibilityLabel("Call")
-        .disabled(relay.phoneCall != nil || !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim))
+        .accessibilityLabel(isCarrierCode ? Text("Carrier code (USSD)") : Text("Call"))
+        .disabled(relay.phoneCall != nil ||
+                  (!isCarrierCode && !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim)))
     }
 
     @ViewBuilder
@@ -1374,6 +1420,10 @@ private struct KeypadView: View {
             number = lastDialed
             return
         }
+        if CarrierEntry.isCode(number) {
+            carrierEntry = KeypadCarrierEntry(code: number)
+            return
+        }
         lastDialed = number
         relay.dial(number, sim: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true))
     }
@@ -1383,6 +1433,11 @@ private struct KeypadView: View {
         number += digit
         if relay.canPlayKeypadTones { tones.play(digit) }
     }
+}
+
+private struct KeypadCarrierEntry: Identifiable {
+    let id = UUID()
+    let code: String
 }
 
 @MainActor
@@ -1617,12 +1672,11 @@ private struct ContactsView: View {
 @MainActor
 private struct RelaySettings: View {
     @ObservedObject var relay: RelayController
+    @Binding var phoneToolDestination: PhoneToolDestination?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var confirmForget = false
     @State private var showLiveStatusError = false
-    @State private var internetChange: Bool?
-    @State private var showInternetConfirmation = false
 
     var body: some View {
         Form {
@@ -1664,36 +1718,17 @@ private struct RelaySettings: View {
             }
 
             Section {
-                LabeledContent("Battery") {
-                    if let battery = relay.senderStatus?.batteryPercent {
-                        Text(Double(battery) / 100, format: .percent.precision(.fractionLength(0)))
-                            .monospacedDigit()
-                    } else {
-                        Text("Unavailable")
-                    }
-                }
-                Toggle(isOn: Binding(
-                    get: { relay.senderStatus?.internetEnabled == true },
-                    set: { internetChange = $0; showInternetConfirmation = true }
-                )) {
-                    VStack(alignment: .leading) {
-                        Text("Enable Internet")
-                        if relay.senderStatus?.internetEnabled == nil {
-                            Text("Unavailable").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .disabled(relay.status != .connected || relay.networkPending || relay.senderStatus?.internetEnabled == nil)
-                .alert("Change network setting?", isPresented: $showInternetConfirmation, presenting: internetChange) { value in
-                    Button("Cancel", role: .cancel) {}
-                    Button("Continue") { relay.setSenderInternet(value) }
-                } message: { _ in
-                    Text("This change may interrupt the link to your sending phone.")
-                }
-                NavigationLink {
-                    PhoneToolsView(relay: relay)
+                Button {
+                    phoneToolDestination = .overview
                 } label: {
-                    Label("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                    LabeledContent {
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    } label: {
+                        Label("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                    }
                 }
                 if RelayController.supportsLiveStatus {
                     Button {
@@ -1716,16 +1751,6 @@ private struct RelaySettings: View {
                 }
             } header: {
                 Text("Sending Phone")
-            } footer: {
-                if relay.networkPending {
-                    Text("Changing setting on the sending phone…")
-                } else if relay.networkFailed {
-                    Text("Change unconfirmed. Check the sending phone before retrying.")
-                } else if relay.senderStatus?.network_allowed == false {
-                    Text("Allow remote network control on the sending phone.")
-                } else if let status = relay.senderStatus, status.internetEnabled == nil {
-                    Text("Requires an updated sending app and a running call audio component with network permissions.")
-                }
             }
 
             Section {
@@ -1835,6 +1860,9 @@ private struct RelaySettings: View {
             }
         }
         .navigationTitle("Settings")
+        .ezcallDestination(item: $phoneToolDestination) { destination in
+            PhoneToolsView(relay: relay, focus: destination)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

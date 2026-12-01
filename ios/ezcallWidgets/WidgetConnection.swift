@@ -41,6 +41,9 @@ enum WidgetConnection {
             if #available(iOS 18, *), previous?.hotspotEnabled != state.hotspotEnabled {
                 ControlCenter.shared.reloadControls(ofKind: hotspotControlKind)
             }
+            if #available(iOS 18, *), previous?.batteryPercent != state.batteryPercent {
+                ControlCenter.shared.reloadControls(ofKind: PhoneToolDestination.power.kind)
+            }
         } catch {
             NSLog("Could not update the shared relay status")
         }

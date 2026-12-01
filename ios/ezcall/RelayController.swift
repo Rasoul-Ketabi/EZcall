@@ -315,9 +315,12 @@ final class RelayController: NSObject, ObservableObject {
     private var testDeadline: Timer?
     private var pendingNetworkID: String?
     private var phoneToolCommand: PhoneToolsCommand?
+    @Published var phoneToolDestination: PhoneToolDestination?
     private var phoneToolDeadline: Timer?
     @Published private(set) var phoneToolPending = false
     @Published private(set) var phoneToolResult: PhoneToolsResult?
+    @Published private(set) var carrierResult: PhoneToolsResult?
+    var carrierPending: Bool { phoneToolCommand?.action.hasPrefix("ussd_") == true }
     @Published private(set) var carrierText: String?
     @Published private(set) var carrierSession: String?
     private var networkDeadline: Timer?
@@ -667,6 +670,10 @@ final class RelayController: NSObject, ObservableObject {
     func dial(_ number: String, sim: Int? = nil) {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, phoneCall == nil else { return }
+        guard !CarrierEntry.isCode(trimmed) else {
+            report("Use Carrier code (USSD) in Keypad to send this code.")
+            return
+        }
         guard status == .connected, canDial else {
             report(status == .connected ? "Turn on Call control in ezcall on Android to call from iPhone."
                 : "Connect to your Android to make calls.")
@@ -1622,6 +1629,7 @@ final class RelayController: NSObject, ObservableObject {
 
     func usePhoneTool(_ command: PhoneToolsCommand) {
         guard status == .connected, senderStatus?.phone_tools != nil, !phoneToolPending, !networkPending else { return }
+        if command.action.hasPrefix("ussd_") { carrierResult = nil }
         if command.action == "ussd_send" {
             carrierText = nil
             carrierSession = nil
@@ -1631,6 +1639,25 @@ final class RelayController: NSObject, ObservableObject {
         phoneToolPending = true
         phoneToolDeadline = after(55) { $0.finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
         send(command)
+    }
+
+    func findPhoneFromControl() async {
+        start()
+        protectedDataBecameAvailable()
+        guard isPaired else { return }
+        tryConnect()
+        let deadline = ContinuousClock.now + .seconds(8)
+        while ContinuousClock.now < deadline {
+            if status == .connected, let tools = senderStatus?.phone_tools {
+                if tools.phone_allowed, tools.find == true {
+                    usePhoneTool(PhoneToolsCommand(action: "find", enabled: tools.finding != true))
+                }
+                return
+            }
+            guard status == .connected || status.inProgress else { return }
+            do { try await Task.sleep(for: .milliseconds(200)) }
+            catch { return }
+        }
     }
 
     private func finishPhoneTool(_ result: PhoneToolsResult) {
@@ -1643,10 +1670,12 @@ final class RelayController: NSObject, ObservableObject {
         phoneToolDeadline = nil
         phoneToolCommand = nil
         phoneToolPending = false
-        phoneToolResult = result
         if command.action.hasPrefix("ussd_") {
+            carrierResult = result
             carrierSession = result.session.flatMap { UUID(uuidString: $0) == nil ? nil : $0 }
             carrierText = result.text.map { String($0.prefix(2_000)) }
+        } else {
+            phoneToolResult = result
         }
     }
 

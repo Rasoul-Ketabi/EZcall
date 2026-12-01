@@ -34,3 +34,31 @@ struct SetEasyCallHotspotIntent: SetValueIntent {
 @available(*, deprecated)
 extension SetEasyCallHotspotIntent: ForegroundContinuableIntent {}
 #endif
+
+@available(iOS 18, *)
+struct OpenPhoneToolIntent: AppIntent {
+    static let title: LocalizedStringResource = "Open Phone Tools"
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground(.immediate) }
+
+    @Parameter(title: "Phone tool")
+    var tool: String
+
+    init() {}
+    init(_ destination: PhoneToolDestination) {
+        tool = destination.rawValue
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if !EZCALL_WIDGET
+        if let destination = PhoneToolDestination(rawValue: tool) {
+            let relay = RelayController.shared
+            relay.phoneToolDestination = destination
+            if destination == .find { await relay.findPhoneFromControl() }
+        }
+        #endif
+        return .result()
+    }
+}

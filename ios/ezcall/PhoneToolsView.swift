@@ -66,54 +66,109 @@ struct PhoneToolsResult: Decodable {
 @MainActor
 struct PhoneToolsView: View {
     @ObservedObject var relay: RelayController
-    @State private var confirmation: PhoneToolsCommand?
-    @State private var showConfirmation = false
-    @State private var entry: CarrierEntry?
+    var focus: PhoneToolDestination = .overview
+    @State private var confirmation: NetworkChange?
+
+    private enum NetworkChange {
+        case internet(Bool)
+        case tool(PhoneToolsCommand)
+    }
 
     private var busy: Bool { relay.phoneToolPending || relay.networkPending }
     private var status: PhoneToolsStatus? { relay.senderStatus?.phone_tools }
 
     var body: some View {
-        Form {
-            if relay.phoneToolPending || relay.phoneToolResult != nil {
-                Section {
-                    if relay.phoneToolPending {
-                        ProgressView("Waiting for the sending phone…")
-                    } else if let result = relay.phoneToolResult {
-                        Text(result.description)
-                            .foregroundStyle(result.outcome == "ok" ? Color.secondary : Color.primary)
+        ScrollViewReader { reader in
+            Form {
+                powerSection
+                internetSection
+                if relay.phoneToolPending || relay.phoneToolResult != nil {
+                    Section {
+                        if relay.phoneToolPending {
+                            ProgressView("Waiting for the sending phone…")
+                        } else if let result = relay.phoneToolResult {
+                            Text(result.description)
+                                .foregroundStyle(result.outcome == "ok" ? Color.secondary : Color.primary)
+                        }
                     }
                 }
+                if relay.status != .connected {
+                    Text("Connect to the sending phone to use these tools.")
+                } else if let status {
+                    let lines = Array((status.lines ?? []).prefix(8))
+                    handsetSection(status)
+                    radioSection(status, lines: lines)
+                        .id(PhoneToolDestination.mobileNetwork)
+                    if status.phone_allowed {
+                        CarrierToolSection(relay: relay, lines: lines)
+                            .id(PhoneToolDestination.carrier)
+                    }
+                } else if relay.senderStatus != nil {
+                    Text("Update ezcall on the sending phone to use Phone Tools.")
+                }
             }
-            if relay.status != .connected {
-                Text("Connect to the sending phone to use these tools.")
-            } else if let status {
-                let lines = Array((status.lines ?? []).prefix(8))
-                radioSection(status, lines: lines)
-                handsetSection(status, lines: lines)
-            } else if relay.senderStatus != nil {
-                Text("Update ezcall on the sending phone to use Phone Tools.")
-            } else {
-                ProgressView("Waiting for the sending phone…")
+            .task(id: status == nil && focus != .power && focus != .internet ? nil : focus) {
+                guard focus != .overview else { return }
+                reader.scrollTo(focus, anchor: .top)
             }
         }
         .navigationTitle("Phone Tools")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("Change network setting?", isPresented: $showConfirmation, presenting: confirmation) { action in
+        .alert("Change network setting?", isPresented: Binding(
+            get: { confirmation != nil },
+            set: { if !$0 { confirmation = nil } }
+        ), presenting: confirmation) { action in
             Button("Cancel", role: .cancel) {}
-            Button("Continue") { relay.usePhoneTool(action) }
+            Button("Continue") {
+                switch action {
+                case .internet(let value): relay.setSenderInternet(value)
+                case .tool(let command): relay.usePhoneTool(command)
+                }
+            }
         } message: { action in
-            if action.action == "airplane", action.enabled == true {
+            if case .tool(let command) = action, command.action == "airplane", command.enabled == true {
                 Text("This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.")
             } else {
                 Text("This change may interrupt the link to your sending phone.")
             }
         }
-        .sheet(item: $entry) { entry in
-            CarrierCodeSheet(entry: entry) { text in
-                relay.usePhoneTool(PhoneToolsCommand(action: entry.session == nil ? "ussd_send" : "ussd_reply",
-                                                    sim: entry.sim, text: text,
-                                                    interactive: entry.interactive, session: entry.session))
+    }
+
+    private var powerSection: some View {
+        Section {
+            LabeledContent {
+                if let battery = relay.senderStatus?.batteryPercent, relay.status == .connected {
+                    Text(Double(battery) / 100, format: .percent.precision(.fractionLength(0)))
+                        .monospacedDigit()
+                } else {
+                    Text("Unavailable")
+                }
+            } label: {
+                Label("Battery", systemImage: PhoneToolDestination.power.symbol)
+            }
+            .id(PhoneToolDestination.power)
+        }
+    }
+
+    private var internetSection: some View {
+        Section {
+            Toggle(isOn: Binding(
+                get: { relay.senderStatus?.internetEnabled == true },
+                set: { confirmation = .internet($0) }
+            )) {
+                Label("Enable Internet", systemImage: PhoneToolDestination.internet.symbol)
+            }
+            .disabled(relay.status != .connected || busy || relay.senderStatus?.internetEnabled == nil)
+            .id(PhoneToolDestination.internet)
+        } footer: {
+            if relay.networkPending {
+                Text("Changing setting on the sending phone…")
+            } else if relay.networkFailed {
+                Text("Change unconfirmed. Check the sending phone before retrying.")
+            } else if relay.senderStatus?.network_allowed == false {
+                Text("Allow remote network control on the sending phone.")
+            } else if let status = relay.senderStatus, status.internetEnabled == nil {
+                Text("Requires an updated sending app and a running call audio component with network permissions.")
             }
         }
     }
@@ -139,7 +194,9 @@ struct PhoneToolsView: View {
                     radioValue("Default data SIM", value: dataLabel)
                 }
                 radioSwitch("Bluetooth tethering", enabled: status.bt_tether, action: "bt_tether")
+                    .id(PhoneToolDestination.bluetoothTethering)
                 radioSwitch("Airplane mode", enabled: status.airplane, action: "airplane")
+                    .id(PhoneToolDestination.airplane)
                 if !status.radio_ready, !relay.phoneToolPending {
                     Text("Start or restart the call audio component on the sending phone to use network controls.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -178,7 +235,7 @@ struct PhoneToolsView: View {
         .padding(.vertical, 4)
     }
 
-    private func handsetSection(_ status: PhoneToolsStatus, lines: [PhoneToolsStatus.Line]) -> some View {
+    private func handsetSection(_ status: PhoneToolsStatus) -> some View {
         Section("Phone") {
             if !status.phone_allowed {
                 Text("Allow Phone Tools in Sharing on the sending phone.")
@@ -192,6 +249,7 @@ struct PhoneToolsView: View {
                               systemImage: finding ? "speaker.slash" : "speaker.wave.2")
                     }
                     .disabled(busy)
+                    .id(PhoneToolDestination.find)
                     .accessibilityHint(Text(finding ? LocalizedStringKey("Playing the alarm sound.") :
                         LocalizedStringKey("Play the alarm sound for up to 20 seconds.")))
                 }
@@ -204,44 +262,10 @@ struct PhoneToolsView: View {
                         }
                     } label: { LabeledContent("Ringer mode") { Text(ringerLabel(status.ringer)) } }
                     .disabled(busy)
+                    .id(PhoneToolDestination.ringer)
                 } else {
                     LabeledContent("Ringer mode") { Text(ringerLabel(status.ringer)) }
-                }
-                let eligible = lines.filter { $0.ussd == true }
-                if eligible.isEmpty {
-                    if status.ussd_permission == true { Text("No active SIMs are available.") }
-                    else { Text("Allow Phone permissions on the sending phone to send a carrier code.") }
-                } else if relay.carrierSession == nil {
-                    Menu {
-                        ForEach(eligible) { line in
-                            if line.menu == true {
-                                Menu(line.label) {
-                                    Button("Send code") { entry = CarrierEntry(sim: line.id) }
-                                    Button("Open carrier menu") { entry = CarrierEntry(sim: line.id, interactive: true) }
-                                }
-                            } else {
-                                Button(line.label) { entry = CarrierEntry(sim: line.id) }
-                            }
-                        }
-                    } label: { Label("Carrier code (USSD)", systemImage: "number") }
-                    .disabled(busy)
-                    if eligible.allSatisfy({ $0.menu != true }) {
-                        Text("Keep the sending phone unlocked and verify Wireless debugging in ezcall to use carrier menus.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                if let answer = relay.carrierText {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Carrier response").font(.headline)
-                        Text(answer).textSelection(.enabled)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if let session = relay.carrierSession {
-                    Button("Reply") { entry = CarrierEntry(session: session) }.disabled(busy)
-                    Button("Cancel carrier menu", role: .destructive) {
-                        relay.usePhoneTool(PhoneToolsCommand(action: "ussd_cancel", session: session))
-                    }.disabled(busy)
+                        .id(PhoneToolDestination.ringer)
                 }
             }
         }
@@ -266,8 +290,7 @@ struct PhoneToolsView: View {
     private func confirm(_ command: PhoneToolsCommand) {
         var proposed = command
         proposed.confirmed = true
-        confirmation = proposed
-        showConfirmation = true
+        confirmation = .tool(proposed)
     }
 
     private func ringerLabel(_ mode: String?) -> LocalizedStringKey {
@@ -291,11 +314,115 @@ struct PhoneToolsView: View {
     }
 }
 
-private struct CarrierEntry: Identifiable {
+@MainActor
+struct CarrierToolSection: View {
+    @ObservedObject var relay: RelayController
+    let lines: [PhoneToolsStatus.Line]
+    var initialCode = ""
+    var preferredSIM: Int?
+    @State private var entry: CarrierEntry?
+    @State private var started = false
+
+    private var eligible: [PhoneToolsStatus.Line] { lines.filter { $0.ussd == true } }
+    private var busy: Bool { relay.phoneToolPending || relay.networkPending }
+
+    var body: some View {
+        Section("Carrier code (USSD)") {
+            if !relay.carrierPending, let session = relay.carrierSession {
+                if let answer = relay.carrierText { response(answer) }
+                Button("Reply") { entry = CarrierEntry(session: session) }.disabled(busy)
+                Button("Cancel carrier menu", role: .destructive) {
+                    relay.usePhoneTool(PhoneToolsCommand(action: "ussd_cancel", session: session))
+                }.disabled(busy)
+            } else if relay.carrierPending {
+                ProgressView("Waiting for the sending phone…")
+            } else {
+                if let answer = relay.carrierText { response(answer) }
+                if eligible.isEmpty {
+                    if relay.senderStatus?.phone_tools?.ussd_permission == true {
+                        Text("No active SIMs are available.")
+                    } else {
+                        Text("Allow Phone permissions on the sending phone to send a carrier code.")
+                    }
+                } else {
+                    Menu {
+                        ForEach(eligible) { line in
+                            if line.menu == true {
+                                Menu(line.label) {
+                                    Button("Open carrier menu") { compose(on: line, interactive: true) }
+                                    Button("Send code") { compose(on: line, interactive: false) }
+                                }
+                            } else {
+                                Button(line.label) { compose(on: line, interactive: false) }
+                            }
+                        }
+                    } label: {
+                        Label("Carrier code (USSD)", systemImage: "number")
+                    }
+                    .disabled(busy)
+                }
+            }
+            if let result = relay.carrierResult, result.outcome != "ok", !relay.carrierPending {
+                Text(result.description).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .sheet(item: $entry) { entry in
+            CarrierCodeSheet(entry: entry) { text in
+                send(entry, text: text)
+            }
+        }
+        .onAppear {
+            guard !started, !initialCode.isEmpty, !busy, relay.carrierSession == nil,
+                  let line = eligible.first(where: { $0.id == preferredSIM }) ?? (eligible.count == 1 ? eligible.first : nil)
+            else { return }
+            started = true
+            let initial = CarrierEntry(sim: line.id, interactive: line.menu == true, code: initialCode)
+            if let code = initial.validated(initialCode) { send(initial, text: code) }
+            else { entry = initial }
+        }
+    }
+
+    private func compose(on line: PhoneToolsStatus.Line, interactive: Bool) {
+        entry = CarrierEntry(sim: line.id, interactive: interactive, code: initialCode)
+    }
+
+    private func response(_ answer: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Carrier response").font(.headline)
+            Text(answer).textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func send(_ entry: CarrierEntry, text: String) {
+        relay.usePhoneTool(PhoneToolsCommand(action: entry.session == nil ? "ussd_send" : "ussd_reply",
+                                             sim: entry.sim, text: text, interactive: entry.interactive,
+                                             session: entry.session))
+    }
+}
+
+struct CarrierEntry: Identifiable {
     let id = UUID()
     var sim: Int? = nil
     var interactive = false
     var session: String? = nil
+    var code = ""
+
+    static func isCode(_ value: String) -> Bool {
+        value.hasSuffix("#") && (value.hasPrefix("*") || value.hasPrefix("#"))
+    }
+
+    func validated(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines).map { character -> String in
+            if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1,
+               CharacterSet.decimalDigits.contains(scalar), let digit = character.wholeNumberValue {
+                return String(digit)
+            }
+            return String(character)
+        }.joined()
+        let pattern = session == nil ? "^[*#][0-9*#]{1,30}#$" : "^[0-9*#]{1,32}$"
+        return text.range(of: pattern, options: .regularExpression) == nil ? nil : text
+    }
 
     var title: LocalizedStringKey {
         if session != nil { "Reply" }
@@ -309,8 +436,14 @@ private struct CarrierCodeSheet: View {
     let entry: CarrierEntry
     let send: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var input = ""
+    @State private var input: String
     @State private var invalid = false
+
+    init(entry: CarrierEntry, send: @escaping (String) -> Void) {
+        self.entry = entry
+        self.send = send
+        _input = State(initialValue: entry.code)
+    }
 
     var body: some View {
         NavigationStack {
@@ -349,15 +482,7 @@ private struct CarrierCodeSheet: View {
     }
 
     private func submit() {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines).map { character -> String in
-            if let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1,
-               CharacterSet.decimalDigits.contains(scalar), let digit = character.wholeNumberValue {
-                return String(digit)
-            }
-            return String(character)
-        }.joined()
-        let pattern = entry.session == nil ? "^[*#][0-9*#]{1,30}#$" : "^[0-9*#]{1,32}$"
-        guard text.range(of: pattern, options: .regularExpression) != nil else { invalid = true; return }
+        guard let text = entry.validated(input) else { invalid = true; return }
         send(text)
         dismiss()
     }

@@ -10,7 +10,57 @@ struct EzcallWidgetBundle: WidgetBundle {
         }
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
+            AndroidBatteryControl()
+            PhoneToolControl(tool: .overview)
+            PhoneToolControl(tool: .internet)
+            PhoneToolControl(tool: .mobileNetwork)
+            PhoneToolControl(tool: .bluetoothTethering)
+            PhoneToolControl(tool: .airplane)
+            PhoneToolControl(tool: .find)
+            PhoneToolControl(tool: .ringer)
+            PhoneToolControl(tool: .carrier)
         }
+    }
+}
+
+@available(iOS 18, *)
+private struct PhoneToolControl: ControlWidget {
+    let tool: PhoneToolDestination
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: tool.kind) {
+            ControlWidgetButton(action: OpenPhoneToolIntent(tool)) {
+                Label(String(localized: tool.title), systemImage: tool.symbol)
+            }
+        }
+        .displayName(tool.title)
+    }
+}
+
+@available(iOS 18, *)
+private struct AndroidBatteryControl: ControlWidget {
+    private let tool = PhoneToolDestination.power
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: tool.kind, provider: Provider()) { value in
+            ControlWidgetButton(action: OpenPhoneToolIntent(tool)) {
+                if let value {
+                    Label {
+                        Text(Double(value) / 100, format: .percent.precision(.fractionLength(0)))
+                    } icon: {
+                        Image(systemName: tool.symbol)
+                    }
+                } else {
+                    Label("Unavailable", systemImage: tool.symbol)
+                }
+            }
+        }
+        .displayName(tool.title)
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: Int? { 83 }
+        func currentValue() async throws -> Int? { WidgetConnection.snapshot?.batteryPercent }
     }
 }
 
