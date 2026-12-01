@@ -312,6 +312,11 @@ struct EzcallApp: App {
                 NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
             }
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
+                if relay.notice == RelayController.outgoingMicrophoneRequired {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
                 Button("OK", role: .cancel) {}
             }
         } else if !relay.isPaired {

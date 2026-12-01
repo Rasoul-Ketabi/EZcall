@@ -12,6 +12,8 @@ import UserNotifications
 @MainActor
 final class RelayController: NSObject, ObservableObject {
     static let shared = RelayController()
+    static let outgoingTwoWayRequired = "Enable Two-way Call Audio in EasyCall on the sending Android to make calls."
+    static let outgoingMicrophoneRequired = "Allow microphone access in iPhone Settings to make calls."
 
     enum Status: Equatable {
         case unlinked, paused, waiting, bluetoothOff, denied, unsupported
@@ -333,6 +335,7 @@ final class RelayController: NSObject, ObservableObject {
     private var vaultRead = false
     private lazy var calls = CallBridge()
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
+    private var requestingOutgoingMicrophone = false
     private var outgoingCallIDs = Set<UUID>()
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
     private var audioChannel: CBCharacteristic?
@@ -669,7 +672,7 @@ final class RelayController: NSObject, ObservableObject {
     /// Places a call on Android's SIM through the iOS call interface.
     func dial(_ number: String, sim: Int? = nil) {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, phoneCall == nil else { return }
+        guard !trimmed.isEmpty, phoneCall == nil, !requestingOutgoingMicrophone else { return }
         guard !CarrierEntry.isCode(trimmed) else {
             report("Use Carrier code (USSD) in Keypad to send this code.")
             return
@@ -679,16 +682,28 @@ final class RelayController: NSObject, ObservableObject {
                 : "Connect to your Android to make calls.")
             return
         }
-        let needsPermission = audioMode == .twoWay && RelayMicrophonePermission.current == .undetermined
-        guard !needsPermission || UIApplication.shared.applicationState == .active else { return }
+        guard audioMode == .twoWay else { report(Self.outgoingTwoWayRequired); return }
+        if RelayMicrophonePermission.current == .undetermined, UIApplication.shared.applicationState == .active {
+            requestingOutgoingMicrophone = true
+            requestMicrophone { [weak self] in
+                guard let self else { return }
+                self.requestingOutgoingMicrophone = false
+                if self.microphone == .granted { self.dial(trimmed, sim: sim) }
+                else { self.report(Self.outgoingMicrophoneRequired) }
+            }
+            return
+        }
+        if let message = outgoingAudioProblem { report(message); return }
         let id = UUID()
         outgoingCallIDs.insert(id)
         prepareOutgoingDial(id, number: trimmed, sim: sim)
-        if needsPermission {
-            requestMicrophone { [weak self] in self?.requestOutgoingCall(id, number: trimmed) }
-        } else {
-            requestOutgoingCall(id, number: trimmed)
-        }
+        requestOutgoingCall(id, number: trimmed)
+    }
+
+    private var outgoingAudioProblem: String? {
+        if audioMode != .twoWay { return Self.outgoingTwoWayRequired }
+        if RelayMicrophonePermission.current != .granted { return Self.outgoingMicrophoneRequired }
+        return nil
     }
 
     private func prepareOutgoingDial(_ id: UUID, number: String, sim: Int? = nil) {
@@ -703,6 +718,7 @@ final class RelayController: NSObject, ObservableObject {
             failOutgoingDial(id, message: "Connect to your Android to make calls.")
             return
         }
+        if let message = outgoingAudioProblem { failOutgoingDial(id, message: message); return }
         let action = CXStartCallAction(call: id, handle: CXHandle(type: .phoneNumber, value: number))
         dialDeadlines[id] = after(25) { relay in
             relay.failOutgoingDial(id, message: "iPhone couldn’t start the call.")
@@ -991,6 +1007,11 @@ final class RelayController: NSObject, ObservableObject {
             // Phone Recents can submit a new start action. A cancelled app action may also arrive late.
             guard outgoingCallIDs.insert(id).inserted, outgoingDial == nil, phoneCall == nil,
                   handshake == .authenticated, canDial else { return false }
+            guard !CarrierEntry.isCode(number) else {
+                report("Use Carrier code (USSD) in Keypad to send this code.")
+                return false
+            }
+            if let message = outgoingAudioProblem { report(message); return false }
             prepareOutgoingDial(id, number: number)
         }
         guard outgoingDial?.id == id, outgoingDial?.sent == false, phoneCall?.id == id else { return false }
@@ -998,6 +1019,7 @@ final class RelayController: NSObject, ObservableObject {
             failOutgoingDial(id, message: "Connect to your Android to make calls.")
             return false
         }
+        if let message = outgoingAudioProblem { failOutgoingDial(id, message: message); return false }
         send(OutgoingRequest(type: "call_dial", id: id.uuidString.lowercased(), address: number, sim: outgoingDial?.sim))
         guard handshake == .authenticated else { return false }
         outgoingDial?.sent = true

@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Enable Two-way Call Audio in EasyCall on the sending Android to make calls.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تماس گرفتن، صدای دوطرفهٔ تماس را در ایزی‌کال روی گوشی فرستندهٔ اندروید فعال کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لإجراء المكالمات، فعّل صوت المكالمات ثنائي الاتجاه في EasyCall على هاتف أندرويد المرسل."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para hacer llamadas, activa el audio bidireccional de llamadas en EasyCall en el Android emisor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour passer des appels, activez l’audio bidirectionnel des appels dans EasyCall sur le téléphone Android émetteur."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama yapmak için gönderen Android telefonda EasyCall’da çift yönlü arama sesini açın."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per chiamare, attiva l’audio bidirezionale delle chiamate in EasyCall sul telefono Android mittente."
+          }
+        }
+      }
+    },
+    "Allow microphone access in iPhone Settings to make calls.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تماس گرفتن، دسترسی میکروفون را در تنظیمات آیفون فعال کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح بالوصول إلى الميكروفون في إعدادات iPhone لإجراء المكالمات."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite el acceso al micrófono en los ajustes del iPhone para hacer llamadas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez l’accès au microphone dans les réglages de l’iPhone pour passer des appels."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama yapmak için iPhone Ayarları’nda mikrofon erişimine izin verin."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per chiamare, consenti l’accesso al microfono nelle impostazioni di iPhone."
+          }
+        }
+      }
+    },
     "Open Phone Tools": {
       "localizations": {
         "fa": {
