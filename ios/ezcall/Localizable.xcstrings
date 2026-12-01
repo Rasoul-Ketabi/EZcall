@@ -1,6 +1,71 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Allow microphone access to take the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "برای گرفتن تماس، دسترسی به میکروفون را فعال کنید." } }
+      }
+    },
+    "On hold": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در انتظار" } }
+      }
+    },
+    "Resume call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ادامهٔ تماس" } }
+      }
+    },
+    "Hold call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "نگه‌داشتن تماس" } }
+      }
+    },
+    "Swap calls": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "جابه‌جایی تماس‌ها" } }
+      }
+    },
+    "Move audio to Android": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "انتقال صدا به گوشی اندروید" } }
+      }
+    },
+    "Couldn’t move the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "جابه‌جایی صدای تماس ممکن نشد." } }
+      }
+    },
+    "Couldn’t change the hold state.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تغییر وضعیت نگه‌داشتن تماس ممکن نشد." } }
+      }
+    },
+    "Use iPhone Phone": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "استفاده از تلفن آیفون" } }
+      }
+    },
+    "Take Android call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گرفتن تماس اندروید روی آیفون" } }
+      }
+    },
+    "Finish the current call first.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ابتدا تماس جاری را پایان دهید." } }
+      }
+    },
+    "Android couldn't switch calls.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "اندروید نتوانست تماس‌ها را جابه‌جا کند." } }
+      }
+    },
+    "Android couldn't move the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "اندروید نتوانست صدای تماس را جابه‌جا کند." } }
+      }
+    },
     "SIM": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },

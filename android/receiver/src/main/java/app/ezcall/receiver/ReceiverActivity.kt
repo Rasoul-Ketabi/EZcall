@@ -51,6 +51,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
+import app.ezcall.android.showCallKeypad
 import app.ezcall.android.PairKey
 import app.ezcall.android.Support
 import app.ezcall.android.AudioWaveformView
@@ -813,7 +814,8 @@ open class ReceiverActivity : AppCompatActivity() {
         } else ""
         val locked = this is IncomingCallActivity && getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val callContents = listOf(call, name, state.pendingCall, state.canControlCurrentCall, callDetail,
-            state.microphoneOffered, state.microphoneAvailable, state.microphoneLive, checklist, locked)
+            state.microphoneOffered, state.microphoneAvailable, state.microphoneLive, checklist, locked,
+            state.callControls, state.managedCalls)
         if (this !is IncomingCallActivity) presentRingingCall { dialDialog?.dismiss() }
         if (callPanelContents == callContents) return
         callPanelContents = callContents
@@ -834,7 +836,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(badge(R.drawable.ic_call, MaterialR.attr.colorSurface, ink),
                     LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
                 addView(column().apply {
-                    addView(label(if (ringing) getString(R.string.r_call_incoming) else getString(R.string.r_call_active),
+                    addView(label(getString(callStatus(call)),
                         R.style.TextAppearance_ezcall_LabelMedium, ink))
                     addView(heading(if (name == call.address) receiverNumberDisplay(call.address) else name.orEmpty(),
                         R.style.TextAppearance_ezcall_TitleLarge, ink))
@@ -849,7 +851,7 @@ open class ReceiverActivity : AppCompatActivity() {
             if (callDetail.isNotBlank()) addView(label(callDetail, R.style.TextAppearance_ezcall_BodyMedium, ink).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, fullWidth(top = 8))
-            if (state.canControlCurrentCall) addView(column().apply {
+            if (state.canControlCurrentCall && canOperate(call)) addView(column().apply {
                 if (ringing) addView(button(getString(R.string.r_answer), R.drawable.ic_call) {
                     microphone { ReceiverService.current?.answer(call.id, it) }
                 }.apply { isEnabled = !state.pendingCall }, fullWidth())
@@ -868,7 +870,46 @@ open class ReceiverActivity : AppCompatActivity() {
                     ReceiverService.current?.end(call.id)
                 }.apply { isEnabled = !state.pendingCall }, fullWidth(top = if (ringing) 4 else 0))
             }, fullWidth(top = 12))
+            addRemoteControls(call)
         })
+    }
+
+    private fun canOperate(call: ReceivedCall) = call.control?.owned != false || call.state == "ringing"
+
+    private fun callStatus(call: ReceivedCall) = when {
+        call.simulated -> R.string.r_settings_audio_test
+        call.state == "dialing" -> R.string.r_calling
+        call.state == "held" -> R.string.r_call_held
+        call.state == "ringing" && state.managedCalls.values.any { it.state == "active" } -> R.string.r_call_waiting
+        call.state == "ringing" -> R.string.r_call_incoming
+        else -> R.string.r_call_active
+    }
+
+    private fun LinearLayout.addRemoteControls(call: ReceivedCall) {
+        val control = call.control ?: return
+        if (!state.connected || !state.canControl || !state.callControls || state.pendingCall) return
+        fun command(label: Int, id: String, action: String) {
+            addView(button(getString(label), 0, secondary = true) {
+                if (action in setOf("take", "resume", "swap")) {
+                    microphone { ReceiverService.current?.control(id, action, it) }
+                } else ReceiverService.current?.control(id, action)
+            }, fullWidth(top = 4))
+        }
+        if (control.take) command(R.string.r_call_take, call.id, "take")
+        if (control.owned && call.state == "active") {
+            if (control.hold) command(R.string.r_call_hold, call.id, "hold")
+            command(R.string.r_call_handset, call.id, "handset")
+            addView(button(getString(R.string.r_call_keypad), 0, secondary = true) {
+                showCallKeypad(R.string.r_call_keypad) { ReceiverService.current?.tone(call.id, it) }
+            }, fullWidth(top = 4))
+        }
+        val held = state.managedCalls.values.firstOrNull {
+            it.state == "held" && it.control?.let { control -> control.owned && control.hold } == true
+        }
+        if (held != null && call.state != "ringing") {
+            val swap = state.managedCalls.values.any { it.state == "active" && it.control?.owned == true }
+            command(if (swap) R.string.r_call_swap else R.string.r_call_resume, held.id, if (swap) "swap" else "resume")
+        }
     }
 
     private fun renderCallScreen(call: ReceivedCall, name: String, detail: String, locked: Boolean) {
@@ -885,12 +926,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(R.drawable.ic_bluetooth, ink), null, null, null)
                 compoundDrawablePadding = dp(8)
             }, LinearLayout.LayoutParams(-2, -2))
-            val status = when {
-                call.simulated -> R.string.r_settings_audio_test
-                dialing -> R.string.r_calling
-                ringing -> R.string.r_call_incoming
-                else -> R.string.r_call_active
-            }
+            val status = callStatus(call)
             addView(label(getString(status), R.style.TextAppearance_ezcall_TitleMedium, ink),
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(28) })
             val known = name != call.address && call.address.isNotBlank()
@@ -937,7 +973,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(button(getString(R.string.r_end_call), R.drawable.receiver_end, danger = true) {
                     ReceiverService.current?.end(call.id)
                 }.apply { isEnabled = state.detail != "Ending the call…" }, fullWidth())
-            } else if (state.canControlCurrentCall) {
+            } else if (state.canControlCurrentCall && canOperate(call)) {
                 val enabled = !state.pendingCall
                 addView(row().apply {
                     if (ringing) {
@@ -965,6 +1001,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }, fullWidth())
             }
+            addRemoteControls(call)
         })
     }
 

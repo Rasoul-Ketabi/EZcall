@@ -18,6 +18,7 @@ struct EzcallApp: App {
     @State private var pendingRedial: PendingRedial?
     @State private var redialError = ""
     @State private var showRedialError = false
+    @State private var defaultCallNumber: String?
     @State private var tab = HomeTab.recents
     @State private var lastCallTab = HomeTab.recents
     @State private var callListID = UUID()
@@ -37,6 +38,7 @@ struct EzcallApp: App {
     private struct PendingRedial: Equatable {
         let number: String
         let deadline: ContinuousClock.Instant
+        var systemLink = false
     }
 
     private enum HomeTab: String, CaseIterable {
@@ -141,7 +143,7 @@ struct EzcallApp: App {
             .alert("Couldn’t Redial", isPresented: $showRedialError) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(ezText(redialError))
+                Text([ezText(redialError), defaultCallNumber].compactMap { $0 }.joined(separator: "\n"))
             }
             .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
                 Button("Call") { relay.dial(number) }
@@ -157,7 +159,7 @@ struct EzcallApp: App {
 
     private var routedContent: some View {
         appContent
-            .onOpenURL(perform: openWidget)
+            .onOpenURL(perform: openURL)
             .onContinueUserActivity("INStartCallIntent", perform: redial)
             .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
             .onChange(of: relay.smsNotificationDestination, initial: true) { openSMSNotificationIfReady() }
@@ -224,7 +226,19 @@ struct EzcallApp: App {
         }
     }
 
-    private func openWidget(_ url: URL) {
+    private func openURL(_ url: URL) {
+        if #available(iOS 18.2, *), url.scheme?.lowercased() == "tel" {
+            guard !updateRequired, let number = DialLink.number(from: url) else { return }
+            relay.start()
+            defaultCallNumber = number
+            guard relay.isPaired else {
+                showRedialFailure("Link your Android to ezcall, then try again.")
+                return
+            }
+            pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), systemLink: true)
+            dialRecentIfReady()
+            return
+        }
         switch WidgetDestination(rawValue: url.absoluteString) {
         case .calls:
             settings = false
@@ -265,6 +279,10 @@ struct EzcallApp: App {
                     .buttonStyle(.plain)
                 }
                 if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
+                if let call = relay.availableHandsetCall {
+                    takeCallButton(call)
+                        .padding(.horizontal)
+                }
                 homeTabs
             }
             .onChange(of: tab) { _, selected in
@@ -282,6 +300,16 @@ struct EzcallApp: App {
         } else {
             NavigationStack { SetupPermissionsView(relay: relay) { setupComplete = true }.toolbar { settingsMenu } }
         }
+    }
+
+    @ViewBuilder
+    private func takeCallButton(_ call: RelayCall) -> some View {
+        let button = Button { relay.takeHandsetCall(call) } label: {
+            Label("Take Android call", systemImage: "phone.arrow.down.left")
+                .frame(minHeight: 44)
+        }
+        if #available(iOS 26, *) { button.buttonStyle(.glass) }
+        else { button.buttonStyle(.bordered) }
     }
 
     @ToolbarContentBuilder private var settingsMenu: some ToolbarContent {
@@ -305,6 +333,7 @@ struct EzcallApp: App {
 
     private func redial(_ activity: NSUserActivity) {
         guard !updateRequired else { return }
+        defaultCallNumber = nil
         let handle: INPersonHandle?
         switch activity.interaction?.intent {
         case let intent as INStartCallIntent:
@@ -339,9 +368,15 @@ struct EzcallApp: App {
             return
         }
         guard relay.isPaired, relay.status == .connected, relay.canDial else { return }
+        if redial.systemLink, relay.phoneCall != nil {
+            pendingRedial = nil
+            showRedialFailure("Finish the current call first.")
+            return
+        }
         if relay.audioMode == .twoWay, AVAudioApplication.shared.recordPermission == .undetermined,
            UIApplication.shared.applicationState != .active { return }
         pendingRedial = nil
+        defaultCallNumber = nil
         relay.dial(redial.number)
     }
 

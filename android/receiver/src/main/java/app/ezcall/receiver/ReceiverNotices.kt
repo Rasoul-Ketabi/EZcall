@@ -5,6 +5,8 @@ import android.content.Context
 private const val unconfirmedSms = " Check the sending phone before retrying the unconfirmed SMS."
 
 internal fun Context.receiverNotice(notice: String): String = when (notice) {
+    "Allow microphone access to take the call." -> getString(R.string.r_call_take_mic)
+    "Android couldn't move the call." -> getString(R.string.r_call_could_not_move)
     "Allow Send SMS from the receiving phone in ezcall on Android." -> getString(R.string.r_sms_needs_permission)
     "Allow call control in ezcall on Android." -> getString(R.string.r_call_control_needed)
     "Android could not confirm the SMS. Check Android before retrying." -> getString(R.string.r_sms_check_sender)

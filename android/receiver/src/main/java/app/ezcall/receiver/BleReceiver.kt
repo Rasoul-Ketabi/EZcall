@@ -421,8 +421,8 @@ internal class BleReceiver(
                 secret = used
                 candidate = keys.next
             }
-            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
-                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1","audio_route_v2":"1","lan_audio":"1"}"""
+            val ready = if (rotated) """{"type":"ready","unpair":"1","rekey":"1","audio_pairs":"1","call_progress":"1","call_controls":"1","audio_route_v2":"1","lan_audio":"1"}"""
+                else """{"type":"ready","unpair":"1","audio_pairs":"1","call_progress":"1","call_controls":"1","audio_route_v2":"1","lan_audio":"1"}"""
             enqueue(keys.seal(ready.toByteArray()))
             return
         }

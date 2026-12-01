@@ -13,6 +13,7 @@
         AA0000000000000000000005 /* ScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000015 /* ScannerSheet.swift */; };
         AA0000000000000000000006 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000017 /* PrivacyInfo.xcprivacy */; };
         AA0000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000018 /* Assets.xcassets */; };
+        AA00000000000000000000E7 /* DialLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000000000000E8 /* DialLink.swift */; };
         AA0000000000000000000008 /* CallBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* CallBridge.swift */; };
         AA0000000000000000000009 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A /* CallAudio.swift */; };
         C71000000000000000000001 /* LanAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* LanAudio.swift */; };
@@ -73,6 +74,7 @@
         AA0000000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
         AA0000000000000000000017 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
         AA0000000000000000000018 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+        AA00000000000000000000E8 /* DialLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialLink.swift; sourceTree = "<group>"; };
         AA0000000000000000000019 /* CallBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallBridge.swift; sourceTree = "<group>"; };
         AA000000000000000000001A /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
         C71000000000000000000002 /* LanAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanAudio.swift; sourceTree = "<group>"; };
@@ -125,6 +127,7 @@
                 AA0000000000000000000014 /* LocalData.swift */,
                 AA0000000000000000000015 /* ScannerSheet.swift */,
                 AA0000000000000000000019 /* CallBridge.swift */,
+                AA00000000000000000000E8 /* DialLink.swift */,
                 AA000000000000000000001A /* CallAudio.swift */,
                 C71000000000000000000002 /* LanAudio.swift */,
                 AA000000000000000000001B /* MessagesViews.swift */,
@@ -261,6 +264,7 @@
                 AA0000000000000000000004 /* LocalData.swift in Sources */,
                 AA0000000000000000000005 /* ScannerSheet.swift in Sources */,
                 AA0000000000000000000008 /* CallBridge.swift in Sources */,
+                AA00000000000000000000E7 /* DialLink.swift in Sources */,
                 AA0000000000000000000009 /* CallAudio.swift in Sources */,
                 C71000000000000000000001 /* LanAudio.swift in Sources */,
                 AA000000000000000000000A /* MessagesViews.swift in Sources */,
@@ -333,7 +337,8 @@
             isa = XCBuildConfiguration;
             buildSettings = {
                 ASSETCATALOG_COMPILER_APPICON_NAME = EzcallAppIcon;
-                CODE_SIGN_ENTITLEMENTS = Ezcall.entitlements;
+                CODE_SIGN_ENTITLEMENTS = "$(EZCALL_CALLING_APP_ENTITLEMENTS)";
+                EZCALL_CALLING_APP_ENTITLEMENTS = Ezcall.entitlements;
                 CODE_SIGN_STYLE = Automatic;
                 ENABLE_PREVIEWS = YES;
                 GENERATE_INFOPLIST_FILE = NO;
@@ -354,7 +359,8 @@
             isa = XCBuildConfiguration;
             buildSettings = {
                 ASSETCATALOG_COMPILER_APPICON_NAME = EzcallAppIcon;
-                CODE_SIGN_ENTITLEMENTS = Ezcall.entitlements;
+                CODE_SIGN_ENTITLEMENTS = "$(EZCALL_CALLING_APP_ENTITLEMENTS)";
+                EZCALL_CALLING_APP_ENTITLEMENTS = Ezcall.entitlements;
                 CODE_SIGN_STYLE = Automatic;
                 GENERATE_INFOPLIST_FILE = NO;
                 INFOPLIST_FILE = ezcall/Info.plist;
