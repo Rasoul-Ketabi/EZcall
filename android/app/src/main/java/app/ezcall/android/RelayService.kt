@@ -1407,14 +1407,14 @@ internal class RelayService : Service() {
                 "sms_schedule" -> {
                     val number = (message.opt("address") as? String)?.let(::smsAddress) ?: return@runCatching false
                     val text = (message.opt("body") as? String)?.takeIf(Wire::validSmsBody) ?: return@runCatching false
-                    smsOutbox.schedule(id.lowercase(), number, text, message.optLong("at"), message.opt("sim"))
+                    smsOutbox.schedule(link.id, receiptID(link.id, id), number, text, message.optLong("at"), message.opt("sim"))
                 }
-                "sms_cancel" -> smsOutbox.cancel(message.optString("schedule"))
+                "sms_cancel" -> smsOutbox.cancel(link.id, message.optString("schedule"))
                 else -> true
             }
         }.getOrDefault(false)
         val packet = PhoneData.packet("sms_schedule_result", id).put("ok", ok)
-        if (allowed) runCatching { smsOutbox.list() }.onSuccess { packet.put("items", it) }
+        if (allowed) runCatching { smsOutbox.list(link.id) }.onSuccess { packet.put("items", it) }
         transport?.sendTo(link.id, packet)
     }
 
@@ -1439,7 +1439,7 @@ internal class RelayService : Service() {
                     completeSms(receiver, id, "This SMS is too long to send.")
                     return
                 }
-                if (!runCatching { smsOutbox.reserve(receiptID(receiver, id)) }.getOrDefault(false)) {
+                if (!runCatching { smsOutbox.reserve(receiver, receiptID(receiver, id)) }.getOrDefault(false)) {
                     return completeSms(receiver, id, "Android could not confirm the SMS. Check Android before retrying.")
                 }
                 val sending = OutgoingSms(receiver, id, UUID.randomUUID().toString(), parts.size)
@@ -2190,6 +2190,7 @@ internal class RelayService : Service() {
             return
         }
         smsResults.remove(receiver)
+        runCatching { smsOutbox.forgetReceiver(receiver) }
         val channel = transport
         val link = channel?.links()?.find { it.id == receiver }
         val id = UUID.randomUUID().toString()

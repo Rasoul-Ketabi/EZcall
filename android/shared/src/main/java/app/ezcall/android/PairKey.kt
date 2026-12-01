@@ -47,8 +47,11 @@ internal class PairKey(context: Context) {
     }
 
     fun savePrivate(slot: String, data: ByteArray) {
-        check(exists())
         check(preferences.edit().putString(slot, encrypt(data)).commit())
+    }
+
+    fun removePrivate(slot: String) {
+        check(preferences.edit().remove(slot).commit())
     }
 
     fun encrypt(value: ByteArray): String {
