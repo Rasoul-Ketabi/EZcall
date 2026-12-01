@@ -75,8 +75,9 @@ internal class SenderInCallService : InCallService() {
 
     private fun refreshNotices() {
         val notifications = getSystemService(NotificationManager::class.java)
-        val ringing = live.keys.firstOrNull { it.stateCompat == Call.STATE_RINGING }
-        val call = ringing ?: live.keys.firstOrNull { it.stateCompat != Call.STATE_DISCONNECTED }
+        val calls = calls().keys
+        val ringing = calls.firstOrNull { it.stateCompat == Call.STATE_RINGING }
+        val call = ringing ?: calls.firstOrNull { it.stateCompat != Call.STATE_DISCONNECTED }
         if (call == null) {
             notifications.cancel(INCOMING_NOTICE)
             notifications.cancel(ONGOING_NOTICE)
@@ -122,7 +123,9 @@ internal class SenderInCallService : InCallService() {
             private set
         private val live = linkedMapOf<Call, String>()
         val listeners = mutableSetOf<() -> Unit>()
-        fun calls(): Map<Call, String> = live.toMap()
+        fun calls(): Map<Call, String> = live.filterKeys { call ->
+            call.details.handle?.schemeSpecificPart?.let(UssdMenu::resemblesCode) != true
+        }
         fun roleHeld(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 

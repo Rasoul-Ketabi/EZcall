@@ -119,7 +119,7 @@ internal class RelayService : Service() {
     private val phoneTools = SenderPhoneTools(this)
     private var radioStatus: JSONObject? = null
     private var radioCommand: Pair<ReceiverLink, String>? = null
-    private var phoneCommand: Pair<ReceiverLink, String>? = null
+    private var phoneCommand: String? = null
     private var phoneSession: Pair<ReceiverLink, String>? = null
     private var transport: Peripheral? = null
     private val pairings by lazy { PairedReceivers(this) }
@@ -896,7 +896,7 @@ internal class RelayService : Service() {
                 if (action in setOf("ussd_reply", "ussd_cancel") && phoneSession != (link to request.optString("session"))) {
                     return phoneToolResult(link, id, SenderPhoneTools.result("unsupported"))
                 }
-                phoneCommand = command
+                phoneCommand = action
                 phoneToolsWorker.execute {
                     val result = runCatching {
                         if (!authorized()) SenderPhoneTools.result("unknown") else when (action) {
@@ -1779,6 +1779,8 @@ internal class RelayService : Service() {
                 }
             }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
+                if (call == null && pendingDial == null &&
+                    (phoneCommand?.startsWith("ussd_") == true || phoneSession != null)) return
                 if (call?.state != "active") Log.i("EzcallRelay", "Cellular OFFHOOK")
                 stopSimulation(TestCallReport.Stage.PHONE_BUSY)
                 cancelAnonymousRing()
