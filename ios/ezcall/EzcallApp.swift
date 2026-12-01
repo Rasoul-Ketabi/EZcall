@@ -1437,6 +1437,8 @@ private struct RelaySettings: View {
     @Environment(\.openURL) private var openURL
     @State private var confirmForget = false
     @State private var showLiveStatusError = false
+    @State private var internetChange: Bool?
+    @State private var showInternetConfirmation = false
 
     var body: some View {
         Form {
@@ -1475,7 +1477,7 @@ private struct RelaySettings: View {
                 }
                 Toggle(isOn: Binding(
                     get: { relay.senderStatus?.internetEnabled == true },
-                    set: relay.setSenderInternet
+                    set: { internetChange = $0; showInternetConfirmation = true }
                 )) {
                     VStack(alignment: .leading) {
                         Text("Enable Internet")
@@ -1485,6 +1487,17 @@ private struct RelaySettings: View {
                     }
                 }
                 .disabled(relay.status != .connected || relay.networkPending || relay.senderStatus?.internetEnabled == nil)
+                .alert("Change network setting?", isPresented: $showInternetConfirmation, presenting: internetChange) { value in
+                    Button("Cancel", role: .cancel) {}
+                    Button("Continue") { relay.setSenderInternet(value) }
+                } message: { _ in
+                    Text("This change may interrupt the link to your sending phone.")
+                }
+                NavigationLink {
+                    PhoneToolsView(relay: relay)
+                } label: {
+                    Label("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                }
                 Button {
                     if relay.liveStatusActive {
                         relay.stopLiveStatus()

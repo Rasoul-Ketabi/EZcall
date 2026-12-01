@@ -1,6 +1,165 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Change network setting?": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تنظیم شبکه تغییر کند؟" } } }
+    },
+    "Phone Tools": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ابزارهای گوشی" } } }
+    },
+    "Mobile network": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ موبایل" } } }
+    },
+    "Waiting for the sending phone…": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در انتظار پاسخ گوشی فرستنده…" } } }
+    },
+    "Update ezcall on the sending phone to use Phone Tools.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای استفاده از ابزارهای گوشی، ایزی‌کال را در گوشی فرستنده به‌روز کنید." } } }
+    },
+    "Connect to the sending phone to use these tools.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای استفاده از این ابزارها به گوشی فرستنده وصل شوید." } } }
+    },
+    "Allow remote radio controls in Sharing on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات اشتراک‌گذاری گوشی فرستنده، کنترل از راه دور شبکه را فعال کنید." } } }
+    },
+    "Allow Phone Tools in Sharing on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات اشتراک‌گذاری گوشی فرستنده، ابزارهای گوشی را فعال کنید." } } }
+    },
+    "Start or restart the call audio component on the sending phone to use network controls.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای کنترل شبکه، مؤلفهٔ صدای تماس را در گوشی فرستنده راه‌اندازی یا دوباره راه‌اندازی کنید." } } }
+    },
+    "No active SIMs are available.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "هیچ سیم‌کارت فعالی در دسترس نیست." } } }
+    },
+    "Allow Phone permissions on the sending phone to send a carrier code.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای ارسال کد اپراتور، مجوزهای تلفن را در گوشی فرستنده بدهید." } } }
+    },
+    "Default data SIM": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت پیش‌فرض اینترنت" } } }
+    },
+    "Bluetooth tethering": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "اشتراک اینترنت بلوتوث" } } }
+    },
+    "Airplane mode": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت هواپیما" } } }
+    },
+    "Find phone": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "پیدا کردن گوشی" } } }
+    },
+    "Stop sound": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "توقف صدا" } } }
+    },
+    "Playing the alarm sound.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار در حال پخش است." } } }
+    },
+    "Play the alarm sound for up to 20 seconds.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار تا ۲۰ ثانیه پخش می‌شود." } } }
+    },
+    "Ringer mode": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت زنگ" } } }
+    },
+    "Ring": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "زنگ" } } }
+    },
+    "Vibrate": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "لرزش" } } }
+    },
+    "Silent": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "بی‌صدا" } } }
+    },
+    "Carrier code (USSD)": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کد اپراتور (USSD)" } } }
+    },
+    "Send code": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ارسال کد" } } }
+    },
+    "Open carrier menu": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "باز کردن منوی اپراتور" } } }
+    },
+    "Carrier response": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "پاسخ اپراتور" } } }
+    },
+    "Reply": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "پاسخ" } } }
+    },
+    "Cancel carrier menu": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "لغو منوی اپراتور" } } }
+    },
+    "Enter a menu option using digits, * or #.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "گزینهٔ منو را با ارقام، * یا # وارد کنید." } } }
+    },
+    "Use a code from your carrier, such as *123#. Carrier charges may apply.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "از کد اپراتور خود، مانند ‎*123#‎، استفاده کنید. ممکن است اپراتور هزینه‌ای بگیرد." } } }
+    },
+    "Signal %lld of 4": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "آنتن %lld از ۴" } } }
+    },
+    "Signal unknown": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وضعیت آنتن نامشخص است" } } }
+    },
+    "Connected network unknown": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نوع شبکهٔ متصل نامشخص است" } } }
+    },
+    "Preferred network up to %lldG": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ ترجیحی تا %lldG" } } }
+    },
+    "%lldG": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نسل %lld" } } }
+    },
+    "2G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۲G" } } }
+    },
+    "3G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۳G" } } }
+    },
+    "4G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۴G" } } }
+    },
+    "5G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۵G" } } }
+    },
+    "Wi-Fi calling network": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ تماس از طریق Wi-Fi" } } }
+    },
+    "This change may interrupt the link to your sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط با گوشی فرستنده را قطع کند." } } }
+    },
+    "This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط را قطع کند. اگر ایزی‌کال نتواند اتصال را تأیید کند، اندروید پس از ۴۵ ثانیه سعی می‌کند حالت هواپیما را خاموش کند." } } }
+    },
+    "Confirmed.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تأیید شد." } } }
+    },
+    "This action is unavailable on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این فرمان در گوشی فرستنده در دسترس نیست." } } }
+    },
+    "Enter a valid carrier code or menu option.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کد اپراتور یا گزینهٔ معتبر منو را وارد کنید." } } }
+    },
+    "The sending phone is busy. Try again when it’s idle.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "گوشی فرستنده مشغول است. پس از آزاد شدن دوباره تلاش کنید." } } }
+    },
+    "The carrier menu is no longer available. Check the sending phone before opening another menu.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "منوی اپراتور دیگر در دسترس نیست. پیش از باز کردن منوی تازه، گوشی فرستنده را بررسی کنید." } } }
+    },
+    "The carrier did not complete the request.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "اپراتور درخواست را انجام نداد." } } }
+    },
+    "The network has no service for this code.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "سرویس شبکه برای این کد در دسترس نیست." } } }
+    },
+    "Keep the sending phone unlocked and verify Wireless debugging in ezcall to use carrier menus.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای کار با منوی اپراتور، قفل گوشی فرستنده را باز نگه دارید و اشکال‌زدایی بی‌سیم را در ایزی‌کال تأیید کنید." } } }
+    },
+    "Turn up the alarm volume on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار را در گوشی فرستنده بالا ببرید." } } }
+    },
+    "Do Not Disturb may silence the sound. Check the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت مزاحم نشوید ممکن است صدا را قطع کند. گوشی فرستنده را بررسی کنید." } } }
+    },
+    "Result unconfirmed. Check the sending phone before retrying.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نتیجه تأیید نشد. قبل از تلاش دوباره، گوشی فرستنده را بررسی کنید." } } }
+    },
     "SIM": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },

@@ -48,7 +48,7 @@ internal object SenderNetworkControl {
     private var cachedTetheringManager: Any? = null
 
     @Synchronized
-    private fun tetheringManager(context: Context): Any? {
+    internal fun tetheringManager(context: Context): Any? {
         cachedTetheringManager?.let { return it }
         return runCatching {
             val service = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
@@ -59,6 +59,11 @@ internal object SenderNetworkControl {
                 .getConstructor(Context::class.java, Supplier::class.java).newInstance(context, connector)
         }.getOrNull()?.also { cachedTetheringManager = it }
     }
+
+    internal fun telephonyFor(context: Context, sub: Int): TelephonyManager? =
+        if (!telephonyReady || !SubscriptionManager.isValidSubscriptionId(sub)) null else runCatching {
+            TelephonyManager::class.java.getConstructor(Context::class.java).newInstance(context).createForSubscriptionId(sub)
+        }.getOrNull()
 
     /** This uses the same authenticated local component as call audio. */
     fun request(context: Context, payload: ByteArray, authorized: () -> Boolean): JSONObject? = runCatching {
@@ -105,11 +110,9 @@ internal object SenderNetworkControl {
         val tethering = if (Process.myUid() == 0 || context.hasPermission("android.permission.TETHER_PRIVILEGED")) {
             tetheringManager(context)
         } else null
-        val telephony = if (!telephonyReady) null else runCatching {
+        val telephony = runCatching {
             val sim = SubscriptionManager.getDefaultDataSubscriptionId()
-            if (!SubscriptionManager.isValidSubscriptionId(sim)) null
-            else TelephonyManager::class.java.getConstructor(Context::class.java).newInstance(context)
-                .createForSubscriptionId(sim)
+            telephonyFor(context, sim)
         }.getOrNull()
         val canChangeData = telephony != null &&
             (Process.myUid() == 0 || context.hasPermission("android.permission.MODIFY_PHONE_STATE"))
@@ -156,7 +159,7 @@ internal object SenderNetworkControl {
                 SenderNetwork.HOTSPOT -> {
                     val manager = checkNotNull(tethering)
                     if (enabled) {
-                        val result = startHotspot(manager, checkNotNull(wifi))
+                        val result = startTethering(manager, 0, checkNotNull(wifi))
                         return waitForHotspotStart(result) { state(setting) == true }
                     }
                     manager.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(manager, 0)
@@ -239,16 +242,21 @@ internal object SenderNetworkControl {
         }
     }
 
-    private fun startHotspot(manager: Any, wifi: WifiManager): CompletableFuture<Int> {
+    internal fun startTethering(manager: Any, transport: Int, wifi: WifiManager?): CompletableFuture<Int> {
         val type = Int::class.javaPrimitiveType
         val request = Class.forName("android.net.TetheringManager\$TetheringRequest")
         val builderType = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
-        val builder = builderType.getConstructor(type).newInstance(0) // TETHERING_WIFI
-        val configType = Class.forName("android.net.wifi.SoftApConfiguration")
-        val setConfig = runCatching { builderType.getMethod("setSoftApConfiguration", configType) }.getOrNull()
-        if (setConfig != null) {
-            val saved = WifiManager::class.java.getMethod("getSoftApConfiguration").invoke(wifi)
-            setConfig.invoke(builder, checkNotNull(saved))
+        val builder = builderType.getConstructor(type).newInstance(transport)
+        if (wifi != null) {
+            val configType = Class.forName("android.net.wifi.SoftApConfiguration")
+            val setConfig = runCatching { builderType.getMethod("setSoftApConfiguration", configType) }.getOrNull()
+            if (setConfig != null) {
+                val saved = WifiManager::class.java.getMethod("getSoftApConfiguration").invoke(wifi)
+                setConfig.invoke(builder, checkNotNull(saved))
+            }
+        } else {
+            runCatching { builderType.getMethod("setShouldShowEntitlementUi", Boolean::class.javaPrimitiveType)
+                .invoke(builder, false) }
         }
         val callbackType = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
         val started = CompletableFuture<Int>()

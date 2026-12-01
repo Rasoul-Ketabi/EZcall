@@ -1195,7 +1195,13 @@ open class ReceiverActivity : AppCompatActivity() {
                         setOnClickListener {
                             val enabled = isChecked
                             isChecked = state.senderInternet == true
-                            ReceiverService.current?.setSenderInternet(enabled)
+                            MaterialAlertDialogBuilder(this@ReceiverActivity)
+                                .setTitle(R.string.r_enable_internet)
+                                .setMessage(R.string.ez_tools_confirm_radio)
+                                .setNegativeButton(R.string.ez_cancel, null)
+                                .setPositiveButton(R.string.ez_continue) { _, _ ->
+                                    ReceiverService.current?.setSenderInternet(enabled)
+                                }.show()
                         }
                     }
                     enableInternet = SettingRow(
@@ -1210,6 +1216,9 @@ open class ReceiverActivity : AppCompatActivity() {
                         addView(internetSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
                     }
                     addView(enableInternet)
+                    addView(SettingRow(R.drawable.ic_status, getString(R.string.ez_tools_title), opensPage = true) {
+                        startActivity(Intent(this@ReceiverActivity, PhoneToolsActivity::class.java))
+                    })
                 }, fullWidth(top = 6))
                 networkNote = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
