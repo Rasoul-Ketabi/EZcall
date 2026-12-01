@@ -1,6 +1,7 @@
 #if os(iOS)
 import ActivityKit
 
+@available(iOS 16.1, *)
 struct RelayActivityAttributes: ActivityAttributes {
     typealias ContentState = RelayLiveState
 }

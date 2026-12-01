@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.ezcall.Sender" parent="Theme.ezcall">
         <item name="android:windowBackground">@color/sender_surface</item>
         <item name="colorSurface">@color/sender_surface</item>
@@ -14,13 +14,13 @@
     <color name="sender_qr_border">#C9D2E3</color>
     <style name="TextAppearance.ezcall.SenderHeadline" parent="TextAppearance.ezcall.HeadlineLarge">
         <item name="android:textSize">39sp</item>
-        <item name="android:lineHeight">46sp</item>
-        <item name="android:textFontWeight">700</item>
+        <item name="android:lineHeight" tools:targetApi="28">46sp</item>
+        <item name="android:textFontWeight" tools:targetApi="28">700</item>
         <item name="android:letterSpacing">-0.025</item>
     </style>
     <style name="TextAppearance.ezcall.SenderStatus" parent="TextAppearance.ezcall.TitleLarge">
         <item name="android:textSize">28sp</item>
-        <item name="android:textFontWeight">700</item>
+        <item name="android:textFontWeight" tools:targetApi="28">700</item>
     </style>
     <style name="Widget.ezcall.SenderWallet" parent="Widget.ezcall.SupportCard">
         <item name="android:layout_width">match_parent</item>
@@ -29,12 +29,12 @@
     </style>
     <style name="TextAppearance.ezcall.SenderWelcome" parent="TextAppearance.ezcall.SenderHeadline">
         <item name="android:textSize">44sp</item>
-        <item name="android:lineHeight">48sp</item>
-        <item name="android:textFontWeight">500</item>
+        <item name="android:lineHeight" tools:targetApi="28">48sp</item>
+        <item name="android:textFontWeight" tools:targetApi="28">500</item>
     </style>
     <style name="TextAppearance.ezcall.SenderWordmark" parent="TextAppearance.ezcall.TitleLarge">
         <item name="android:textSize">24sp</item>
-        <item name="android:textFontWeight">500</item>
+        <item name="android:textFontWeight" tools:targetApi="28">500</item>
     </style>
     <style name="ThemeOverlay.ezcall.SenderOutlinedButton" parent="">
         <item name="materialButtonStyle">@style/Widget.Material3.Button.OutlinedButton</item>

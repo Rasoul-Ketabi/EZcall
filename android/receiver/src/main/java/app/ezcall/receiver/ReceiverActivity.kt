@@ -519,9 +519,9 @@ open class ReceiverActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (this is IncomingCallActivity) return
-        if (secret != null && ReceiverService.hasNearby(this)) {
+        if (secret != null && ReceiverBluetooth.canScan(this)) {
             beginPairing()
-        } else if (pairKey.exists() && ReceiverService.current == null && ReceiverService.hasNearby(this)) {
+        } else if (pairKey.exists() && ReceiverService.current == null && ReceiverBluetooth.canScan(this)) {
             startReceiver()
         }
         ReceiverService.current?.refreshLocale()
@@ -684,7 +684,12 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun renderPairing() {
         val enrolling = awaitingPair && (ReceiverService.current != null || state.detail.isBlank())
         if (awaitingPair && !enrolling) awaitingPair = false
-        val permissionNeeded = secret != null && nearbyDenied && !ReceiverService.hasNearby(this)
+        val scanningRecovery = if (secret == null) 0 else when {
+            nearbyDenied && !ReceiverBluetooth.hasPermission(this) -> R.string.r_allow_nearby
+            ReceiverBluetooth.hasPermission(this) && !ReceiverBluetooth.locationEnabled(this) -> R.string.r_enable_legacy_location
+            else -> 0
+        }
+        val permissionNeeded = scanningRecovery != 0
         val invalid = statusOverride == getString(R.string.r_no_code)
         val feedback = statusOverride ?: state.detail.takeIf(String::isNotBlank)?.let(::receiverNotice)
         val timedOut = !enrolling && feedback == getString(R.string.r_pair_timeout)
@@ -706,7 +711,7 @@ open class ReceiverActivity : AppCompatActivity() {
         pairingTitle.setTextColor(Color.WHITE)
         pairingTitle.setText(when {
             enrolling -> R.string.r_pair_connecting
-            permissionNeeded -> R.string.r_need_nearby
+            permissionNeeded -> bluetoothPermissionTitle()
             invalid -> R.string.r_pair_invalid_code
             timedOut -> R.string.r_pair_timed_out
             else -> R.string.ez_pair_phones
@@ -715,6 +720,7 @@ open class ReceiverActivity : AppCompatActivity() {
             openingQR -> getString(R.string.r_reading_code)
             enrolling && connectionAction() == R.string.r_enable_bluetooth && feedback != null -> feedback
             enrolling -> getString(R.string.r_pair_keep_nearby)
+            permissionNeeded && ReceiverBluetooth.needsLocation() -> getString(R.string.r_legacy_location_detail)
             invalid -> getString(R.string.r_pair_scan_sender)
             else -> feedback ?: getString(R.string.r_pair_open_code)
         })
@@ -741,12 +747,12 @@ open class ReceiverActivity : AppCompatActivity() {
         cancelButton.isVisible = enrolling
         cancelButton.isEnabled = ReceiverService.current != null
         val recovery = when {
-            permissionNeeded -> R.string.r_allow_nearby
+            permissionNeeded -> scanningRecovery
             enrolling && connectionAction() == R.string.r_enable_bluetooth -> R.string.r_enable_bluetooth
             else -> 0
         }
         pairingRecovery.isVisible = recovery != 0
-        if (recovery != 0) pairingRecovery.setText(recovery)
+        if (recovery != 0) pairingRecovery.setText(recoveryLabel(recovery))
     }
 
     private fun renderConnection() {
@@ -754,7 +760,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val connected = state.connected && recovery == 0
         val compact = recovery == 0
         val title = when {
-            recovery == R.string.r_allow_nearby -> R.string.r_need_nearby
+            recovery == R.string.r_allow_nearby -> bluetoothPermissionTitle()
             !compact -> R.string.r_connection_lost
             !connected -> R.string.r_connection_reconnecting
             state.syncing -> R.string.r_connection_syncing
@@ -783,10 +789,12 @@ open class ReceiverActivity : AppCompatActivity() {
         linkDetail.visibility = visible(detail.isNotEmpty())
         connectionSettingsButton.isVisible = connected && !state.syncing
         linkAction.isVisible = !compact
-        if (recovery != 0) linkAction.updateText(getString(recovery))
+        if (recovery != 0) linkAction.updateText(getString(recoveryLabel(recovery)))
     }
 
     private fun connectionDetail(recovery: Int, connected: Boolean) = when {
+        recovery == R.string.r_enable_legacy_location -> getString(R.string.r_legacy_location_detail)
+        recovery == R.string.r_allow_nearby && ReceiverBluetooth.needsLocation() -> getString(R.string.r_legacy_location_detail)
         recovery == R.string.r_allow_nearby -> getString(if (nearbyDenied) R.string.r_nearby_denied else R.string.r_connect_sender)
         recovery == R.string.r_enable_bluetooth -> getString(R.string.r_bt_off)
         recovery == R.string.r_reconnect_now -> statusOverride ?: state.detail.takeIf { it.isNotBlank() }?.let(::receiverNotice)
@@ -1377,7 +1385,7 @@ open class ReceiverActivity : AppCompatActivity() {
         settingsConnectionCard.setCardBackgroundColor(color(if (connected) MaterialR.attr.colorPrimaryContainer
             else MaterialR.attr.colorSurfaceContainer))
         val title = when {
-            recovery == R.string.r_allow_nearby -> R.string.r_need_nearby
+            recovery == R.string.r_allow_nearby -> bluetoothPermissionTitle()
             state.syncing && connected -> R.string.r_sync_active
             connected -> R.string.r_sender_connected
             recovery != 0 -> R.string.r_sender_disconnected
@@ -1395,7 +1403,7 @@ open class ReceiverActivity : AppCompatActivity() {
         settingsLinkDetail.updateText(detail)
         settingsLinkDetail.isVisible = detail.isNotEmpty()
         settingsRecovery.isVisible = recovery != 0
-        if (recovery != 0) settingsRecovery.updateTitle(getString(recovery))
+        if (recovery != 0) settingsRecovery.updateTitle(getString(recoveryLabel(recovery)))
         val idle = connected && !state.syncing && state.detail != "Testing the connection…"
         testSetting.isEnabled = idle
         syncSetting.isEnabled = idle && state.inCall?.state != "active"
@@ -1496,17 +1504,26 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
+    private fun bluetoothPermissionTitle() =
+        if (ReceiverBluetooth.needsLocation()) R.string.r_need_legacy_location else R.string.r_need_nearby
+
+    private fun recoveryLabel(action: Int) =
+        if (action == R.string.r_allow_nearby && ReceiverBluetooth.needsLocation()) R.string.r_allow_legacy_location
+        else action
+
     private fun connectionAction(): Int {
-        val nearby = ReceiverService.hasNearby(this)
+        val nearby = ReceiverBluetooth.hasPermission(this)
         val bluetooth = nearby && getSystemService(BluetoothManager::class.java).adapter?.isEnabled != false
+        if (nearby && !ReceiverBluetooth.locationEnabled(this)) return R.string.r_enable_legacy_location
         return receiverConnectionAction(nearby, bluetooth, state.connected, ReceiverService.current != null)
     }
 
     private fun recoverConnection() {
         when (connectionAction()) {
-            R.string.r_allow_nearby -> if (nearbyDenied && !shouldShowRequestPermissionRationale(permission.BLUETOOTH_CONNECT)) {
+            R.string.r_allow_nearby -> if (nearbyDenied && ReceiverBluetooth.permissions().all { !shouldShowRequestPermissionRationale(it) }) {
                 openAppSettings()
             } else requestNearby()
+            R.string.r_enable_legacy_location -> openSystemSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
             R.string.r_enable_bluetooth -> openSystemSettings(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
             R.string.r_reconnect_now -> startReceiver()
         }
@@ -1797,8 +1814,9 @@ open class ReceiverActivity : AppCompatActivity() {
             secret?.fill(0)
             secret = credential
             when {
-                ReceiverService.hasNearby(this) -> beginPairing()
-                nearbyDenied && !shouldShowRequestPermissionRationale(permission.BLUETOOTH_CONNECT) -> openAppSettings()
+                ReceiverBluetooth.canScan(this) -> beginPairing()
+                ReceiverBluetooth.hasPermission(this) -> openSystemSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                nearbyDenied && ReceiverBluetooth.permissions().all { !shouldShowRequestPermissionRationale(it) } -> openAppSettings()
                 else -> requestNearby()
             }
         }
@@ -1823,7 +1841,7 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun requestNearby() {
-        requestPermissions(arrayOf(permission.BLUETOOTH_SCAN, permission.BLUETOOTH_CONNECT), NEARBY)
+        requestPermissions(ReceiverBluetooth.permissions(), NEARBY)
     }
 
     private fun beginPairing() {
@@ -1856,9 +1874,11 @@ open class ReceiverActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         when (requestCode) {
             NEARBY -> {
-                nearbyDenied = !ReceiverService.hasNearby(this)
+                nearbyDenied = !ReceiverBluetooth.hasPermission(this)
                 if (nearbyDenied) {
-                    statusOverride = getString(R.string.r_nearby_denied)
+                    statusOverride = getString(if (ReceiverBluetooth.needsLocation()) R.string.r_legacy_location_detail else R.string.r_nearby_denied)
+                } else if (!ReceiverBluetooth.locationEnabled(this)) {
+                    openSystemSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 } else if (secret != null) {
                     beginPairing()
                 } else if (pairKey.exists() && ReceiverService.current == null) {

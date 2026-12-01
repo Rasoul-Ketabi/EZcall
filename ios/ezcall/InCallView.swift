@@ -83,7 +83,7 @@ struct InCallView: View {
                     .frame(minHeight: geometry.size.height)
                     .frame(maxWidth: .infinity)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .ezcallContentBounce()
             }
         }
         .background {
@@ -126,7 +126,7 @@ struct InCallView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .onChange(of: relay.canSendCallTones) { if !relay.canSendCallTones { keypad = false } }
+        .onChange(of: relay.canSendCallTones) { enabled in if !enabled { keypad = false } }
         .onAppear(perform: readRoute)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in readRoute() }
     }

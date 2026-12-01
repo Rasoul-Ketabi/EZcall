@@ -14,7 +14,7 @@ struct MessagesView: View {
     @State private var search = ""
 
     let composerDismissed: () -> Void
-    let showCalls: () -> Void
+    let showCalls: (() -> Void)?
     @FocusState private var searching: Bool
 
     private struct Thread: Identifiable {
@@ -44,10 +44,10 @@ struct MessagesView: View {
         .listStyle(.plain)
         .overlay {
             if relay.data.messages.isEmpty {
-                ContentUnavailableView("No Messages", systemImage: "message",
+                EzcallEmptyState("No Messages", systemImage: "message",
                     description: Text("SMS shared from your Android will appear here."))
             } else if threads.isEmpty {
-                ContentUnavailableView.search(text: search)
+                EzcallEmptyState.search(text: search)
             }
         }
         .navigationTitle("Messages")
@@ -92,17 +92,19 @@ struct MessagesView: View {
             .padding(.vertical, 6)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    searching = false
-                    showCalls()
-                } label: {
-                    Image(systemName: "phone.fill")
-                        .font(.title3.weight(.semibold))
-                        .frame(minWidth: 44, minHeight: 44)
+            if let showCalls {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        searching = false
+                        showCalls()
+                    } label: {
+                        Image(systemName: "phone.fill")
+                            .font(.title3.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel("Back to Calls")
+                    .tint(Color.primary)
                 }
-                .accessibilityLabel("Back to Calls")
-                .tint(Color.primary)
             }
         }
         .sheet(isPresented: $composing, onDismiss: composerDismissed) {
@@ -155,6 +157,55 @@ struct ConversationView: View {
         _scrollPosition = State(initialValue: messageID)
     }
 
+    @ViewBuilder
+    private func conversationScroll(_ rows: [Row]) -> some View {
+        if #available(iOS 17, *) {
+            ScrollView {
+                bubbleList(rows).scrollTargetLayout().padding(.horizontal, 16).padding(.vertical, 8)
+            }
+            .defaultScrollAnchor(.bottom)
+            .scrollPosition(id: $scrollPosition, anchor: .center)
+            .onChange(of: messageID) { id in scrollPosition = id }
+            .onChange(of: rows.last?.id) { _ in
+                guard messageID == nil else { return }
+                withAnimation(.easeOut(duration: 0.25)) { scrollPosition = "bottom" }
+            }
+        } else {
+            ScrollViewReader { reader in
+                ScrollView {
+                    bubbleList(rows).padding(.horizontal, 16).padding(.vertical, 8)
+                }
+                .onAppear { reader.scrollTo(messageID ?? "bottom", anchor: messageID == nil ? .bottom : .center) }
+                .onChange(of: messageID) { id in
+                    reader.scrollTo(id ?? "bottom", anchor: id == nil ? .bottom : .center)
+                }
+                .onChange(of: rows.last?.id) { _ in
+                    if let messageID {
+                        reader.scrollTo(messageID, anchor: .center)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.25)) { reader.scrollTo("bottom", anchor: .bottom) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func bubbleList(_ rows: [Row]) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(rows) { row in
+                VStack(spacing: 0) {
+                    if row.separator { separator(row.date, first: row.id == rows.first?.id) }
+                    bubbleRow(row)
+                        .font(.body)
+                        .padding(.top, row.separator ? 0 : 10)
+                }
+                .id(row.id)
+            }
+            status
+            Color.clear.frame(height: 1).id("bottom")
+        }
+    }
+
     private struct Row: Identifiable {
         let id: String
         let body: String
@@ -196,35 +247,8 @@ struct ConversationView: View {
     private var contactName: String? { contact.flatMap { $0.name.isEmpty ? nil : $0.name } }
 
     var body: some View {
-        let rows = self.rows
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(rows) { row in
-                    VStack(spacing: 0) {
-                        if row.separator { separator(row.date, first: row.id == rows.first?.id) }
-                        bubbleRow(row)
-                            .font(.body)
-                            .padding(.top, row.separator ? 0 : 10)
-                    }
-                    .id(row.id)
-                }
-                status
-                Color.clear.frame(height: 1).id("bottom")
-            }
-            .scrollTargetLayout()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition(id: $scrollPosition, anchor: .center)
-        .scrollDismissesKeyboard(.interactively)
-        .onChange(of: messageID) { _, id in
-            scrollPosition = id
-        }
-        .onChange(of: rows.last?.id) {
-            guard messageID == nil else { return }
-            withAnimation(.easeOut(duration: 0.25)) { scrollPosition = "bottom" }
-        }
+        conversationScroll(rows)
+            .scrollDismissesKeyboard(.interactively)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
@@ -238,8 +262,8 @@ struct ConversationView: View {
                 .accessibilityLabel(relay.name(for: address))
                 .accessibilityHint("Shows contact details")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Call", systemImage: "phone") { relay.dial(address) }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { relay.dial(address) } label: { Label("Call", systemImage: "phone") }
                     .tint(Color.primary)
             }
         }
@@ -328,7 +352,7 @@ struct ConversationView: View {
                 .background(shape.fill(row.received || webLink ? Color(uiColor: .systemGray5) : Color(uiColor: .systemGreen)))
                 .contentShape(.contextMenuPreview, shape)
                 .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = row.body }
+                    Button { UIPasteboard.general.string = row.body } label: { Label("Copy", systemImage: "doc.on.doc") }
                 }
                 .accessibilityLabel(row.received ? relay.name(for: address) + ", " + row.body : ezText("You") + ", " + row.body)
                 .containerRelativeFrame(.horizontal, count: 4, span: 3, spacing: 0,
@@ -478,7 +502,7 @@ struct NewMessageView: View {
         .navigationTitle("New Message")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .navigationBarTrailing) {
                 Button("Cancel") { dismiss() }.disabled(relay.sendingSMS)
             }
         }
@@ -505,9 +529,11 @@ struct NewMessageView: View {
                     .autocorrectionDisabled()
                     .disabled(relay.sendingSMS)
                     .accessibilityLabel("To")
-                Button("Choose Contact", systemImage: "plus.circle") {
+                Button {
                     recipientFocused = false
                     choosing = true
+                } label: {
+                    Label("Choose Contact", systemImage: "plus.circle")
                 }
                     .labelStyle(.iconOnly)
                     .font(.title3)
@@ -540,9 +566,9 @@ struct ContactNumberPicker: View {
             }
             if visible.isEmpty {
                 if search.isEmpty {
-                    ContentUnavailableView("No Contacts", systemImage: "person.crop.circle")
+                    EzcallEmptyState("No Contacts", systemImage: "person.crop.circle")
                 } else {
-                    ContentUnavailableView.search(text: search)
+                    EzcallEmptyState.search(text: search)
                 }
             }
             ForEach(visible) { contact in
@@ -667,7 +693,7 @@ private struct SMSComposer: View {
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
-        .onChange(of: relay.smsStatus?.id) {
+        .onChange(of: relay.smsStatus?.id) { _ in
             guard let result = relay.smsStatus, result.id == requestID, isNewMessage else { return }
             requestID = nil
             if result.sent {
@@ -677,7 +703,7 @@ private struct SMSComposer: View {
                 problem = result.message
             }
         }
-        .onChange(of: text) { problem = nil }
+        .onChange(of: text) { _ in problem = nil }
     }
 
     private var hint: String? {

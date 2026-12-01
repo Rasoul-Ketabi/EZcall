@@ -2,6 +2,7 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
+@available(iOS 16.2, *)
 struct RelayStatusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RelayActivityAttributes.self) { context in

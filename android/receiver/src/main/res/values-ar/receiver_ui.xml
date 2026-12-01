@@ -28,4 +28,8 @@
     <string name="r_settings_microphone">الميكروفون</string>
     <string name="r_permission_on">مسموح</string>
     <string name="r_permission_off">متوقف</string>
+    <string name="r_allow_legacy_location">السماح بالوصول إلى الموقع</string>
+    <string name="r_enable_legacy_location">تشغيل الموقع</string>
+    <string name="r_legacy_location_detail">اسمح بالوصول إلى الموقع الدقيق وشغّل الموقع ليتمكن أندرويد من العثور على الهاتف المرسل عبر البلوتوث.</string>
+    <string name="r_need_legacy_location">الوصول إلى الموقع مطلوب</string>
 </resources>

@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "app.ezcall.receiver"
-        minSdk = 31
+        minSdk = 29
         targetSdk = 36
         versionCode = 31
         versionName = "0.1.30"

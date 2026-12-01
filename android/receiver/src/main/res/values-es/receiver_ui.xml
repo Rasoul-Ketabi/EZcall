@@ -28,4 +28,8 @@
     <string name="r_settings_microphone">Micrófono</string>
     <string name="r_permission_on">Permitido</string>
     <string name="r_permission_off">Desactivado</string>
+    <string name="r_allow_legacy_location">Permitir el acceso a la ubicación</string>
+    <string name="r_enable_legacy_location">Activar la ubicación</string>
+    <string name="r_legacy_location_detail">Permite el acceso a la ubicación precisa y activa la ubicación para que Android encuentre el teléfono emisor por Bluetooth.</string>
+    <string name="r_need_legacy_location">Se necesita acceso a la ubicación</string>
 </resources>
