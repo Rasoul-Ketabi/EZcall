@@ -44,10 +44,15 @@ struct RelayCall: Codable, Identifiable, Hashable {
     }
 }
 
-struct RelayContact: Codable, Identifiable, Hashable {
+struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let numbers: [String]
+    var contactKey: String? = nil
+    var revision: String? = nil
+    var simulated: Bool? = nil
+
+    var favoriteKey: String { contactKey ?? id }
 }
 
 struct RelayData: Codable {
@@ -59,6 +64,7 @@ struct RelayData: Codable {
     var contactsVersion: String? = nil
     var smsWorkflow: Bool? = nil
     var smsLocal: SMSLocal? = nil
+    var favoriteContacts: Set<String>? = nil
 
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
 
@@ -121,10 +127,26 @@ struct RelayData: Codable {
     }
 
     mutating func replaceContacts(_ contacts: [RelayContact]) {
+        var legacyFavorites: [String: RelayContact] = [:]
+        if let favoriteContacts, !favoriteContacts.isEmpty {
+            for contact in self.contacts where contact.contactKey == nil && favoriteContacts.contains(contact.id) {
+                legacyFavorites[contact.id] = contact
+            }
+        }
         var byID: [String: RelayContact] = [:]
         for contact in contacts { byID[contact.id] = contact }
         self.contacts = byID.values.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        if let favoriteContacts {
+            var retained = favoriteContacts.intersection(self.contacts.map(\.favoriteKey))
+            for contact in self.contacts {
+                if let previous = legacyFavorites[contact.id], previous.name == contact.name,
+                   Set(previous.numbers) == Set(contact.numbers) {
+                    retained.insert(contact.favoriteKey)
+                }
+            }
+            self.favoriteContacts = retained
         }
     }
 

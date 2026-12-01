@@ -116,6 +116,7 @@ final class RelayController: NSObject, ObservableObject {
         let active_call_id: String?
         let texts: Bool?
         let contacts: Bool?
+        let contact_write: Bool?
         let send_sms: Bool?
         let incremental_sync: Bool?
         let sms_workflow: Int?
@@ -250,6 +251,11 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var callReconnecting = false
     @Published private(set) var microphone = RelayMicrophonePermission.current
     @Published private(set) var canSendSMS = false
+    @Published private(set) var canWriteContacts = false
+    @Published private(set) var contactWritePending = false
+    @Published private(set) var sharesContacts = false
+    private var contactWrite: (id: String, result: (ContactWriteStatus) -> Void)?
+    private var contactWriteDeadline: Timer?
     @Published private(set) var sendingSMS = false
     @Published private(set) var smsStatus: (id: String, sent: Bool, message: String)?
     /// The SMS most recently handed to Android, shown in its conversation until sync returns the real record.
@@ -518,6 +524,8 @@ final class RelayController: NSObject, ObservableObject {
             try LocalVault.removePairing()
             pairing = nil
             isPaired = false
+            sharesContacts = false
+            ContactCopies.shared.stop()
             stopLiveStatus()
             data = RelayData()
             siriDestination = nil
@@ -771,6 +779,33 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    func saveContact(_ contact: RelayContact?, name: String, numbers: [String],
+                     result: @escaping (ContactWriteStatus) -> Void) {
+        guard status == .connected, canWriteContacts else { result(.denied); return }
+        guard contactWrite == nil else { result(.busy); return }
+        guard contact == nil || contact?.revision != nil else { result(.stale); return }
+        let id = UUID().uuidString.lowercased()
+        contactWrite = (id, result)
+        contactWritePending = true
+        contactWriteDeadline = after(15) { $0.finishContactWrite(id, status: .unconfirmed) }
+        send(ContactWriteRequest(id: id, contactId: contact?.id, revision: contact?.revision, name: name, numbers: numbers))
+    }
+
+    func favoriteContact(_ contact: RelayContact) -> Bool {
+        guard let pairing, data.contacts.contains(contact) else { return false }
+        var updated = data
+        var keys = updated.favoriteContacts ?? []
+        if keys.remove(contact.favoriteKey) == nil { keys.insert(contact.favoriteKey) }
+        updated.favoriteContacts = keys
+        do {
+            try LocalVault.saveData(updated, using: pairing.cacheKey)
+            data = updated
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private func flushSMSRead() {
         guard status == .connected, smsWorkflow, smsReadRequest == nil, !syncing,
               let local = data.smsLocal, local.mirrorRead else { return }
@@ -804,6 +839,19 @@ final class RelayController: NSObject, ObservableObject {
         next.smsLocal = local
         if saveSMSData(next) { flushSMSRead() }
         if needsSync { checkForUpdates() }
+    }
+
+    private func finishContactWrite(_ id: String, status: ContactWriteStatus) {
+        guard let pending = contactWrite, pending.id == id else { return }
+        contactWriteDeadline?.invalidate()
+        contactWriteDeadline = nil
+        contactWrite = nil
+        contactWritePending = false
+        if status == .saved || status == .stale {
+            needsSync = true
+            syncNow()
+        }
+        pending.result(status)
     }
 
     private func finishSMS(_ id: String, sent: Bool, message: String) {
@@ -1267,6 +1315,10 @@ final class RelayController: NSObject, ObservableObject {
         callControl = false
         canDial = false
         canSendSMS = false
+        canWriteContacts = false
+        sharesContacts = false
+        ContactCopies.shared.pause()
+        if let pending = contactWrite { finishContactWrite(pending.id, status: .unconfirmed) }
         senderStatus = nil
         if phoneToolPending { finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
         carrierText = nil
@@ -1644,6 +1696,9 @@ final class RelayController: NSObject, ObservableObject {
             guard phoneToolCommand?.id == header.id, phoneToolCommand != nil,
                   let result = try? decoder.decode(PhoneToolsResult.self, from: payload) else { return }
             finishPhoneTool(result)
+        case "contact_result":
+            guard let id = header.id, contactWrite?.id == id else { return }
+            finishContactWrite(id, status: (try? decoder.decode(ContactWriteResult.self, from: payload))?.status ?? .unconfirmed)
         case "sms":
             var message = try decoder.decode(RelaySMS.self, from: payload)
             if message.direction == "in", message.read == nil { message.read = false }
@@ -1742,6 +1797,12 @@ final class RelayController: NSObject, ObservableObject {
             if smsWorkflow && capabilities.texts == true && data.smsWorkflow != true { needsSync = true }
             smsStatusLookup = capabilities.sms_status == true
             if smsStatusLookup, smsChecking, let id = smsRequest { send(type: "sms_status", id: id) }
+            sharesContacts = capabilities.contacts == true
+            canWriteContacts = sharesContacts && capabilities.contact_write == true
+            if !canWriteContacts, let pending = contactWrite {
+                finishContactWrite(pending.id, status: .unconfirmed)
+            }
+            if capabilities.contacts == false { ContactCopies.shared.stop() }
             receivedCapabilities = true
             if let texts = capabilities.texts {
                 let contacts = capabilities.contacts ?? sharing?.contacts ?? false
@@ -2072,6 +2133,8 @@ final class RelayController: NSObject, ObservableObject {
             guard stage.started, stage.contacts.count + rows.count <= 5_000,
                   rows.allSatisfy({ validID($0.id) && $0.name.utf8.count <= 512 &&
                       $0.numbers.count <= 32 &&
+                      ($0.contactKey == nil || Self.validContactDigest($0.contactKey)) &&
+                      ($0.revision == nil || Self.validContactDigest($0.revision)) &&
                       $0.numbers.allSatisfy { $0.utf8.count <= 256 }
                   }) else { throw WireError.malformed }
             stage.contacts.append(contentsOf: rows)
@@ -2130,6 +2193,7 @@ final class RelayController: NSObject, ObservableObject {
                         if updateContacts { indexContacts() }
                     }
                 }
+                if sharesContacts { ContactCopies.shared.refresh(from: data.contacts) }
                 if more {
                     needsSync = true
                 } else {
@@ -2147,6 +2211,10 @@ final class RelayController: NSObject, ObservableObject {
             break
         }
         armSyncDeadline()
+    }
+
+    private static func validContactDigest(_ value: String?) -> Bool {
+        value?.utf8.count == 64 && value?.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } == true
     }
 
     private func validID(_ id: String) -> Bool {

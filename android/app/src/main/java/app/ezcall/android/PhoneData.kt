@@ -3,7 +3,6 @@ package app.ezcall.android
 import android.Manifest.permission
 import android.content.Context
 import android.content.pm.PackageManager
-import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,7 +15,8 @@ internal enum class Feature(val title: Int, val permissions: Array<String>) {
     CONTROL(R.string.s_call_control, arrayOf(permission.ANSWER_PHONE_CALLS, permission.CALL_PHONE)),
     SMS(R.string.s_text_messages, arrayOf(permission.READ_SMS, permission.RECEIVE_SMS)),
     SEND_SMS(R.string.s_send_from_receiving, arrayOf(permission.SEND_SMS)),
-    CONTACTS(R.string.ez_contacts, arrayOf(permission.READ_CONTACTS));
+    CONTACTS(R.string.ez_contacts, arrayOf(permission.READ_CONTACTS)),
+    CONTACT_WRITE(R.string.s_contact_write, arrayOf(permission.WRITE_CONTACTS));
 
     val needsCallAlerts get() = this == CALLER || this == CONTROL
 
@@ -24,7 +24,9 @@ internal enum class Feature(val title: Int, val permissions: Array<String>) {
         context.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean(name, false)
 
     fun allow(context: Context, enabled: Boolean) {
-        context.getSharedPreferences("sharing", Context.MODE_PRIVATE).edit().putBoolean(name, enabled).apply()
+        context.getSharedPreferences("sharing", Context.MODE_PRIVATE).edit().putBoolean(name, enabled).apply {
+            if (this@Feature == CONTACTS && !enabled) putBoolean(CONTACT_WRITE.name, false)
+        }.apply()
         if (this == SEND_SMS && !enabled) runCatching { SenderSmsOutbox(context).revokePending() }
     }
 
@@ -53,7 +55,7 @@ internal class PhoneData(private val context: Context) {
             }
         }
         if (Feature.CONTACTS.active(context)) {
-            val contacts = readContacts()
+            val contacts = SenderContacts(context).snapshot()
             if (since == null) {
                 batch("contacts_batch", id, contacts, result)
             } else {
@@ -71,28 +73,6 @@ internal class PhoneData(private val context: Context) {
         }
         result.add(end)
         return result
-    }
-
-    private fun readContacts(): List<JSONObject> {
-        data class Entry(val name: String, val numbers: MutableSet<String> = linkedSetOf())
-        val contacts = linkedMapOf<String, Entry>()
-        context.contentResolver.query(
-            Phone.CONTENT_URI,
-            arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER),
-            null, null, "${Phone.CONTACT_ID} ASC"
-        )?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getString(0) ?: continue
-                if (id !in contacts && contacts.size == 5_000) break
-                val number = cursor.getString(2).orEmpty().limitText(80).trim()
-                if (number.isEmpty()) continue
-                val entry = contacts.getOrPut(id) { Entry(cursor.getString(1).orEmpty().limitText(160)) }
-                if (entry.numbers.size < 24) entry.numbers.add(number)
-            }
-        } ?: error("Contacts provider unavailable")
-        return contacts.map { (id, contact) ->
-            JSONObject().put("id", id).put("name", contact.name).put("numbers", JSONArray(contact.numbers.sorted()))
-        }
     }
 
     private fun batch(type: String, id: String, items: List<JSONObject>, result: MutableList<JSONObject>) {

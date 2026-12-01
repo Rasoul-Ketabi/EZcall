@@ -19,43 +19,43 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show matching iPhone contacts on the keypad and find people you ask Siri to call."
+            "value": "Show matching iPhone contacts, find people for Siri calls, and let you copy shared contacts to the EasyCall group."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "مخاطبان منطبق آیفون را در شماره‌گیر نشان دهید و افرادی را پیدا کنید که از Siri می‌خواهید با آن‌ها تماس بگیرد."
+            "value": "مخاطبان آیفون را برای شماره‌گیری و تماس با سیری پیدا کنید و در صورت تمایل، مخاطبان اشتراکی را در گروه EasyCall کپی کنید."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اعرض جهات اتصال iPhone المطابقة في لوحة الأرقام، واعثر على الأشخاص الذين تطلب من Siri الاتصال بهم."
+            "value": "اعرض جهات الاتصال المطابقة، واعثر على الأشخاص لإجراء مكالمات Siri، وانسخ جهات الاتصال المشتركة اختياريًا إلى مجموعة EasyCall."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra contactos coincidentes del iPhone en el teclado y encuentra a las personas a las que le pides a Siri que llame."
+            "value": "Muestra contactos coincidentes, busca personas para llamadas con Siri y permite copiar los contactos compartidos al grupo EasyCall."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affichez les contacts iPhone correspondants sur le clavier et retrouvez les personnes que vous demandez à Siri d’appeler."
+            "value": "Affichez les contacts correspondants, trouvez des personnes à appeler avec Siri et copiez les contacts partagés dans le groupe EasyCall si vous le souhaitez."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra i contatti iPhone corrispondenti nel tastierino e trova le persone che chiedi a Siri di chiamare."
+            "value": "Mostra i contatti corrispondenti, trova le persone da chiamare con Siri e consenti la copia dei contatti condivisi nel gruppo EasyCall."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tuş takımında eşleşen iPhone kişilerini gösterin ve Siri’den aramasını istediğiniz kişileri bulun."
+            "value": "Eşleşen kişileri görün, Siri aramaları için kişi bulun ve paylaşılan kişileri isteğe bağlı olarak EasyCall grubuna kopyalayın."
           }
         }
       }

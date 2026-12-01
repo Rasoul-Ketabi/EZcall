@@ -164,6 +164,9 @@ open class ReceiverActivity : AppCompatActivity() {
     private var smsFilter = ""
     private var selectingSms = false
     private val selectedSmsThreads = mutableSetOf<String>()
+    private lateinit var contactTools: View
+    private var contactQuery = ""
+    private var favoriteContactsOnly = false
     private lateinit var createAction: ExtendedFloatingActionButton
     private lateinit var list: ListView
     private lateinit var emptyPanel: LinearLayout
@@ -237,6 +240,8 @@ open class ReceiverActivity : AppCompatActivity() {
         support = Support(this)
         pairKey = PairKey(this)
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
+        contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
+        favoriteContactsOnly = savedInstanceState?.getBoolean("favoriteContactsOnly") == true
         awaitingPair = savedInstanceState?.getBoolean("awaitingPair") == true
         setupAlerts = savedInstanceState?.getBoolean("setupAlerts") == true
         nearbyDenied = savedInstanceState?.getBoolean("nearbyDenied") == true
@@ -441,10 +446,33 @@ open class ReceiverActivity : AppCompatActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         header.addView(featureStatus, fullWidth(bottom = 8))
+        contactTools = column().apply {
+            addView(contactField(getString(R.string.r_contact_search), InputType.TYPE_CLASS_TEXT).apply {
+                editText?.apply {
+                    setSingleLine()
+                    setText(contactQuery)
+                    doAfterTextChanged {
+                        contactQuery = it.toString().trim()
+                        renderRows()
+                    }
+                }
+            }, fullWidth())
+            addView(MaterialSwitch(this@ReceiverActivity).apply {
+                setText(R.string.r_contact_favorites)
+                isChecked = favoriteContactsOnly
+                minimumHeight = dp(48)
+                setOnCheckedChangeListener { _, checked ->
+                    favoriteContactsOnly = checked
+                    renderRows()
+                }
+            }, fullWidth(bottom = 8))
+        }
+        header.addView(contactTools, fullWidth())
         emptyPanel = buildEmptyPanel()
         adapter = Rows()
         list = ListView(this@ReceiverActivity).apply {
             clipToPadding = false
+            itemsCanFocus = true
             isVerticalScrollBarEnabled = false
             divider = null
             addHeaderView(header, null, false)
@@ -576,6 +604,8 @@ open class ReceiverActivity : AppCompatActivity() {
         if (this is IncomingCallActivity) return
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
+        outState.putString("contactQuery", contactQuery)
+        outState.putBoolean("favoriteContactsOnly", favoriteContactsOnly)
         outState.putIntArray("scrollPositions", scrollPositions)
         outState.putIntArray("scrollOffsets", scrollOffsets)
         outState.putBoolean("settings", settingsBack.isEnabled)
@@ -666,7 +696,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val action = when (activeTab) {
             Destination.MESSAGES -> R.string.r_new_sms
             Destination.CALLS -> R.string.r_new_call
-            Destination.CONTACTS -> 0
+            Destination.CONTACTS -> if (state.canWriteContacts) R.string.r_contact_add else 0
         }
         val reason = when {
             action == 0 || !state.connected -> 0
@@ -678,7 +708,8 @@ open class ReceiverActivity : AppCompatActivity() {
             else -> 0
         }
         createAction.visibility = visible(action != 0 && state.connected && (activeTab != Destination.CALLS || state.inCall == null))
-        createAction.isEnabled = action != 0
+        createAction.isEnabled = action != 0 && (activeTab != Destination.CONTACTS || !state.contactPending)
+        contactTools.isVisible = activeTab == Destination.CONTACTS
         if (action != 0 && createAction.text != getString(action)) {
             createAction.setText(action)
             createAction.setIconResource(activeTab.icon)
@@ -686,8 +717,12 @@ open class ReceiverActivity : AppCompatActivity() {
         updateListPadding()
         featureStatus.isVisible = createAction.isVisible && reason != 0
         if (featureStatus.isVisible) featureStatus.updateText(getString(reason))
-        emptyDetail.updateText(getString(if (state.syncing && activeTab != Destination.CALLS) R.string.r_sync_progress
-            else activeTab.emptyDetail))
+        emptyDetail.updateText(getString(when {
+            activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly) ->
+                R.string.r_contact_no_matches_detail
+            state.syncing && activeTab != Destination.CALLS -> R.string.r_sync_progress
+            else -> activeTab.emptyDetail
+        }))
 
         if (listData === state.data && listAttempts === state.attempts && renderedTab == activeTab) return
         listData = state.data
@@ -1247,12 +1282,15 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }
             }
-            Destination.CONTACTS -> state.data.contacts.map { contact ->
+            Destination.CONTACTS -> state.data.contacts.asSequence().filter { contact ->
+                (!favoriteContactsOnly || contact.favoriteKey in state.data.favoriteContacts) &&
+                    contact.matches(contactQuery)
+            }.sortedByDescending { it.favoriteKey in state.data.favoriteContacts }.map { contact ->
                 val title = contact.name.ifBlank { receiverNumberDisplay(contact.numbers.firstOrNull().orEmpty()) }
                 Row(title, contact.numbers.joinToString(" · ", transform = ::receiverNumberDisplay), "", R.drawable.ic_contacts) {
                     contactActions(contact)
                 }
-            }
+            }.toList()
             Destination.CALLS -> state.data.calls.map { call ->
                 val title = state.data.name(call.address, getString(R.string.r_unknown))
                 val detail = call.address.takeUnless { it == title || it.isBlank() }?.let(::receiverNumberDisplay).orEmpty()
@@ -1269,9 +1307,19 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
             }
         }
-        emptyTitle.text = getString(if (activeTab == Destination.MESSAGES && smsFilter.isNotEmpty())
-            R.string.sms_no_match else activeTab.emptyTitle)
-        if (activeTab == Destination.MESSAGES && smsFilter.isNotEmpty()) emptyDetail.text = ""
+        val filtersActive = activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly)
+        val smsFilterActive = activeTab == Destination.MESSAGES && smsFilter.isNotEmpty()
+        emptyTitle.setText(when {
+            filtersActive -> R.string.r_contact_no_matches
+            smsFilterActive -> R.string.sms_no_match
+            else -> activeTab.emptyTitle
+        })
+        if (smsFilterActive) emptyDetail.text = ""
+        else emptyDetail.setText(when {
+            filtersActive -> R.string.r_contact_no_matches_detail
+            activeTab == Destination.CONTACTS && state.syncing -> R.string.r_sync_progress
+            else -> activeTab.emptyDetail
+        })
         emptyIcon.setImageResource(activeTab.icon)
         emptyPanel.visibility = visible(rows.isEmpty())
         adapter.update(rows)
@@ -1706,18 +1754,26 @@ open class ReceiverActivity : AppCompatActivity() {
         when (activeTab) {
             Destination.CALLS -> dial()
             Destination.MESSAGES -> compose()
-            Destination.CONTACTS -> Unit
+            Destination.CONTACTS -> editReceiverContact(null)
         }
     }
 
     private fun contactActions(contact: ReceivedContact) {
-        if (contact.numbers.size == 1) numberActions(contact.numbers.first(), contact.name)
-        else if (contact.numbers.isNotEmpty()) {
-            MaterialAlertDialogBuilder(this).setTitle(contact.name)
-                .setItems(contact.numbers.map(::receiverNumberDisplay).toTypedArray()) { _, index ->
-                    numberActions(contact.numbers[index], contact.name)
-                }.show()
+        val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
+            R.string.r_contact_unfavorite else R.string.r_contact_favorite
+        val numbers = contact.numbers.map { number ->
+            receiverNumberDisplay(number) to { numberActions(number, contact.name) }
         }
+        val actions = numbers + listOf(getString(favorite) to {
+            if (ReceiverService.current?.favoriteContact(contact) != true) {
+                MaterialAlertDialogBuilder(this).setMessage(R.string.r_contact_failed)
+                    .setPositiveButton(android.R.string.ok, null).show()
+            }
+            Unit
+        }) + listOfNotNull((getString(R.string.r_contact_edit) to { editReceiverContact(contact) })
+            .takeIf { state.canWriteContacts && contact.revision != null && !state.contactPending })
+        MaterialAlertDialogBuilder(this).setTitle(contact.name.ifBlank { getString(R.string.ez_contacts) })
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }.show()
     }
 
     private fun numberActions(number: String, name: String?) {

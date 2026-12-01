@@ -81,6 +81,7 @@ struct EzcallApp: App {
 
     private func scenePhaseChanged(_ phase: ScenePhase) {
         if phase == .active {
+            ContactCopies.shared.resumeCleanup()
             relay.becameActive()
             dialRecentIfReady()
             openSMSNotificationIfReady()
@@ -1352,6 +1353,23 @@ private struct ContactsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var phoneContacts: [RelayContact] = []
     @State private var selectedContact: ContactRoute?
+    @State private var contactsSearch = ""
+    @State private var favoritesOnly = false
+    @State private var editing: EditRoute?
+    @State private var importing = false
+    @State private var importReview: ImportRoute?
+    @State private var importSelection: [RelayContact]?
+    @State private var contactNotice = false
+
+    private struct EditRoute: Identifiable {
+        let id = UUID()
+        var contact: RelayContact?
+    }
+
+    private struct ImportRoute: Identifiable {
+        let id = UUID()
+        let contacts: [RelayContact]
+    }
 
     private struct ContactRoute: Hashable {
         let id: String
@@ -1364,12 +1382,17 @@ private struct ContactsView: View {
     }
 
     private var contacts: [RelayContact] { phoneContacts + relay.data.contacts }
+    private var query: String { searchesCalls ? search : contactsSearch }
+    private var favorites: Set<String> { relay.data.favoriteContacts ?? [] }
+
+    private func isFavorite(_ contact: RelayContact) -> Bool {
+        !contact.id.hasPrefix("iphone:") && favorites.contains(contact.favoriteKey)
+    }
 
     private var visibleContacts: [RelayContact] {
-        if search.isEmpty { return contacts }
         return contacts.filter { contact in
-            contact.name.localizedCaseInsensitiveContains(search) ||
-            contact.numbers.contains { $0.localizedCaseInsensitiveContains(search) }
+            (!favoritesOnly || isFavorite(contact)) &&
+                ContactRules.matches(name: contact.name, numbers: contact.numbers, query: query)
         }
     }
 
@@ -1385,7 +1408,31 @@ private struct ContactsView: View {
                     if !Task.isCancelled { phoneContacts = fetched }
                 }
         } else {
-            contactList
+            contactList.searchable(text: $contactsSearch, prompt: "Search Contacts")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Toggle("Favorites Only", isOn: $favoritesOnly)
+                            if relay.canWriteContacts {
+                                Button("Add Contact on Sender", systemImage: "person.badge.plus") {
+                                    editing = EditRoute()
+                                }
+                                Button("Import from iPhone", systemImage: "square.and.arrow.up") { importing = true }
+                            } else if relay.isPaired {
+                                Text(ContactWriteStatus.denied.message)
+                            }
+                        } label: {
+                            Label("Contact Options", systemImage: favoritesOnly ? "star.circle.fill" : "ellipsis.circle")
+                        }
+                    }
+                }
+                .sheet(isPresented: $importing, onDismiss: reviewImportSelection) {
+                    ContactImportPicker { contacts in
+                        importSelection = contacts
+                        importing = false
+                    }
+                }
+                .sheet(item: $importReview) { ContactImportReview(relay: relay, selected: $0.contacts) }
         }
     }
 
@@ -1395,7 +1442,8 @@ private struct ContactsView: View {
             relay.name(for: $0.address).localizedCaseInsensitiveContains(search)
                 || $0.address.localizedCaseInsensitiveContains(search)
         }.sorted { $0.date > $1.date } : []
-        let sections = Dictionary(grouping: visible) { contact in
+        let starred = visible.filter(isFavorite)
+        let sections = Dictionary(grouping: visible.filter { !isFavorite($0) }) { contact in
             guard let initial = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
                     .folding(options: .diacriticInsensitive, locale: .current).first, initial.isLetter else { return "#" }
             return String(initial).uppercased(with: .current)
@@ -1429,6 +1477,7 @@ private struct ContactsView: View {
                     }
                 }
             } else {
+                if !starred.isEmpty { Section("Favorites") { ForEach(starred, content: contactRow) } }
                 ForEach(initials, id: \.self) { initial in
                     let section = Section(initial) {
                         ForEach(sections[initial, default: []], content: contactRow)
@@ -1450,9 +1499,12 @@ private struct ContactsView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if !searchesCalls && relay.data.contacts.isEmpty {
+            if !searchesCalls && relay.data.contacts.isEmpty && !favoritesOnly && query.isEmpty {
                 EzcallEmptyState("No Contacts", systemImage: "person.crop.circle",
                     description: Text("Contacts shared from your Android will appear here."))
+            } else if !searchesCalls && visible.isEmpty && (favoritesOnly || !query.isEmpty) {
+                ContentUnavailableView("No Matching Contacts", systemImage: "magnifyingglass",
+                    description: Text("Change the search or turn off Favorites Only."))
             } else if searchesCalls && !search.isEmpty && visible.isEmpty && matchingCalls.isEmpty {
                 EzcallEmptyState.search(text: search)
             }
@@ -1463,7 +1515,22 @@ private struct ContactsView: View {
             if let contact = contacts.first(where: { $0.id == route.id }) {
                 ContactCard(relay: relay, name: contact.name.isEmpty ? nil : contact.name,
                             numbers: Array(Set(contact.numbers)).sorted())
+                    .toolbar {
+                        if !contact.id.hasPrefix("iphone:") {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Menu {
+                                    contactActions(contact)
+                                } label: { Label("Contact Options", systemImage: "ellipsis.circle") }
+                            }
+                        }
+                    }
+            } else {
+                ContentUnavailableView("Contact Unavailable", systemImage: "person.crop.circle")
             }
+        }
+        .sheet(item: $editing) { ContactEditor(relay: relay, original: $0.contact) }
+        .alert("Couldn’t save the contact change. Try again.", isPresented: $contactNotice) {
+            Button("OK", role: .cancel) {}
         }
         .refreshable { await relay.refresh() }
     }
@@ -1476,11 +1543,32 @@ private struct ContactsView: View {
                 Avatar(name: contact.name, size: 46)
                 Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if isFavorite(contact) {
+                    Image(systemName: "star.fill").foregroundStyle(.tint).accessibilityLabel("Favorite")
+                }
             }
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { if !contact.id.hasPrefix("iphone:") { contactActions(contact) } }
+    }
+
+    @ViewBuilder
+    private func contactActions(_ contact: RelayContact) -> some View {
+        Button(isFavorite(contact) ? LocalizedStringKey("Remove from Favorites") : LocalizedStringKey("Add to Favorites"),
+               systemImage: isFavorite(contact) ? "star.slash" : "star") {
+            if !relay.favoriteContact(contact) { contactNotice = true }
+        }
+        if relay.canWriteContacts && contact.revision != nil && contact.simulated != true {
+            Button("Edit Contact on Sender", systemImage: "pencil") { editing = EditRoute(contact: contact) }
+        }
+    }
+
+    private func reviewImportSelection() {
+        guard let contacts = importSelection else { return }
+        importSelection = nil
+        if !contacts.isEmpty { importReview = ImportRoute(contacts: contacts) }
     }
 }
 
@@ -1617,6 +1705,8 @@ private struct RelaySettings: View {
                     Text("SMS history is imported once and stays on this iPhone. ezcall automatically checks for missed messages and contact changes when Android is nearby.")
                 }
             }
+
+            ContactCopiesSettings(relay: relay)
 
             Section {
                 LabeledContent("Answer and Decline") { Text(LocalizedStringKey(relay.callControl ? "On" : "Off")) }
