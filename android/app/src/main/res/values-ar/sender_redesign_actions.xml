@@ -6,7 +6,7 @@
     <string name="s_redesign_switch_normal">غيّر وضع المكالمة من تلقائي إلى عادي.</string>
     <string name="s_redesign_change_mode">تغيير وضع المكالمة</string>
     <string name="s_redesign_report_telegram">شارك سجل الصوت معنا على تيليغرام.</string>
-    <string name="s_redesign_pairing_nearby">أبقِ الهاتفين قريبين والبلوتوث قيد التشغيل.</string>
+    <string name="s_redesign_pairing_nearby">بلوتوث مفعّل · الهاتفان قريبان</string>
     <string name="s_redesign_messages_contacts">الرسائل وجهات الاتصال</string>
     <string name="s_redesign_carrier_charges">قد يفرض مشغّل الشبكة رسومًا.</string>
     <string name="s_redesign_open_android_settings">فتح إعدادات Android</string>

@@ -59,9 +59,9 @@
     <string name="ez_tools_alarm_muted">Turn up the alarm volume on the sending phone.</string>
     <string name="ez_tools_alarm_dnd">Do Not Disturb may silence the sound. Check the sending phone.</string>
     <string name="ez_tools_unconfirmed">Result unconfirmed. Check the sending phone before retrying.</string>
-    <string name="s_tools_allow">Allow Phone Tools</string>
+    <string name="s_tools_allow">Tools</string>
     <string name="s_tools_allow_detail">Let the paired receiver send carrier codes, play the alarm sound and change the ringer mode.</string>
-    <string name="s_radios_allow">Allow remote radio controls</string>
+    <string name="s_radios_allow">Network</string>
     <string name="s_radios_allow_detail">Share SIM and signal status. Let the paired receiver change the data SIM, preferred network, Bluetooth tethering and airplane mode.</string>
     <string name="s_tools_permissions">Phone permissions</string>
     <string name="s_tools_permissions_detail">Allow SIM status and carrier code access for the tools you enabled.</string>

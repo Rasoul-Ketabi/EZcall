@@ -58,9 +58,9 @@
     <string name="ez_tools_alarm_muted">صدای زنگ هشدار را در گوشی فرستنده بالا ببرید.</string>
     <string name="ez_tools_alarm_dnd">حالت مزاحم نشوید ممکن است صدا را قطع کند. گوشی فرستنده را بررسی کنید.</string>
     <string name="ez_tools_unconfirmed">نتیجه تأیید نشد. قبل از تلاش دوباره، گوشی فرستنده را بررسی کنید.</string>
-    <string name="s_tools_allow">اجازهٔ ابزارهای گوشی</string>
+    <string name="s_tools_allow">ابزارها</string>
     <string name="s_tools_allow_detail">گیرندهٔ جفت‌شده می‌تواند کد اپراتور بفرستد، صدای هشدار را پخش کند و حالت زنگ را تغییر دهد.</string>
-    <string name="s_radios_allow">اجازهٔ کنترل شبکه از راه دور</string>
+    <string name="s_radios_allow">شبکه</string>
     <string name="s_radios_allow_detail">وضعیت سیم‌کارت و آنتن را به اشتراک بگذارید و به گیرندهٔ جفت‌شده اجازه دهید سیم اینترنت، شبکهٔ ترجیحی، اینترنت بلوتوث و حالت هواپیما را تغییر دهد.</string>
     <string name="s_tools_permissions">مجوزهای تلفن</string>
     <string name="s_tools_permissions_detail">برای ابزارهایی که فعال کرده‌اید، دسترسی به وضعیت سیم‌کارت و کد اپراتور را بدهید.</string>

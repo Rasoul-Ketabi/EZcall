@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_sender_network_group">Network</string>
-    <string name="s_sender_network_allow">Allow Remote Network Control</string>
+    <string name="s_sender_network_allow">Internet</string>
     <string name="s_sender_network_help">The paired phone can toggle mobile data and hotspot or turn off Wi-Fi. Requires call audio to be running.</string>
 </resources>

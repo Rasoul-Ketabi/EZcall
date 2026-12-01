@@ -891,7 +891,7 @@ class MainActivity : AppCompatActivity() {
         panel.addView(groupLabel(R.string.s_sender_network_group), space(top = 12))
         val title = getString(R.string.s_sender_network_allow)
         val summary = getString(R.string.s_sender_network_help)
-        panel.addView(surfaceCard(sharingToggle(title, summary, enabled = !applying,
+        panel.addView(surfaceCard(sharingToggle(title, summary, visibleSummary = null, enabled = !applying,
             checked = SenderNetworkControl.allowed(this)) {
             SenderNetworkControl.allow(this, it)
             RelayState.refreshSharing?.invoke()
@@ -900,13 +900,13 @@ class MainActivity : AppCompatActivity() {
         val radiosAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
         panel.addView(surfaceCard(stack().apply {
             addView(sharingToggle(getString(R.string.s_tools_allow), getString(R.string.s_tools_allow_detail),
-                enabled = !applying, checked = toolsAllowed) {
+                visibleSummary = null, enabled = !applying, checked = toolsAllowed) {
                 SenderPhoneTools.allow(this@MainActivity, SenderPhoneTools.PHONE, it)
                 refreshPhoneToolsPermissions()
             }, space())
             addView(divider(), space())
             addView(sharingToggle(getString(R.string.s_radios_allow), getString(R.string.s_radios_allow_detail),
-                enabled = !applying, checked = radiosAllowed) {
+                visibleSummary = null, enabled = !applying, checked = radiosAllowed) {
                 SenderPhoneTools.allow(this@MainActivity, SenderPhoneTools.RADIOS, it)
                 refreshPhoneToolsPermissions()
             }, space())

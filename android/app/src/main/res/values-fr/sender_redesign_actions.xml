@@ -6,7 +6,7 @@
     <string name="s_redesign_switch_normal">Passez du mode d’appel Automatique au mode Normal.</string>
     <string name="s_redesign_change_mode">Changer le mode d’appel</string>
     <string name="s_redesign_report_telegram">Partagez le journal avec nous sur Telegram.</string>
-    <string name="s_redesign_pairing_nearby">Gardez les deux téléphones proches et le Bluetooth activé.</string>
+    <string name="s_redesign_pairing_nearby">Bluetooth activé · Téléphones proches</string>
     <string name="s_redesign_messages_contacts">Messages et contacts</string>
     <string name="s_redesign_carrier_charges">Des frais d’opérateur peuvent s’appliquer.</string>
     <string name="s_redesign_open_android_settings">Ouvrir les paramètres Android</string>

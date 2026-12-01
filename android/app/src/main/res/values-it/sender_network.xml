@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_sender_network_group">Rete</string>
-    <string name="s_sender_network_allow">Consenti il controllo remoto della rete</string>
+    <string name="s_sender_network_allow">Internet</string>
     <string name="s_sender_network_help">Il telefono abbinato può attivare o disattivare dati mobili e hotspot e spegnere il Wi-Fi. L’audio chiamate deve essere attivo.</string>
+    <string name="s_tools_allow">Strumenti</string>
+    <string name="s_radios_allow">Rete</string>
 </resources>
