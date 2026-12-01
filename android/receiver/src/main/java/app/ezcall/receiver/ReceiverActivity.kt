@@ -53,6 +53,8 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import app.ezcall.android.PairKey
 import app.ezcall.android.Support
+import app.ezcall.android.UpdatePrompt
+import app.ezcall.android.UpdateRole
 import app.ezcall.android.AudioWaveformView
 import app.ezcall.android.languageName
 import app.ezcall.android.appearanceName
@@ -105,6 +107,7 @@ internal fun receiverConnectionAction(nearbyGranted: Boolean, bluetoothEnabled: 
 }
 
 open class ReceiverActivity : AppCompatActivity() {
+    private val appUpdates by lazy { UpdatePrompt(this, UpdateRole.RECEIVER) }
     private val state get() = ReceiverState
     private lateinit var support: Support
     private lateinit var pairKey: PairKey
@@ -1247,6 +1250,9 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
+                addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
+                    appUpdates.check()
+                }.apply { updateDetail(getString(R.string.ez_update_detail)) })
                 addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
                     opensPage = true, click = ::shareCallAudioReport))
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,

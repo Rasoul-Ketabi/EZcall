@@ -68,6 +68,7 @@ import rikka.shizuku.Shizuku
 
 @SuppressLint("MissingPermission")
 class MainActivity : AppCompatActivity() {
+    private val appUpdates by lazy { UpdatePrompt(this, UpdateRole.SENDER) }
     private lateinit var support: Support
     private lateinit var screen: LinearLayout
     private lateinit var toolbar: MaterialToolbar
@@ -767,10 +768,7 @@ class MainActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
             }), space(top = 10))
         }
-        panel.addView(settingsRow(R.drawable.ic_sender_update, getString(R.string.s_redesign_updates),
-            getString(R.string.s_redesign_updates_detail)) {
-            openWeb("https://github.com/ehsatn/EZcall/releases/latest")
-        }.view, space(top = 10))
+        panel.addView(appUpdateRow().view, space(top = 10))
         panel.addView(divider(0), space())
         panel.addView(settingsRow(R.drawable.ic_support, getString(R.string.s_audio_report),
             getString(R.string.s_redesign_report_telegram), action = ::sendAudioReport).view, space())
@@ -806,11 +804,6 @@ class MainActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
             addView(body(getString(R.string.s_redesign_pairing_nearby)).apply { gravity = Gravity.CENTER })
         }, space(top = 32))
-    }
-
-    private fun openWeb(url: String) {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-            .onFailure { alert(getString(R.string.ez_support_no_browser)) }
     }
 
     private fun cancelGuidePairing() {
@@ -1328,7 +1321,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.s_reopen_guide), action = ::openGuide)
         val audio = settingsRow(R.drawable.ic_headset, getString(R.string.s_call_audio),
             getString(R.string.s_ui_settings_audio)) { showDetail(Detail.SETTINGS_AUDIO) }
-        content.addView(settingsGroup(language, appearance, guide, audio), space(top = 8))
+        content.addView(settingsGroup(language, appearance, guide, audio, appUpdateRow()), space(top = 8))
         content.addView(groupLabel(R.string.s_relay), space(top = 18))
         val notifications = settingsRow(R.drawable.ic_notifications, getString(R.string.s_relay_notifications), "") {
             showDetail(Detail.NOTIFICATIONS)
@@ -1343,6 +1336,9 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.ez_support_optional), action = ::openSupport)), space(top = 16))
         renderSettingsStatus()
     }
+
+    private fun appUpdateRow() = settingsRow(R.drawable.ic_sender_update, getString(R.string.ez_update_check),
+        getString(R.string.ez_update_detail)) { appUpdates.check() }
 
     private fun renderPermissionPage(icon: Int, title: Int, description: Int, action: () -> Unit) {
         focusedHeading(getString(title), getString(description), top = 12)

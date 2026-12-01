@@ -5,8 +5,6 @@
     <string name="s_redesign_cant_hear">صدای طرف مقابل را نمی‌شنوید؟</string>
     <string name="s_redesign_switch_normal">حالت تماس را از خودکار به عادی تغییر دهید.</string>
     <string name="s_redesign_change_mode">تغییر حالت تماس</string>
-    <string name="s_redesign_updates">بررسی به‌روزرسانی‌ها</string>
-    <string name="s_redesign_updates_detail">ایزی‌کال و اندروید را به‌روز نگه دارید.</string>
     <string name="s_redesign_report_telegram">گزارش را در تلگرام با ما به اشتراک بگذارید.</string>
     <string name="s_redesign_pairing_nearby">دو گوشی را نزدیک هم نگه دارید و بلوتوث را روشن بگذارید.</string>
     <string name="s_redesign_messages_contacts">پیام‌ها و مخاطبان</string>

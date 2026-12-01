@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="ez_update_title">App updates</string>
+    <string name="ez_update_check">Check for app updates</string>
+    <string name="ez_update_detail">Find the latest version on GitHub.</string>
+    <string name="ez_update_checking">Checking GitHub for updates…</string>
+    <string name="ez_update_current">This app is up to date.</string>
+    <string name="ez_update_available">Version %1$s is available. Download and verify the update?</string>
+    <string name="ez_update_download">Download</string>
+    <string name="ez_update_downloading">Downloading and verifying the update…</string>
+    <string name="ez_update_unavailable">GitHub did not provide a verifiable update for this app. Try again later.</string>
+    <string name="ez_update_network">Could not reach GitHub or finish the download. Check your connection and try again.</string>
+    <string name="ez_update_invalid">The download failed verification. No update was installed.</string>
+    <string name="ez_update_signature">The APK was signed with a different key from the installed app.</string>
+    <string name="ez_update_incompatible">This update is incompatible with this Android version or device.</string>
+    <string name="ez_update_permission">Allow installs from this app in Android settings. Then return here and check again.</string>
+    <string name="ez_update_settings">Open Android settings</string>
+    <string name="ez_update_install">Open installer</string>
+    <string name="ez_update_ready">Version %1$s passed verification. Open the Android installer to review and confirm.</string>
+    <string name="ez_update_install_failed">Could not open the Android installer or settings.</string>
+</resources>
