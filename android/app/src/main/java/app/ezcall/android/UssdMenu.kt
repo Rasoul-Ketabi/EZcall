@@ -20,6 +20,8 @@ internal data class UssdMenu(
         private val bounds = Regex("\\[(\\d{1,5}),(\\d{1,5})]\\[(\\d{1,5}),(\\d{1,5})]")
         private val localCodes = setOf("*#06#", "*#07#")
 
+        fun resemblesCode(value: String) = value.endsWith('#') && (value.startsWith('*') || value.startsWith('#'))
+
         fun validCode(value: String) = code.matches(value) && value !in localCodes &&
             !value.startsWith("**04") && !value.startsWith("**05") && !value.startsWith("*#*#") &&
             !(value.startsWith("##") && value.endsWith("##"))

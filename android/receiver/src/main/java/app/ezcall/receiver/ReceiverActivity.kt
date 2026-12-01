@@ -1922,8 +1922,15 @@ open class ReceiverActivity : AppCompatActivity() {
         lateinit var updateActions: () -> Unit
         val simPicker = SimPicker(this, calls = true) { updateActions() }
         val call = button(getString(R.string.r_call), R.drawable.ic_call) {
-            val number = receiverDialNumber(input.text.toString()) ?: return@button
+            val typed = input.text.toString().trim()
             val sim = simPicker.request
+            if (PhoneToolsActivity.isCarrierCode(typed)) {
+                dialog.dismiss()
+                startActivity(Intent(this, PhoneToolsActivity::class.java).putExtra(PhoneToolsActivity.KEYPAD_CODE, typed)
+                    .apply { if (sim != null) putExtra(PhoneToolsActivity.KEYPAD_SIM, sim) })
+                return@button
+            }
+            val number = receiverDialNumber(typed) ?: return@button
             failure = null
             submitting = true
             updateActions()
@@ -1947,7 +1954,9 @@ open class ReceiverActivity : AppCompatActivity() {
                 failure = receiverNotice(state.detail).ifBlank { getString(R.string.r_dial_failed) }
             }
             val typed = input.text?.toString().orEmpty()
-            val valid = receiverDialNumber(typed) != null
+            val carrier = PhoneToolsActivity.isCarrierCode(typed)
+            val valid = carrier || receiverDialNumber(typed) != null
+            call.setText(if (carrier) R.string.ez_tools_ussd else R.string.r_call)
             title.updateText(contact?.takeIf { typed == initial } ?: getString(R.string.r_keypad))
             field.error = getString(R.string.r_incomplete_number).takeIf { typed.isNotBlank() && !valid }
             if (field.error == null) field.isErrorEnabled = false
@@ -1956,7 +1965,8 @@ open class ReceiverActivity : AppCompatActivity() {
                 !state.connected -> R.string.r_sender_disconnected
                 request != null || submitting -> R.string.r_dialing
                 state.inCall != null || state.pendingCall -> R.string.r_finish_other_call
-                !state.canDial -> R.string.r_call_control_needed
+                carrier && state.phoneTools?.optBoolean("phone_allowed") != true -> R.string.ez_tools_phone_opt_in
+                !carrier && !state.canDial -> R.string.r_call_control_needed
                 else -> 0
             }
             val status = if (reason != 0) getString(reason) else failure.orEmpty()
@@ -1965,7 +1975,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 else MaterialR.attr.colorOnSurfaceVariant))
             dialStatus.updateText(status)
             simPicker.render(reason == 0)
-            call.isEnabled = reason == 0 && valid && simPicker.canUse
+            call.isEnabled = reason == 0 && valid && (carrier || simPicker.canUse)
         }
         input.doAfterTextChanged { failure = null; updateActions() }
         updateActions()

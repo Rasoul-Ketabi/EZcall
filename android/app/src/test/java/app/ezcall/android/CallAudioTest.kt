@@ -124,12 +124,6 @@ class CallAudioTest {
     private fun android() = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
     private fun iphone() = Wire.AudioSeal(key, Wire.AudioSeal.IPHONE_TO_ANDROID, Wire.AudioSeal.ANDROID_TO_IPHONE)
 
-    @Test fun handsetMicrophoneMuteIsLimitedToTheTestedSamsungAndAndroidVersion() {
-        assertTrue(CallAudioServer.supportsHandsetMicMute("SM-A175F", 37))
-        assertFalse(CallAudioServer.supportsHandsetMicMute("SM-A175F", 36))
-        assertFalse(CallAudioServer.supportsHandsetMicMute("SM-A176B", 37))
-    }
-
     @Test fun audioPacketsMatchTheSharedFixture() {
         val sender = android()
         assertArrayEquals(first, sender.seal(payload))

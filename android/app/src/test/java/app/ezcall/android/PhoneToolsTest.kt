@@ -11,6 +11,9 @@ class PhoneToolsTest {
     @Test
     fun carrierCodesAndRepliesRejectDialStringsAndControlCharacters() {
         assertTrue(UssdMenu.validCode("*123#"))
+        assertTrue(UssdMenu.resemblesCode("*#06#"))
+        assertTrue(UssdMenu.resemblesCode("*123#"))
+        assertFalse(UssdMenu.resemblesCode("#31#5551234"))
         assertTrue(UssdMenu.validReply("1#"))
         for (invalid in listOf("112", "*#06#", "**04*1234*0000*0000#", "*#*#1234#*#*", "*123#\n", "*123#;id")) {
             assertFalse(invalid, UssdMenu.validCode(invalid))

@@ -235,13 +235,13 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val deadline = SystemClock.elapsedRealtime() + 250
                 while (lastDownlinkAt == 0L && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
                 check(streamsHealthy()) { "Telephony streams are not ready" }
-                handset.silence(mode)
+                handset.silence()
                 send(AudioBridge.ROUTE_ACTIVE, AudioBridge.tagged(next, byteArrayOf(mode.toByte())))
                 readyAt = SystemClock.elapsedRealtime()
                 readiness = next
                 watch = routeChecks.scheduleWithFixedDelay({
                     synchronized(this@CallAudioServer) {
-                        if (readiness == next && (!streamsHealthy() || probeMode() != mode)) {
+                        if (readiness == next && (!streamsHealthy() || probeMode() != mode || !handset.microphoneMuted())) {
                             mediaFailed("Android lost the call audio route.", IllegalStateException("Telephony route changed"))
                         }
                     }
@@ -673,12 +673,19 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             return AudioBridge.MODE_IN_CALL
         }
 
-        fun silence(mode: Int) {
+        fun silence() {
+            val manager = checkNotNull(audio)
+            if (!manager.isMicrophoneMute) {
+                manager.isMicrophoneMute = true
+                micMutedByRelay = true
+            }
+            check(microphoneMuted()) { "Handset microphone mute did not take effect" }
             mutePlayback()
-            if (mode == AudioBridge.MODE_REDIRECT) audio?.let(::muteMicrophone)
+            log("Handset microphone muted during call relay")
         }
 
         fun isRedirected() = redirected
+        fun microphoneMuted() = runCatching { audio?.isMicrophoneMute == true }.getOrDefault(false)
 
         fun restore() {
             val manager = audio ?: return
@@ -722,17 +729,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (savedVolume == null) lowerVolume()
         }
 
-        private fun muteMicrophone(manager: AudioManager) {
-            if (!supportsHandsetMicMute(Build.MODEL, Build.VERSION.SDK_INT)) return
-            runCatching {
-                if (manager.isMicrophoneMute) return
-                manager.isMicrophoneMute = true
-                check(manager.isMicrophoneMute) { "Microphone mute did not take effect" }
-                micMutedByRelay = true
-                log("Handset microphone muted during call redirect")
-            }.onFailure { log("Couldn't mute handset microphone: ${it.message.orEmpty()}") }
-        }
-
         private fun restoreMicrophone(manager: AudioManager) {
             if (!micMutedByRelay) return
             runCatching {
@@ -752,7 +748,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     manager.setStreamVolume(CALL_STREAM, lowest, 0)
                     savedVolume = current
                 }
-                log("Handset call volume lowered ($current -> $lowest); its microphone stays on")
+                log("Handset call volume lowered ($current -> $lowest)")
             }.onFailure { log("Couldn't lower handset call volume: ${it.message.orEmpty()}") }
         }
 
@@ -806,9 +802,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private const val STATS_FRAMES = 250 // 5 s
         private const val LOG_LINES = 150
         private val history = ArrayDeque<String>()
-
-        // shortcut: modem mute is verified on this model and Android version, expand after testing other builds.
-        internal fun supportsHandsetMicMute(model: String, sdk: Int) = model == "SM-A175F" && sdk == 37
 
         @JvmStatic
         fun main(args: Array<String>) {

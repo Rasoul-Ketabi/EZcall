@@ -29,10 +29,13 @@ internal class PhoneToolsActivity : AppCompatActivity() {
     private val state get() = ReceiverState
     private lateinit var content: LinearLayout
     private var rendered: List<Any?>? = null
+    private var keypadEntryHandled = false
+    private val keypadEntry get() = intent.getStringExtra(KEYPAD_CODE)
     private val busy get() = state.phoneToolsPending || state.networkPending
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keypadEntryHandled = savedInstanceState?.getBoolean("keypadEntryHandled") == true
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = column().apply { setBackgroundColor(tone(M.attr.colorSurface)) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -42,7 +45,7 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         root.addView(MaterialToolbar(this).apply {
-            setTitle(R.string.ez_tools_title)
+            setTitle(if (keypadEntry == null) R.string.ez_tools_title else R.string.ez_tools_ussd)
             setNavigationIcon(R.drawable.receiver_back)
             setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
             setNavigationOnClickListener { finish() }
@@ -50,6 +53,11 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         content = column().apply { setPaddingRelative(dp(16), 0, dp(16), dp(24)) }
         root.addView(ScrollView(this).apply { addView(content); isFillViewport = true })
         setContentView(root)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("keypadEntryHandled", keypadEntryHandled)
+        super.onSaveInstanceState(outState)
     }
 
     override fun onStart() {
@@ -87,6 +95,11 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             return
         }
         val lines = status.optJSONArray("lines").objects()
+        if (keypadEntry != null) {
+            if (status.optBoolean("phone_allowed")) carrierSection(status, lines)
+            else note(getString(R.string.ez_tools_phone_opt_in))
+            return
+        }
         heading(R.string.ez_tools_link)
         if (!status.optBoolean("radio_allowed")) note(getString(R.string.ez_tools_radios_opt_in))
         else {
@@ -125,7 +138,20 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                 command("ringer", JSONObject().put("mode", modes[index]))
             }
         } } else null)
+        carrierSection(status, lines)
+    }
+
+    private fun carrierSection(status: JSONObject, lines: List<JSONObject>) {
         val ussdLines = lines.filter { it.optBoolean("ussd") }
+        val typed = keypadEntry?.let { normalizedCode(it, reply = false) }
+        if (!keypadEntryHandled && !busy && typed != null && state.carrierSession == null) {
+            val preferred = intent.getIntExtra(KEYPAD_SIM, -1)
+            val line = ussdLines.firstOrNull { it.optInt("id") == preferred } ?: ussdLines.singleOrNull()
+            if (line != null) {
+                keypadEntryHandled = true
+                content.post { if (!isFinishing && !busy && state.connected) sendCode(line, typed, line.optBoolean("menu")) }
+            }
+        }
         if (ussdLines.isEmpty()) note(getString(if (status.optBoolean("ussd_permission"))
             R.string.ez_tools_no_sims else R.string.ez_tools_permission))
         if (state.carrierSession == null && ussdLines.isNotEmpty()) {
@@ -133,10 +159,8 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                 choose(R.string.ez_tools_sim, ussdLines.map { it.optString("label") }) { index ->
                     val line = ussdLines[index]
                     val sendCode: (Boolean) -> Unit = { interactive ->
-                        enterCode(if (interactive) R.string.ez_tools_menu else R.string.ez_tools_one_shot) { code ->
-                            command("ussd_send", JSONObject().put("sim", line.optInt("id"))
-                                .put("text", code).put("interactive", interactive))
-                        }
+                        enterCode(if (interactive) R.string.ez_tools_menu else R.string.ez_tools_one_shot,
+                            initial = keypadEntry.orEmpty()) { code -> sendCode(line, code, interactive) }
                     }
                     if (line.optBoolean("menu")) choose(R.string.ez_tools_ussd,
                         listOf(getString(R.string.ez_tools_one_shot), getString(R.string.ez_tools_menu))) { sendCode(it == 1) }
@@ -159,6 +183,11 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                 command("ussd_cancel", JSONObject().put("session", session))
             }
         }
+    }
+
+    private fun sendCode(line: JSONObject, code: String, interactive: Boolean) {
+        command("ussd_send", JSONObject().put("sim", line.optInt("id"))
+            .put("text", code).put("interactive", interactive))
     }
 
     private fun lineStatus(status: JSONObject, line: JSONObject) {
@@ -222,7 +251,7 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             .setNegativeButton(R.string.ez_cancel, null).show()
     }
 
-    private fun enterCode(title: Int, reply: Boolean = false, send: (String) -> Unit) {
+    private fun enterCode(title: Int, reply: Boolean = false, initial: String = "", send: (String) -> Unit) {
         val field = TextInputLayout(this, null, M.attr.textInputOutlinedStyle).apply {
             hint = getString(if (reply) R.string.ez_tools_reply else R.string.ez_tools_ussd)
         }
@@ -232,6 +261,8 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             filters = arrayOf(InputFilter.LengthFilter(32))
             setSingleLine()
             isSaveEnabled = false
+            setText(initial)
+            setSelection(text?.length ?: 0)
         }
         field.addView(input)
         val dialog = MaterialAlertDialogBuilder(this).setTitle(title)
@@ -239,10 +270,8 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             .setView(column().apply { setPaddingRelative(dp(24), dp(8), dp(24), 0); addView(field) })
             .setNegativeButton(R.string.ez_cancel, null).setPositiveButton(R.string.ez_tools_send, null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val text = input.text.toString().trim().map { char ->
-                if (char.isDigit()) char.digitToInt().digitToChar() else char
-            }.joinToString("")
-            if (!Regex(if (reply) "[0-9*#]{1,32}" else "[*#][0-9*#]{1,30}#").matches(text)) {
+            val text = normalizedCode(input.text.toString(), reply)
+            if (text == null) {
                 field.error = getString(R.string.ez_tools_invalid)
             } else {
                 send(text)
@@ -341,4 +370,23 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         "alarm_dnd" -> R.string.ez_tools_alarm_dnd
         else -> R.string.ez_tools_unconfirmed
     }
+    companion object {
+        const val KEYPAD_CODE = "carrier_code"
+        const val KEYPAD_SIM = "carrier_sim"
+        private val code = Regex("[*#][0-9*#]{1,30}#")
+        private val replyCode = Regex("[0-9*#]{1,32}")
+
+        fun isCarrierCode(value: String): Boolean {
+            val trimmed = value.trim()
+            return trimmed.endsWith('#') && (trimmed.startsWith('*') || trimmed.startsWith('#'))
+        }
+
+        private fun normalizedCode(input: String, reply: Boolean): String? {
+            val normalized = input.trim().map { char ->
+                char.digitToIntOrNull()?.digitToChar() ?: char
+            }.joinToString("")
+            return normalized.takeIf((if (reply) replyCode else code)::matches)
+        }
+    }
+
 }

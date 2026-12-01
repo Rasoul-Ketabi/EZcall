@@ -11,8 +11,10 @@ import android.provider.CallLog
 import android.telecom.Call
 import android.telecom.TelecomManager
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -57,13 +59,15 @@ internal class SenderDialerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!SenderInCallService.roleHeld(this)) { finish(); return }
+        if (!SenderInCallService.roleHeld(this) && intent.action != SHOW_RELAY_CALL) { finish(); return }
         SenderInCallService.listeners.add(listener)
+        RelayState.callAudioListeners.add(listener)
         render()
     }
 
     override fun onStop() {
         SenderInCallService.listeners.remove(listener)
+        RelayState.callAudioListeners.remove(listener)
         super.onStop()
     }
 
@@ -84,10 +88,21 @@ internal class SenderDialerActivity : AppCompatActivity() {
         screen.removeAllViews()
         val calls = SenderInCallService.calls().keys.filter { it.stateCompat != Call.STATE_DISCONNECTED }
         if (calls.isEmpty()) {
+            if (intent.action == SHOW_RELAY_CALL) {
+                val id = RelayState.handsetAudioCallId
+                if (id == null) {
+                    finish()
+                } else {
+                    text(getString(R.string.s_native_ongoing), heading = true)
+                    handsetAudioButton(id)
+                }
+                return
+            }
             text(getString(R.string.s_native_calls), heading = true)
             dialer()
         }
         if (calls.isNotEmpty()) {
+            RelayState.handsetAudioCallId?.let(::handsetAudioButton)
             calls.sortedBy { it.stateCompat != Call.STATE_RINGING }.forEach(::showCall)
             SenderInCallService.current?.let { service ->
                 val muted = service.callAudioState?.isMuted == true
@@ -205,6 +220,21 @@ internal class SenderDialerActivity : AppCompatActivity() {
         })
     }
 
+    private fun handsetAudioButton(id: String) {
+        val size = (48 * resources.displayMetrics.density).toInt()
+        val label = getString(R.string.s_use_handset_audio)
+        screen.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_headset)
+            imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary))
+            val backgroundAttribute = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, backgroundAttribute, true)
+            setBackgroundResource(backgroundAttribute.resourceId)
+            contentDescription = label
+            tooltipText = label
+            setOnClickListener { RelayState.useHandsetAudio?.invoke(id) }
+        }, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.END })
+    }
+
     private fun button(label: Int, primary: Boolean = false, action: () -> Unit) {
         val style = if (primary) com.google.android.material.R.attr.materialButtonStyle
             else com.google.android.material.R.attr.materialButtonOutlinedStyle
@@ -218,5 +248,9 @@ internal class SenderDialerActivity : AppCompatActivity() {
             }
             setOnClickListener { action() }
         })
+    }
+
+    companion object {
+        const val SHOW_RELAY_CALL = "app.ezcall.android.SHOW_RELAY_CALL"
     }
 }

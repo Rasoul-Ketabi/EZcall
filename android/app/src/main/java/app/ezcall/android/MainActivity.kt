@@ -141,8 +141,7 @@ class MainActivity : AppCompatActivity() {
     private var qrValue: String? = null
     private enum class SetupPermission(val title: Int, val description: Int) {
         NOTIFICATIONS(R.string.s_relay_notifications, R.string.s_notifications_in_status),
-        SCREEN_OFF(R.string.s_battery_action, R.string.s_battery_help),
-        OVERLAY(R.string.s_call_overlay, R.string.s_call_overlay_info)
+        SCREEN_OFF(R.string.s_battery_action, R.string.s_battery_help)
     }
 
     internal enum class Step(val title: Int, val detail: Int, val help: Int) {
@@ -193,7 +192,7 @@ class MainActivity : AppCompatActivity() {
         addingReceiver = savedInstanceState?.getBoolean("addingReceiver") == true
         showTestRun = savedInstanceState?.getBoolean("showTestRun") == true
         page = Page.entries.getOrElse(savedInstanceState?.getInt("page") ?: 0) { Page.CONNECTION }
-        detail = savedInstanceState?.getString("detail")?.let(Detail::valueOf)
+        detail = savedInstanceState?.getString("detail")?.let { saved -> Detail.entries.firstOrNull { it.name == saved } }
             ?: Detail.SETTINGS.takeIf { savedInstanceState?.getBoolean("settingsOpen") == true }
         guideFromSettings = savedInstanceState?.getBoolean("guideFromSettings") == true
         with(getPreferences(MODE_PRIVATE)) {
@@ -323,7 +322,6 @@ class MainActivity : AppCompatActivity() {
             }
             detail == Detail.REPORT -> showDetail(reportParent)
             showTestRun && (detail == Detail.SETTINGS_AUDIO || detail == null && page == Page.AUDIO) -> closeTestRun()
-            detail == Detail.OVERLAY -> showDetail(Detail.AUDIO_SETUP)
             detail in setOf(Detail.SETTINGS_AUDIO, Detail.NOTIFICATIONS, Detail.BATTERY) -> showDetail(Detail.SETTINGS)
             detail == Detail.GUIDE && step == Step.LINK -> cancelGuidePairing()
             detail == Detail.GUIDE && step == Step.AUDIO -> moveTo(Step.SHARING)
@@ -461,9 +459,6 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
             Detail.BATTERY -> renderBatteryPage()
-            Detail.OVERLAY -> renderPermissionPage(R.drawable.ic_call, R.string.s_call_overlay, R.string.s_call_overlay_info) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-            }
             Detail.REPORT -> {
                 screenHeading(R.string.s_test_report)
                 reportPanel = stack().also { content.addView(it, space(top = 12)) }
@@ -700,11 +695,9 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             if (paired || state.running) renderReceivers(panel, state)
-            renderConnectionTips(panel)
             if (!welcome) {
-                panel.addView(divider(0), space(top = 20))
                 val guideLabel = if (step != null) R.string.s_ui_resume_guide else R.string.s_guide
-                panel.addView(textButton(getString(guideLabel), ::openGuide), space(top = 2))
+                panel.addView(textButton(getString(guideLabel), ::openGuide), space(top = 16))
             }
         }
     }
@@ -717,20 +710,19 @@ class MainActivity : AppCompatActivity() {
             connected.size > 1 -> getString(R.string.s_receivers_connected, connected.size)
             else -> getString(R.string.s_redesign_connected)
         }
-        return stack().apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            minimumHeight = dp(110)
-            background = rounded(getColor(R.color.sender_hero_blue), 24)
+        val content = row().apply {
             setPaddingRelative(dp(20), dp(16), dp(20), dp(16))
-            addView(sectionTitle(title, R.style.TextAppearance_ezcall_SenderStatus).apply {
-                setTextColor(Color.WHITE)
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-            }, space())
-            if (state.tested) {
-                addView(text(getString(R.string.ez_test_passed), R.style.TextAppearance_ezcall_BodyMedium, Color.WHITE),
-                    space(top = 4))
-            }
+            addView(iconTile(R.drawable.ic_link), LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(stack().apply {
+                addView(sectionTitle(title, R.style.TextAppearance_ezcall_TitleLarge).apply {
+                    setTextColor(color(MaterialR.attr.colorOnPrimaryContainer))
+                }, space())
+                if (state.tested) addView(text(getString(R.string.ez_test_passed),
+                    R.style.TextAppearance_ezcall_BodyMedium, color(MaterialR.attr.colorOnPrimaryContainer)), space(top = 4))
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+        }
+        return surfaceCard(content, accent = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
     }
 
@@ -800,25 +792,6 @@ class MainActivity : AppCompatActivity() {
                     renderLink(RelayState.current)
                 } else alert(getString(R.string.s_erase_failed))
             }.show()
-    }
-
-    private fun renderConnectionTips(panel: LinearLayout) {
-        panel.addView(sectionTitle(getString(R.string.s_redesign_tips), R.style.TextAppearance_ezcall_TitleLarge),
-            space(top = 20))
-        if (supportsPstnCallAudio()) {
-            panel.addView(surfaceCard(stack().apply {
-                setPaddingRelative(dp(18), dp(14), dp(18), dp(16))
-                addView(sectionTitle(getString(R.string.s_redesign_cant_hear), R.style.TextAppearance_ezcall_TitleMedium)
-                    .apply { textSize = 18f }, space())
-                addView(body(getString(R.string.s_redesign_switch_normal)), space(top = 4))
-                addView(actionButton(getString(R.string.s_redesign_change_mode), ::chooseAudioMode),
-                    LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
-            }), space(top = 10))
-        }
-        panel.addView(appUpdateRow().view, space(top = 10))
-        panel.addView(divider(0), space())
-        panel.addView(settingsRow(R.drawable.ic_support, getString(R.string.s_audio_report),
-            getString(R.string.s_redesign_report_telegram), action = ::sendAudioReport).view, space())
     }
 
     private fun renderPairingCode(panel: LinearLayout, qr: String, expiresAt: Long?) {
@@ -1465,7 +1438,6 @@ class MainActivity : AppCompatActivity() {
         permissionStatus?.text = when (detail) {
             Detail.NOTIFICATIONS -> notifications
             Detail.BATTERY -> battery
-            Detail.OVERLAY -> getString(if (Settings.canDrawOverlays(this)) R.string.s_allowed else R.string.s_android_off)
             else -> null
         }
     }
@@ -1656,9 +1628,6 @@ class MainActivity : AppCompatActivity() {
                     detail = null
                     navigation.selectedItemId = Page.SHARING.ordinal + 1
                 }
-            },
-            settingsRow(R.drawable.ic_call, getString(R.string.s_call_overlay), getString(R.string.s_redesign_floating_detail)) {
-                showDetail(Detail.OVERLAY)
             }
         ), space(top = 8))
         addAudioReport(panel, display)
@@ -1967,7 +1936,6 @@ class MainActivity : AppCompatActivity() {
     private fun setupPermissionEnabled(setting: SetupPermission) = when (setting) {
         SetupPermission.NOTIFICATIONS -> notificationsEnabled()
         SetupPermission.SCREEN_OFF -> batteryExempt()
-        SetupPermission.OVERLAY -> Settings.canDrawOverlays(this)
     }
 
     private fun sharingPermissions(fromGuide: Boolean) = SharingPermissions.missing(
@@ -2021,7 +1989,6 @@ class MainActivity : AppCompatActivity() {
                 SetupPermission.SCREEN_OFF -> if (enabled) {
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
                 } else Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                SetupPermission.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, app)
             }
             renderSharing()
             if (runCatching { startActivityForResult(intent, SHARING_SETTINGS) }.isSuccess) return
@@ -2374,7 +2341,6 @@ class MainActivity : AppCompatActivity() {
         SETTINGS_AUDIO(R.string.s_call_audio),
         NOTIFICATIONS(R.string.s_relay_notifications),
         BATTERY(R.string.s_battery_action),
-        OVERLAY(R.string.s_call_overlay),
         REPORT(R.string.s_test_report),
         AUDIO_SETUP(R.string.s_ui_audio_setup_methods)
     }

@@ -17,8 +17,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
-import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -36,14 +34,8 @@ import android.telecom.VideoProfile
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
-import android.view.ContextThemeWrapper
-import android.view.Display
-import android.view.Gravity
-import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
-import com.google.android.material.R as MaterialR
-import com.google.android.material.button.MaterialButton
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
@@ -71,6 +63,14 @@ internal data class RelayState(
         var simulateCall: ((Boolean) -> Boolean)? = null
         var refreshAudio: (() -> Unit)? = null
         var refreshSharing: (() -> Unit)? = null
+        var useHandsetAudio: ((String) -> Unit)? = null
+        var handsetAudioCallId: String? = null
+            set(value) {
+                if (field == value) return
+                field = value
+                callAudioListeners.toList().forEach { it() }
+            }
+        val callAudioListeners = mutableSetOf<() -> Unit>()
         var audio: CallAudio.Status? = null
             private set
         var testCall: TestCallReport? = null
@@ -186,7 +186,6 @@ internal class RelayService : Service() {
     private var retriedAudioCall: String? = null
     private var restartAudioAfterStop = false
     private var stoppingAudio = false
-    private var callAudioOverlay: Triple<WindowManager, MaterialButton, String>? = null
     private var recoveringCall: CallRecovery? = null
     private var answeringCall: String? = null
     private var endingCall: String? = null
@@ -381,14 +380,6 @@ internal class RelayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (stopped) return START_NOT_STICKY
-        if (intent?.action == ACTION_HANDSET_AUDIO) {
-            if (!started) {
-                stopSelf(startId)
-                return START_NOT_STICKY
-            }
-            intent.data?.schemeSpecificPart?.let(::useHandsetAudio)
-            return START_STICKY
-        }
         if (started) {
             if (intent?.action == ACTION_ADD_RECEIVER) beginPairing()
             return START_STICKY
@@ -417,6 +408,7 @@ internal class RelayService : Service() {
             RelayState.forget = ::forgetPhone
             RelayState.refreshAudio = { callAudio?.connect(launch = false) }
             RelayState.refreshSharing = ::refreshSharing
+            RelayState.useHandsetAudio = ::useHandsetAudio
             snapshotSharing = readableData()
             RelayState.simulateCall = ::startAudioTest
             if (records.isEmpty() || intent?.action == ACTION_ADD_RECEIVER) beginPairing()
@@ -522,9 +514,12 @@ internal class RelayService : Service() {
         val channel = NotificationChannel("relay", ezcallContext().getString(R.string.s_relay_channel), NotificationManager.IMPORTANCE_LOW)
         channel.lockscreenVisibility = Notification.VISIBILITY_SECRET
         notifications.createNotificationChannel(channel)
-        val main = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val control = callAudioControl(connected)
-        showCallAudioOverlay(control)
+        RelayState.handsetAudioCallId = control?.id
+        val target = if (control == null) Intent(this, MainActivity::class.java)
+            else Intent(this, SenderDialerActivity::class.java).setAction(SenderDialerActivity.SHOW_RELAY_CALL)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val main = PendingIntent.getActivity(this, 0, target, PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, channel.id).setSmallIcon(R.drawable.ic_ezcall_notification)
             .setContentTitle(ezcallContext().getString(R.string.ez_brand))
             .setContentText(ezcallContext().getString(if (connected) R.string.s_relay_notice_connected else R.string.s_relay_notice_wait))
@@ -532,12 +527,6 @@ internal class RelayService : Service() {
             .apply {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-                }
-                if (control != null) {
-                    val action = Intent(this@RelayService, RelayService::class.java).setAction(ACTION_HANDSET_AUDIO)
-                        .setData(Uri.fromParts("ezcall-audio", control.id, null))
-                    addAction(Notification.Action.Builder(null, callAudioText(R.string.s_use_handset_audio),
-                        PendingIntent.getService(this@RelayService, 0, action, PendingIntent.FLAG_IMMUTABLE)).build())
                 }
             }
             .setOnlyAlertOnce(true).setOngoing(true).build()
@@ -555,53 +544,6 @@ internal class RelayService : Service() {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
             (it.state == "active" && audioCall == it.id ||
                 it.state == "ringing" && supportsPstnCallAudio() && CallAudio.Setup.enabled(this))
-    }
-
-    private fun callAudioText(id: Int) = ezcallContext().getString(id)
-
-    private fun showCallAudioOverlay(control: Call?) {
-        val id = control?.id?.takeIf { Settings.canDrawOverlays(this) }
-        if (callAudioOverlay?.third == id) {
-            callAudioOverlay?.second?.let(::localizeCallAudioOverlay)
-            return
-        }
-        callAudioOverlay?.let { (window, button) -> runCatching { window.removeViewImmediate(button) } }
-        callAudioOverlay = null
-        if (id == null) return
-        runCatching {
-            val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            val context = if (Build.VERSION.SDK_INT >= 30) {
-                val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-                createDisplayContext(display).createWindowContext(type, null)
-            } else this
-            val window = context.getSystemService(WindowManager::class.java)
-            val density = context.resources.displayMetrics.density
-            val themed = ContextThemeWrapper(context, R.style.Theme_ezcall_CallAudioOverlay)
-            val button = MaterialButton(themed, null, MaterialR.attr.materialButtonStyle).apply {
-                localizeCallAudioOverlay(this)
-                setIconResource(R.drawable.ic_call)
-                iconSize = (18 * density).toInt()
-                iconPadding = (8 * density).toInt()
-                minimumHeight = (48 * density).toInt()
-                maxWidth = ((context.resources.configuration.screenWidthDp - 32) * density).toInt()
-                maxLines = 2
-                setOnClickListener { useHandsetAudio(id) }
-            }
-            val size = WindowManager.LayoutParams.WRAP_CONTENT
-            val params = WindowManager.LayoutParams(size, size, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                y = (120 * density).toInt()
-            }
-            window.addView(button, params)
-            callAudioOverlay = Triple(window, button, id)
-        }.onFailure { Log.w("EzcallRelay", "Call audio overlay unavailable", it) }
-    }
-
-    private fun localizeCallAudioOverlay(button: MaterialButton) {
-        val localized = ezcallContext()
-        button.text = localized.getString(R.string.s_use_handset_audio)
-        button.layoutDirection = localized.resources.configuration.layoutDirection
     }
 
     private fun useHandsetAudio(id: String) {
@@ -1350,6 +1292,7 @@ internal class RelayService : Service() {
         val waiting = pendingDial?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
         when {
             number == null || usingNativeCalls && SenderInCallService.emergency(this, number) -> sendCallError(id, "That number can't be dialed.", receiver)
+            UssdMenu.resemblesCode(number) -> sendCallError(id, "Use Carrier code (USSD) in Phone Tools to send this code.", receiver)
             call != null || usingNativeCalls && nativeCalls.busy() || waiting != null ||
                 canceledNativeDial?.let { SystemClock.elapsedRealtime() < it.deadline } == true -> sendCallError(id, "Finish the current call on Android first.", receiver)
             !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.", receiver)
@@ -2230,7 +2173,8 @@ internal class RelayService : Service() {
         stopped = true
         SenderInCallService.listeners.remove(nativeCallListener)
         stopOutgoingAnswerMonitor()
-        showCallAudioOverlay(null)
+        RelayState.handsetAudioCallId = null
+        RelayState.useHandsetAudio = null
         RelayState.cancelPairing = null
         RelayState.addReceiver = null
         RelayState.pauseReceiver = null
@@ -2274,7 +2218,6 @@ internal class RelayService : Service() {
         }
 
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
-        private const val ACTION_HANDSET_AUDIO = "app.ezcall.android.HANDSET_AUDIO"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is on the sending phone."
         private const val SIM_UNAVAILABLE = "Choose an available SIM on the sending phone."
         private const val INITIAL_RETRY_MS = 1_000L
