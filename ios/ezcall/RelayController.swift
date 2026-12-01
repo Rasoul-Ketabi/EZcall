@@ -1,6 +1,5 @@
 import UniformTypeIdentifiers
 import ActivityKit
-import AVFoundation
 import CallKit
 import Combine
 import CoreBluetooth
@@ -1294,7 +1293,11 @@ final class RelayController: NSObject, ObservableObject {
         if candidate.state == .connected {
             beginDiscovery(candidate)
         } else if candidate.state == .disconnected {
-            manager.connect(candidate, options: [CBConnectPeripheralOptionEnableAutoReconnect: true])
+            if #available(iOS 17, *) {
+                manager.connect(candidate, options: [CBConnectPeripheralOptionEnableAutoReconnect: true])
+            } else {
+                manager.connect(candidate, options: nil)
+            }
         }
         if status == .connecting {
             if candidate.identifier == pairing?.peripheralID {
@@ -2010,7 +2013,7 @@ final class RelayController: NSObject, ObservableObject {
         guard availableHandsetCall?.id == call.id, let id = UUID(uuidString: call.id), takeoverID == nil else { return }
         let submit: @MainActor () -> Void = { [weak self] in
             guard let self, self.availableHandsetCall?.id == call.id, self.takeoverID == nil else { return }
-            guard AVAudioApplication.shared.recordPermission == .granted else {
+            guard RelayMicrophonePermission.current == .granted else {
                 self.report("Allow microphone access to take the call.")
                 return
             }
@@ -2023,7 +2026,7 @@ final class RelayController: NSObject, ObservableObject {
                 self.report("Couldn’t move the call.")
             }
         }
-        if AVAudioApplication.shared.recordPermission == .undetermined { requestMicrophone(completion: submit) }
+        if RelayMicrophonePermission.current == .undetermined { requestMicrophone(completion: submit) }
         else { submit() }
     }
 
@@ -2704,8 +2707,16 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         retry(preferSavedPeer: false)
     }
 
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral candidate: CBPeripheral, error: Error?) {
+        handleDisconnect(candidate, using: central, isReconnecting: false)
+    }
+
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral candidate: CBPeripheral,
                         timestamp: CFAbsoluteTime, isReconnecting: Bool, error: Error?) {
+        handleDisconnect(candidate, using: central, isReconnecting: isReconnecting)
+    }
+
+    private func handleDisconnect(_ candidate: CBPeripheral, using central: CBCentralManager, isReconnecting: Bool) {
         guard candidate === peripheral else {
             if candidate.identifier == pairing?.peripheralID { tryConnect() }
             return

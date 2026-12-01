@@ -1346,8 +1346,9 @@ private struct KeypadView: View {
         .disabled(relay.phoneCall != nil || !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim))
     }
 
+    @ViewBuilder
     private func deleteKey(size: CGFloat) -> some View {
-        Button {
+        let button = Button {
             if !number.isEmpty { number.removeLast() }
         } label: {
             Image(systemName: "delete.left.fill")
@@ -1357,10 +1358,14 @@ private struct KeypadView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(KeypadKeyStyle(size: size))
-        .buttonRepeatBehavior(.enabled)
         .opacity(number.isEmpty ? 0 : 1)
         .disabled(number.isEmpty)
         .accessibilityLabel("Delete")
+        if #available(iOS 17, *) {
+            button.buttonRepeatBehavior(.enabled)
+        } else {
+            button
+        }
     }
 
     /// Like Phone, an empty call press brings back the last number dialed here.
