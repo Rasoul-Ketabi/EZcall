@@ -910,7 +910,7 @@ internal class ReceiverService : Service() {
         })
     }
 
-    private fun microphoneSending() = state.microphoneLive && state.connected && recovery == null &&
+    private fun microphoneSending() = state.microphoneOffered && state.microphoneLive && state.connected && recovery == null &&
         (audioSession == null || audioCommitted)
 
     private fun clearMicrophonePackets() {

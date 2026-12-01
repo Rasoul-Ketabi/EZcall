@@ -206,7 +206,7 @@ internal class RelayService : Service() {
             }
         }
 
-        override fun onAudioStarted(attempt: Int, key: ByteArray) {
+        override fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean) {
             handler.post {
                 try {
                     val callId = audioCall ?: return@post
@@ -227,7 +227,7 @@ internal class RelayService : Service() {
                         })
                     }
                     audioPublished = transport?.send(PhoneData.packet("audio_start", callId)
-                        .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", true).put("dtmf", true)
+                        .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", uplink).put("dtmf", uplink)
                         .apply { lanAudio?.offer(this) }
                         .apply { if (audioRouteV2) put("audio_session", attempt) }) == true
                     if (audioPublished) awaitAudioRoute() else stopAudio()
@@ -427,6 +427,7 @@ internal class RelayService : Service() {
                 onReady = ::authenticated,
                 onRequest = ::handleRequest,
                 onAudio = ::receiveAudio,
+                mediaBusy = { call != null || pendingDial != null || simulatedCall != null || audioCall != null },
                 onDisconnect = ::disconnected,
                 onAdvertising = {
                     retryDelay = INITIAL_RETRY_MS

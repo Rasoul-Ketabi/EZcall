@@ -30,7 +30,7 @@ internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Bu
 internal class CallAudio(private val context: Context, private val events: Events) {
     interface Events {
         fun onAudioStatus(status: Status)
-        fun onAudioStarted(attempt: Int, key: ByteArray)
+        fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean)
         fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
         fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
         fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray)
@@ -110,7 +110,7 @@ internal class CallAudio(private val context: Context, private val events: Event
     fun receive(packet: ByteArray) {
         val receivedAt = SystemClock.elapsedRealtime()
         val current = stream ?: return
-        val readiness = current.activeReadiness.takeIf { it > 0 } ?: return
+        val readiness = current.activeReadiness.takeIf { it > 0 && current.decoder != null } ?: return
         synchronized(current.seal) {
             val payload = current.seal.open(packet) ?: return
             current.uplink.record(Wire.AudioSeal.sequence(packet))
@@ -184,17 +184,18 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     private fun started(current: Stream, payload: ByteArray) {
         val active = payload.firstOrNull()?.toInt() ?: 0
+        val injectionOpened = active and AudioBridge.UPLINK != 0
         synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
                 current.encoder = runCatching { Opus.Encoder(current.payloadLimit) }.getOrNull()
             }
-            if (active and AudioBridge.UPLINK != 0) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
+            if (injectionOpened) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
         }
         if (current.encoder == null || current.decoder == null) {
             endStream("Android couldn't start the Opus codec.")
             return
         }
-        events.onAudioStarted(current.attempt, current.key.copyOf())
+        events.onAudioStarted(current.attempt, current.key.copyOf(), uplink = injectionOpened)
     }
 
     private fun encode(current: Stream, readiness: Int, pcm: ByteArray) {
