@@ -5,8 +5,6 @@
     <string name="s_redesign_cant_hear">¿No oyes a la otra persona?</string>
     <string name="s_redesign_switch_normal">Cambia el modo de llamada de Automático a Normal.</string>
     <string name="s_redesign_change_mode">Cambiar modo de llamada</string>
-    <string name="s_redesign_updates">Buscar actualizaciones</string>
-    <string name="s_redesign_updates_detail">Mantén ezcall y Android al día.</string>
     <string name="s_redesign_report_telegram">Comparte el registro con nosotros en Telegram.</string>
     <string name="s_redesign_pairing_nearby">Mantén ambos teléfonos cerca y con Bluetooth activado.</string>
     <string name="s_redesign_messages_contacts">Mensajes y contactos</string>

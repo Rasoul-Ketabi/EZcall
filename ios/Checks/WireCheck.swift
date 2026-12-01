@@ -19,6 +19,22 @@ private struct Vector: Decodable {
     let c2aAudio0: String
 }
 
+private struct ScenarioEvent: Decodable {
+    let from: String
+    let json: String
+    let sealed: String
+}
+
+private struct ScenarioEnvelope: Decodable {
+    let type: String
+    let id: String?
+    let smsCursor: String?
+}
+
+private struct Batch<Item: Decodable>: Decodable {
+    let items: [Item]
+}
+
 private enum CheckFailure: Error {
     case invalidFixture, failed(String), expectedRejection(String)
 }
@@ -26,7 +42,7 @@ private enum CheckFailure: Error {
 @main
 struct WireCheck {
     static func main() throws {
-        guard CommandLine.arguments.count == 2 else { throw CheckFailure.invalidFixture }
+        guard CommandLine.arguments.count == 3 else { throw CheckFailure.invalidFixture }
         let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let vector = try JSONDecoder().decode(Vector.self, from: raw)
         guard let secret = RelayWire.pairingSecret(vector.qr) else { throw CheckFailure.invalidFixture }
@@ -149,7 +165,71 @@ struct WireCheck {
         inbox.clearSMS()
         try check(inbox.messages.isEmpty && inbox.smsCursor == nil && inbox.smsImportComplete == nil,
                   "Revocation clears the inbox and import metadata")
+        try replayScenario(using: SecureLink(secret: secret, clientKey: client, response: response))
         print("iOS wire fixture passed")
+    }
+
+    private static func replayScenario(using session: SecureLink) throws {
+        let decoder = JSONDecoder()
+        let fixture = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+        let events = try decoder.decode([ScenarioEvent].self, from: fixture)
+        var link = session
+        var reader = FrameReader()
+        var stored = RelayData()
+        var syncID: String?
+        var contacts: [RelayContact] = []
+        var messages: [RelaySMS] = []
+        var callStates: [RelayCall.State] = []
+        var requests: [String] = []
+        for event in events {
+            let payload = Data(event.json.utf8)
+            let ciphertext = try hex(event.sealed)
+            if event.from == "receiver" {
+                try check(try link.seal(payload) == ciphertext, "iPhone requests match Android's wire contract")
+                requests.append(try decoder.decode(ScenarioEnvelope.self, from: payload).type)
+                continue
+            }
+            try check(event.from == "sender", "Scenario direction is valid")
+            let framed = try RelayWire.frame(ciphertext)
+            var received: [Data] = []
+            for offset in stride(from: 0, to: framed.count, by: 20) {
+                received += try reader.read(Data(framed.dropFirst(offset).prefix(20)))
+            }
+            try check(received == [ciphertext], "Fragmented scenario delivers one authenticated event")
+            let data = try link.open(ciphertext)
+            try check(data == payload, "Sender event matches its declared payload")
+            try reject("replay of a scenario event") { _ = try link.open(ciphertext) }
+            let envelope = try decoder.decode(ScenarioEnvelope.self, from: data)
+            switch envelope.type {
+            case "ready": break
+            case "sync_begin": syncID = envelope.id
+            case "contacts_batch", "sms_batch", "sync_end":
+                try check(syncID != nil && envelope.id == syncID, "Snapshot replies share the request identity")
+                switch envelope.type {
+                case "contacts_batch": contacts += try decoder.decode(Batch<RelayContact>.self, from: data).items
+                case "sms_batch": messages += try decoder.decode(Batch<RelaySMS>.self, from: data).items
+                default:
+                    stored.replaceContacts(contacts)
+                    stored.mergeSMS(messages, cursor: envelope.smsCursor, more: false)
+                    syncID = nil
+                }
+            case "call":
+                let call = try decoder.decode(RelayCall.self, from: data)
+                try check(call.simulated == true, "Only a simulated call is replayed")
+                stored.update(call)
+                callStates.append(call.state)
+            case "sms":
+                let message = try decoder.decode(RelaySMS.self, from: data)
+                try check(!stored.receiveSMS(message), "Live SMS after sync deduplicates the synthetic item")
+            default: throw CheckFailure.invalidFixture
+            }
+        }
+        try check(requests == ["ready", "sync", "call_answer", "call_end"], "Receiver sends the expected request sequence")
+        try check(stored.contacts.map(\.name) == ["QA contact"] && stored.messages.map(\.id) == ["fixture-sms"] &&
+                  stored.smsCursor == "1700000001000:1" && stored.smsImportComplete == true,
+                  "Completed sync retains one contact, one SMS, and the cursor")
+        try check(callStates == [.ringing, .active, .ended] && stored.calls.map(\.state) == [.ended] &&
+                  stored.missedCalls.isEmpty, "Answered synthetic call ends without a missed-call entry")
     }
 
     private static func check(_ condition: @autoclosure () throws -> Bool, _ label: String) throws {
