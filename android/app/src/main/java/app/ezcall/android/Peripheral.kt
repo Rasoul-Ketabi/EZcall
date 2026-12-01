@@ -678,6 +678,7 @@ internal class Peripheral(
     }
 
     private fun offerMedia(connection: Peer) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         // QR peers are unbonded. Mutual proofs bind the CoC to the encrypted GATT session.
         val listener = runCatching { manager.adapter?.listenUsingInsecureL2capChannel() }.getOrNull()
         if (listener == null) {
