@@ -21,6 +21,23 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun captureClockKeepsTheAgeOfQueuedSamplesInALongCall() {
+        val timestamp = 12L * 60 * 1_000_000_000
+        val captured = 12L * 60 * Opus.SAMPLE_RATE
+        val queued = PcmCaptureClock.frameEndNanos(captured - 9_600, captured, timestamp, timestamp)
+        assertEquals(200_000_000L, timestamp - queued)
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, timestamp, timestamp))
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, 0, timestamp))
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, timestamp - 2_000_000_000L, timestamp))
+        val clock = PcmCaptureClock()
+        assertTrue(clock.isStale(720_000L, 720_200L))
+        assertFalse(clock.isStalled(720_699L))
+        assertTrue(clock.isStale(720_300L, 720_700L))
+        assertTrue(clock.isStalled(720_700L))
+        assertFalse(clock.isStale(720_700L, 720_720L))
+        assertFalse(clock.isStalled(720_720L))
+    }
+
     @Test fun cellularAudioRelayRequiresAtLeastAndroid13OnTheSender() {
         assertFalse(supportsPstnCallAudio(31))
         assertFalse(supportsPstnCallAudio(32))

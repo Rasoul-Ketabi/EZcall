@@ -90,6 +90,21 @@ class AdaptiveSpeechPlaybackTest {
         assertEquals(9L, number(buffer.next()))
     }
 
+    @Test fun stalledPlaybackDropsOldSpeechAndReprimesFromFreshAudioAfterTwelveMinutes() {
+        val buffer = AdaptiveSpeechPlayback(paired = false)
+        val callFrames = 12L * 60 * 50
+        repeat(3) { buffer.offer(payload, it.toLong(), receivedAt = it * 20L) }
+        for (frame in 0 until callFrames) {
+            val now = (frame + 2) * 20
+            assertEquals(frame, number(buffer.next(now = now)))
+            buffer.offer(payload, frame + 3, receivedAt = now + 20)
+        }
+        val recoveredAt = (callFrames + 50) * 20
+        repeat(3) { buffer.offer(payload, callFrames + 3 + it, receivedAt = recoveredAt) }
+        assertEquals(callFrames + 3, number(buffer.next(now = recoveredAt)))
+        assertTrue(buffer.report().contains("expired=2"))
+    }
+
     @Test fun concealmentCrossfadesAndEndsAfterTwoFrames() {
         val concealment = SpeechConcealment()
         assertNull(concealment.gap())

@@ -320,7 +320,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             handset.restore()
         }
 
-        private fun mediaFailed(message: String, error: Throwable) {
+        private fun mediaFailed(message: String, error: Throwable, routeFailed: Boolean = true) {
             if (!running) return
             synchronized(this@CallAudioServer) {
                 if (!running || failed) return
@@ -328,11 +328,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 pauseRelay()
             }
             log("$message: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
-            runCatching { send(AudioBridge.ROUTE_FAILED, message.toByteArray()) }
+            runCatching { send(if (routeFailed) AudioBridge.ROUTE_FAILED else AudioBridge.ERROR, message.toByteArray()) }
         }
 
         private fun capture(input: AudioRecord) {
             val frame = ByteArray(AudioBridge.FRAME_BYTES)
+            val captureClock = PcmCaptureClock()
             var checkCaptureAt = 0L
             var silencedSince: Long? = null
             var lastTrialMode: Int? = null
@@ -347,6 +348,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         if (count < 0) throw IOException("Audio read failed: $count")
                         filled += count
                     }
+                    if (!running) break
+                    val capturedAt = captureClock.read(input, filled)
                     lastDownlinkAt = SystemClock.elapsedRealtime()
                     val activeReadiness = readiness
                     if (!running || activeReadiness == 0) {
@@ -371,6 +374,13 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                                 lastTrialMode = mode
                             }
                         }
+                    }
+                    if (readiness == activeReadiness && captureClock.isStale(capturedAt, now)) {
+                        if (captureClock.isStalled(now)) {
+                            mediaFailed("Android could not keep telephony capture current.",
+                                IOException("Downlink capture delivered stale audio"), routeFailed = false)
+                        }
+                        continue
                     }
                     if (readiness == activeReadiness) {
                         if (echoFilter?.suppress(uplinkGeneration, frame) == true && !echoLogged) {
@@ -435,11 +445,22 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     check?.injected(SystemClock.elapsedRealtime(), UplinkCheck.rms(pcm))
                     echoFilter?.remember(generation, pcm)
                     var offset = 0
+                    var writeProgressAt = SystemClock.elapsedRealtime()
                     while (running && receiverReady && generation == uplinkGeneration && offset < pcm.size) {
                         checkTelephonyOutput(sink)
-                        val written = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
+                        val written = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
                         if (!receiverReady || generation != uplinkGeneration) break
-                        if (written <= 0) throw IOException("Call audio injection failed: $written")
+                        if (written < 0) throw IOException("Call audio injection failed: $written")
+                        if (written == 0) {
+                            if (SystemClock.elapsedRealtime() - writeProgressAt >= PcmCaptureClock.MAX_DELAY_MS) {
+                                mediaFailed("Android could not keep telephony playback current.",
+                                    IOException("Uplink playback stalled"), routeFailed = false)
+                                return
+                            }
+                            Thread.sleep(3)
+                            continue
+                        }
+                        writeProgressAt = SystemClock.elapsedRealtime()
                         offset += written
                     }
                 }

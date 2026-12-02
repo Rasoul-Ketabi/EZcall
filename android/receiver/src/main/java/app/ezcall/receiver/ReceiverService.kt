@@ -26,6 +26,7 @@ import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
 import app.ezcall.android.LanAudio
 import app.ezcall.android.PairKey
+import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.ReceiverTestStep
 import app.ezcall.android.SenderNetwork
 import app.ezcall.android.SimRoutes
@@ -252,7 +253,7 @@ internal class ReceiverService : Service() {
             enrolling = saved == null
             secret = credential
             val next = if (saved != null) runCatching { key.load("next") }.getOrNull() else null
-            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive, ::playPacket, ::disconnected,
+            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive, { playPacket(it) }, ::disconnected,
                 testLog = { testLog(state.inCall?.id) }, realCallLog = ::realAudioLog)
                 .also { it.start() }
             if (enrolling) handler.postDelayed({
@@ -1145,7 +1146,8 @@ internal class ReceiverService : Service() {
         if (session != null) latestAudioSession = session
         if (audioSession != null) {
             lanAudio = LanAudio.connect(this, message, keyBytes, onAudio = { path, packet ->
-                handler.post { if (lanAudio === path) playPacket(packet) }
+                val receivedAt = SystemClock.elapsedRealtime()
+                handler.post { if (lanAudio === path) playPacket(packet, receivedAt) }
             }, onFallback = { path, packet, expires ->
                 handler.post {
                     if (lanAudio === path && microphoneSending()) link?.sendAudio(packet, expires, expires - 80)
@@ -1247,9 +1249,9 @@ internal class ReceiverService : Service() {
             return
         }
         diagnostics?.add("Microphone Opus payload limit: $payloadLimit bytes")
-        audio?.startMicrophone(payloadLimit, { bytes ->
+        audio?.startMicrophone(payloadLimit, { bytes, capturedAt ->
             val readyAt = SystemClock.elapsedRealtime()
-            val expires = readyAt + 80
+            val expires = minOf(readyAt + 80, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
             handler.post {
                 if (seal !== cipher) return@post
                 diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
@@ -1347,7 +1349,7 @@ internal class ReceiverService : Service() {
         send("audio_paused", id, body ?: JSONObject())
     }
 
-    private fun playPacket(packet: ByteArray) {
+    private fun playPacket(packet: ByteArray, receivedAt: Long = SystemClock.elapsedRealtime()) {
         if (recovery != null || (audioSession != null && !audioCommitted)) return
         val log = testLog(state.inCall?.id)
         val cipher = seal ?: run {
@@ -1368,9 +1370,9 @@ internal class ReceiverService : Service() {
                 val (first, second) = Wire.AudioSeal.splitPair(frame) ?: return
                 val firstSequence = if (log == null) sequence * 2 else sequence
                 val secondSequence = if (log == null) firstSequence + 1 else sequence
-                if (audio?.offer(first, firstSequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
-                if (audio?.offer(second, secondSequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
-            } else if (audio?.offer(frame, sequence) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+                if (audio?.offer(first, firstSequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+                if (audio?.offer(second, secondSequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+            } else if (audio?.offer(frame, sequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
             testStep(ReceiverTestStep.PACKET_AUTHENTICATED, audioID)
         }
     }

@@ -13,6 +13,7 @@ import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.Opus
 import app.ezcall.android.PcmLevel
+import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.ReceiverTestStep
 import app.ezcall.android.TestSignal
 import java.util.concurrent.ArrayBlockingQueue
@@ -44,14 +45,14 @@ internal class ReceiverAudio(
         thread(name = "ezcall-playback") { runCatching { play() }.onFailure { if (running) onError(it) } }
     }
 
-    fun startMicrophone(payloadLimit: Int, send: (ByteArray) -> Unit, onRecording: () -> Unit, onError: (Throwable) -> Unit) {
+    fun startMicrophone(payloadLimit: Int, send: (ByteArray, Long) -> Unit, onRecording: () -> Unit, onError: (Throwable) -> Unit) {
         thread(name = "ezcall-microphone") {
             runCatching { record(payloadLimit, send, onRecording) }.onFailure { if (running) onError(it) }
         }
     }
 
-    fun offer(bytes: ByteArray, sequence: Long?): Boolean {
-        live?.let { return it.offer(bytes, sequence) }
+    fun offer(bytes: ByteArray, sequence: Long?, receivedAt: Long): Boolean {
+        live?.let { return it.offer(bytes, sequence, receivedAt) }
         val queue = checkNotNull(testDownlink)
         val packet = Packet(bytes, sequence)
         if (queue.offer(packet)) return false
@@ -205,12 +206,23 @@ internal class ReceiverAudio(
                 // Pull from the Bluetooth queue close to the playout deadline, using the device's audio clock.
                 val pending = (writtenSamples - head) and 0xFFFF_FFFFL
                 if (pending > nativeReserve) {
-                    check(now - headAdvancedAt < 1_000) { "Call playback position stalled" }
+                    if (now - headAdvancedAt >= 500) {
+                        sink.pause()
+                        sink.flush()
+                        buffer.clear()
+                        concealment.reset()
+                        writtenSamples = 0
+                        previousHead = 0
+                        headAdvancedAt = now
+                        sink.play()
+                        Log.i("EzcallReceiver", "Re-priming stalled call playback")
+                        continue
+                    }
                     val wait = (pending - nativeReserve) * 1_000 / Opus.SAMPLE_RATE
                     Thread.sleep(wait.coerceIn(2, 8))
                     continue
                 }
-                val pcm = when (val tick = buffer.next(atDeadline = pending <= Opus.FRAME_SAMPLES / 4)) {
+                val pcm = when (val tick = buffer.next(atDeadline = pending <= Opus.FRAME_SAMPLES / 4, now = now)) {
                     is SpeechTick.Frame -> {
                         val real = decoder.decode(tick.bytes, outputWaitUs = 6_000)
                         if (real == null || real.isEmpty()) {
@@ -234,9 +246,14 @@ internal class ReceiverAudio(
                     }
                 } ?: continue
                 var offset = 0
+                val writeDeadline = SystemClock.elapsedRealtime() + PcmCaptureClock.MAX_DELAY_MS
                 while (running && offset < pcm.size) {
-                    val count = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_BLOCKING)
-                    check(count > 0) { "Call playback write failed ($count)" }
+                    val count = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                    check(count >= 0) { "Call playback write failed ($count)" }
+                    if (count == 0) {
+                        check(SystemClock.elapsedRealtime() < writeDeadline) { "Call playback stopped accepting audio" }
+                        Thread.sleep(3)
+                    }
                     offset += count
                 }
                 writtenSamples += offset / 2
@@ -246,7 +263,7 @@ internal class ReceiverAudio(
         }
     }
 
-    private fun record(payloadLimit: Int, send: (ByteArray) -> Unit, onRecording: () -> Unit) {
+    private fun record(payloadLimit: Int, send: (ByteArray, Long) -> Unit, onRecording: () -> Unit) {
         routing.get()
         if (!running) return
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -269,12 +286,15 @@ internal class ReceiverAudio(
                 var filled = 0
                 var framesUntilCheck = 0
                 var lastFrameAt = SystemClock.elapsedRealtime()
+                var captureClock = PcmCaptureClock()
                 while (running) {
                     val length = source.read(buffer, filled, buffer.size - filled, AudioRecord.READ_BLOCKING)
                     if (length <= 0) onTestDetail?.invoke("AudioRecord read failed: code=$length")
                     check(length > 0) { "Microphone read failed ($length)" }
                     filled += length
                     if (!running || filled != buffer.size) continue
+                    val capturedAt = captureClock.read(source, filled)
+                    filled = 0
                     val frameAt = SystemClock.elapsedRealtime()
                     val gap = frameAt - lastFrameAt
                     if (recording && gap >= 60) {
@@ -295,6 +315,18 @@ internal class ReceiverAudio(
                         onTestDetail?.invoke("AudioRecord first read: routed device type=${source.routedDevice?.type ?: "unknown"}")
                         onRecording()
                     }
+                    if (captureClock.isStale(capturedAt, frameAt)) {
+                        if (captureClock.isStalled(frameAt)) {
+                            source.stop()
+                            source.startRecording()
+                            check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                            captureClock = PcmCaptureClock()
+                            framesUntilCheck = 0
+                            lastFrameAt = SystemClock.elapsedRealtime()
+                            Log.i("EzcallReceiver", "Reopened delayed microphone capture")
+                        }
+                        continue
+                    }
                     recordedFrames++
                     if (testLog != null) {
                         val level = PcmLevel.read(buffer)
@@ -305,8 +337,7 @@ internal class ReceiverAudio(
                     }
                     val packets = encoder.encode(buffer)
                     encodedPackets += packets.size
-                    packets.forEach(send)
-                    filled = 0
+                    packets.forEach { send(it, capturedAt) }
                 }
             } finally {
                 encoder.release()
