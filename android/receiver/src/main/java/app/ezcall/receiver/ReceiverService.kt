@@ -1277,8 +1277,9 @@ internal class ReceiverService : Service() {
             when {
                 state.microphoneAvailable && (audioSession == null || audioCommitted) ->
                     show("Call audio is on this phone.")
-                state.microphoneOffered && !state.microphoneAvailable ->
-                    show("Call audio is on the sending phone.")
+                state.microphoneOffered && !state.microphoneAvailable -> show(
+                    if (allowMic && checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                        "Connecting…" else "Allow microphone access to take the call.")
                 !state.microphoneOffered -> show("Listening on this phone. Speak into the sending phone.")
                 else -> state.changed()
             }

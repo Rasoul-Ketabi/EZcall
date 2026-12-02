@@ -125,14 +125,14 @@ class CallAudioTest {
         assertTrue(leLinkDisconnected(BluetoothDevice.TRANSPORT_AUTO) { false })
     }
 
-    @Test fun failedSetupCanRetryOnceOnlyForTheActiveRelayedCall() {
+    @Test fun failedOrTimedOutSetupCanKeepRetryingOnlyForTheActiveRelayedCall() {
         val call = RelayService.Call("first", "", 0, "active")
-        assertTrue(call.canRetryAudio("first", "first", null, null))
-        assertFalse(call.canRetryAudio("first", "first", null, "first"))
-        assertFalse(call.canRetryAudio("first", "first", "first", null))
-        assertFalse(call.canRetryAudio("first", null, null, null))
-        assertFalse(call.canRetryAudio("previous", "first", null, null))
-        assertFalse(call.copy(state = "ended").canRetryAudio("first", "first", null, null))
+        repeat(3) { assertTrue(call.canRetryAudio("first", "first", null)) }
+        assertFalse(call.canRetryAudio("first", "first", "first"))
+        assertFalse(call.canRetryAudio("first", null, null))
+        assertFalse(call.canRetryAudio("previous", "first", null))
+        assertFalse(call.copy(state = "held").canRetryAudio("first", "first", null))
+        assertFalse(call.copy(state = "ended").canRetryAudio("first", "first", null))
     }
 
     private val key = hex("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")

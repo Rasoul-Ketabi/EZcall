@@ -1939,6 +1939,7 @@ class MainActivity : AppCompatActivity() {
             })
             RelayState.lastAudioDelivery?.let { appendLine(it) }
             RelayState.lastUplinkReception?.let { appendLine(it) }
+            RelayState.lastAudioSetup?.let { appendLine(it) }
             appendLine()
             append(component ?: "Call audio component isn't running. Start call audio, then send the report again.")
         }

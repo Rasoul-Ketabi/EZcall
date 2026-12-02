@@ -135,7 +135,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             }
             if (opened.isFailure || next.record == null || (!redirect && next.track == null)) {
                 next.close()
-                next.send(AudioBridge.ERROR, "Call audio is on the sending phone.".toByteArray())
+                next.send(AudioBridge.ROUTE_FAILED, "Call audio is on the sending phone.".toByteArray())
                 log("Two-way call audio route unavailable")
                 return null
             }
@@ -243,9 +243,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val primed = sink.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
                 check(primed >= 0) { "Uplink priming failed: $primed" }
                 val deadline = SystemClock.elapsedRealtime() + 250
-                while (streamFailure() != null && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
+                while (streamFailure(activating = true) != null && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
                 checkTelephonyOutput(sink)
-                streamFailure()?.let { error(it) }
+                streamFailure(activating = true)?.let { error(it) }
                 check(probeMode() == mode) { "Call audio mode changed during activation" }
                 val muteMic = !a05NormalAudio
                 handset.silence(muteMic)
@@ -274,7 +274,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         fun relaying() = running && receiverReady && !failed
 
-        private fun streamFailure(): String? {
+        private fun streamFailure(activating: Boolean = false): String? {
             val input = record ?: return "Telephony capture is missing"
             val sink = track ?: return "Telephony playback is missing"
             val route = sink.routedDevice?.type
@@ -282,7 +282,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             return when {
                 !running || failed -> "Telephony streams are closed"
                 input.recordingState != AudioRecord.RECORDSTATE_RECORDING -> "Telephony capture stopped"
-                input.activeRecordingConfiguration?.isClientSilenced == true -> "Android silenced telephony capture"
+                // Once active, the capture worker waits for persistent silencing before giving up.
+                activating && input.activeRecordingConfiguration?.isClientSilenced == true -> "Android silenced telephony capture"
                 captureGap >= 500 -> "Telephony capture stalled for ${captureGap}ms"
                 sink.playState != AudioTrack.PLAYSTATE_PLAYING -> "Telephony playback stopped"
                 route != null && route != AudioDeviceInfo.TYPE_TELEPHONY -> "Telephony playback moved to device type $route"

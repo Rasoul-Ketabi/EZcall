@@ -80,6 +80,7 @@ internal data class RelayState(
         val realAudioTest = RealCallAudioTest()
         @Volatile var lastAudioDelivery: String? = null
         @Volatile var lastUplinkReception: String? = null
+        @Volatile var lastAudioSetup: String? = null
 
         fun set(state: RelayState) {
             current = state
@@ -180,10 +181,11 @@ internal class RelayService : Service() {
     private var audioReadiness = 0
     private var lastAudioReadiness = 0
     private var audioCommitted = false
+    private var lastAudioOffer: Pair<String, Int>? = null
     private var lanAudio: LanAudio? = null
     private var audioTimeout: Runnable? = null
     private var routePlan: CallAudioRoute? = null
-    private var retriedAudioCall: String? = null
+    private var audioRetry: Pair<String, Runnable>? = null
     private var restartAudioAfterStop = false
     private var stoppingAudio = false
     private var recoveringCall: CallRecovery? = null
@@ -196,8 +198,8 @@ internal class RelayService : Service() {
     internal data class Call(val id: String, val address: String, val date: Long, val state: String,
                              val fromReceiver: Boolean = false, val awaitingAnswer: Boolean = false,
                              val sim: Int? = null) {
-        fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?, retriedId: String?) =
-            state == "active" && id == failedId && id == relayedId && id != handsetId && id != retriedId
+        fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?) =
+            state == "active" && id == failedId && id == relayedId && id != handsetId
 
         fun withCallerSharing(enabled: Boolean) =
             if (enabled || fromReceiver || address.isEmpty()) this else copy(address = "")
@@ -254,7 +256,11 @@ internal class RelayService : Service() {
                         .apply { if (pairedDownlink) put("audio_pairs", true) }
                         .apply { lanAudio?.offer(this) }
                         .apply { if (audioRouteV2) put("audio_session", attempt) }) == true
-                    if (audioPublished) awaitAudioRoute() else stopAudio()
+                    if (audioPublished) {
+                        if (audioRouteV2) lastAudioOffer = callId to attempt
+                        reportAudioSetup("Call audio offer queued; waiting for the receiver")
+                        awaitAudioRoute(AUDIO_RECEIVER_TIMEOUT_MS)
+                    } else stopAudio(restart = true)
                 } finally {
                     key.fill(0)
                 }
@@ -273,13 +279,13 @@ internal class RelayService : Service() {
                 }
                 if (audioRouteV2 && transport?.sendToAudio(PhoneData.packet("audio_active", id)
                         .put("audio_session", attempt).put("ready_id", readiness).put("mode", route)) != true) {
-                    stopAudio()
+                    stopAudio(restart = true)
                     return@post
                 }
                 audioCommitted = true
                 if (takingCall == id) takingCall = null
                 clearAudioDeadline()
-                Log.i("EzcallRelay", "Call audio active in ${route} mode")
+                reportAudioSetup("Call audio active in $route mode")
             }
         }
 
@@ -288,8 +294,7 @@ internal class RelayService : Service() {
                 val callId = audioCall?.takeIf { attempt == audioAttempt } ?: return@post
                 uplinkReception?.let { RelayState.lastUplinkReception = it }
                 val restart = restartAudioAfterStop
-                val failedBeforePublishing = reason != null && !audioPublished && !stoppingAudio
-                val allowAlternate = routeFailed && !stoppingAudio
+                val failed = reason != null && !stoppingAudio
                 stoppingAudio = false
                 restartAudioAfterStop = false
                 releaseCallSetupWakeLock()
@@ -300,29 +305,22 @@ internal class RelayService : Service() {
                 audioPublished = false
                 closeLanAudio()
                 transport?.setAudioActive(false)
-                val canResume = !stopped && recoveringCall == null && call?.state == "active" &&
-                    call?.id == callId && relayedCall == callId && handsetAudioCall != callId
-                val channelReady = transport?.let { it.audioReady() && it.audioPayloadLimit() > 0 } == true
-                val alternate = if (canResume && allowAlternate) routePlan?.alternate() else null
-                if (canResume && channelReady && (restart || alternate != null)) {
-                    if (alternate != null) {
-                        routePlan = alternate
-                        Log.i("EzcallRelay", "Trying the other SIM audio route")
+                if ((restart || failed) && canRetryAudio(callId)) {
+                    if (failed && routeFailed) {
+                        val plan = routePlan?.takeIf { it.callId == callId }
+                        val alternate = plan?.alternate()
+                        if (alternate != null) {
+                            routePlan = alternate
+                            Log.i("EzcallRelay", "Trying the other SIM audio route")
+                        } else if (plan?.normal == false) {
+                            routePlan = plan.copy(normal = true)
+                        }
                     }
-                    startAudio(callId)
+                    sendAudioStop(callId, "Connecting…")
+                    scheduleAudioRetry(callId)
                     return@post
                 }
-                if (failedBeforePublishing && !routeFailed && canResume && channelReady &&
-                    call?.canRetryAudio(callId, relayedCall, handsetAudioCall, retriedAudioCall) == true) {
-                    retriedAudioCall = callId
-                    Log.i("EzcallRelay", "Retrying call audio setup for the active call")
-                    startAudio(callId)
-                    return@post
-                }
-                val stop = PhoneData.packet("audio_stop", callId)
-                if (audioRouteV2) stop.put("audio_session", attempt)
-                if (reason != null) stop.put("message", reason)
-                transport?.sendTo(owner.claim?.takeIf { it.call == callId }?.receiver, stop)
+                sendAudioStop(callId, reason)
                 if (takingCall == callId && reason != null) {
                     takingCall = null
                     owner.claim?.receiver?.let { nativeCalls.release(callId, it) }
@@ -544,7 +542,7 @@ internal class RelayService : Service() {
 
     private fun callAudioControl(connected: Boolean) = call?.takeIf {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
-            (it.state == "active" && audioCall == it.id ||
+            (it.state == "active" && (audioCall == it.id || audioRetry?.first == it.id) ||
                 !usingNativeCalls && it.state == "ringing" && supportsPstnCallAudio() && CallAudio.Setup.enabled(this))
     }
 
@@ -730,6 +728,7 @@ internal class RelayService : Service() {
     }
 
     private fun releaseCall(id: String) {
+        if (audioRetry?.first == id) clearAudioRetry()
         owner.release(id)
         transport?.selectAudioReceiver(owner.claim?.receiver)
     }
@@ -1300,7 +1299,7 @@ internal class RelayService : Service() {
         recoveringCall = null
         Log.i("EzcallRelay", "Bluetooth call recovered; retained audio=$audio")
         if (audio && simulation) channel.setAudioActive(true)
-        else if (audio) awaitAudioRoute()
+        else if (audio) awaitAudioRoute(AUDIO_RECEIVER_TIMEOUT_MS)
         else if (simulation) simulatedAudio = null
         else if (audioCall == null) startAudio(id)
         else stopAudio(restart = true)
@@ -1470,7 +1469,8 @@ internal class RelayService : Service() {
 
     private fun startAudio(id: String) {
         val audio = callAudio ?: return
-        if (owner.claim?.call != id) return
+        if (owner.claim?.call != id || audioRetry?.first == id) return
+        clearAudioRetry()
         if (!supportsPstnCallAudio() || !CallAudio.Setup.enabled(this) || handsetAudioCall == id) {
             transport?.sendToAudio(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
             return
@@ -1479,8 +1479,14 @@ internal class RelayService : Service() {
         if (trial != null) RelayState.set(RelayState.current)
         val channel = transport ?: return
         val payloadLimit = channel.audioPayloadLimit()
-        if (recoveringCall != null || audioCall == id || usingNativeCalls && audioCall != null ||
-            !channel.audioReady() || payloadLimit == 0) return
+        if (recoveringCall != null || audioCall == id || usingNativeCalls && audioCall != null) return
+        if (!channel.audioReady() || payloadLimit == 0) {
+            if (canRetryAudio(id)) {
+                sendAudioStop(id, "Connecting…")
+                scheduleAudioRetry(id)
+            }
+            return
+        }
         callSetupWakeLock.acquire(AUDIO_SETUP_TIMEOUT_MS)
         audioCall = id
         audioAttempt++
@@ -1490,7 +1496,12 @@ internal class RelayService : Service() {
         audioCommitted = false
         audioPublished = false
         val plan = routePlan?.takeIf { it.callId == id } ?:
-            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also { routePlan = it }
+            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also {
+                routePlan = it
+                RelayState.lastAudioDelivery = null
+                RelayState.lastUplinkReception = null
+                RelayState.lastAudioSetup = null
+            }
         // Reserve the BLE indication slot for call setup while the component opens the SIM route.
         channel.setAudioActive(true)
         awaitAudioRoute(AUDIO_SETUP_TIMEOUT_MS)
@@ -1500,6 +1511,7 @@ internal class RelayService : Service() {
     }
 
     private fun readyAudioRoute(revision: Int) {
+        reportAudioSetup("Receiver ready; activating cellular audio")
         audioReadiness = revision
         lastAudioReadiness = revision
         audioCommitted = false
@@ -1509,6 +1521,7 @@ internal class RelayService : Service() {
     }
 
     private fun pauseAudioRoute() {
+        clearAudioDeadline()
         audioReadiness = 0
         audioCommitted = false
         lanAudio?.discardPending()
@@ -1529,10 +1542,49 @@ internal class RelayService : Service() {
         clearAudioDeadline()
         val attempt = audioAttempt
         audioTimeout = Runnable {
-            if (attempt == audioAttempt && audioCall != null && !audioCommitted && recoveringCall == null) {
-                stopAudio(reason = HANDSET_AUDIO_MESSAGE)
+            val id = audioCall ?: return@Runnable
+            if (attempt != audioAttempt || audioCommitted || recoveringCall != null) return@Runnable
+            val stage = when {
+                !audioPublished -> "opening cellular audio"
+                audioReadiness == 0 -> "waiting for the receiver"
+                else -> "activating cellular audio"
             }
+            reportAudioSetup("Call audio timed out while $stage")
+            stopAudio(restart = canRetryAudio(id), reason = HANDSET_AUDIO_MESSAGE)
         }.also { handler.postDelayed(it, timeout) }
+    }
+
+    private fun reportAudioSetup(detail: String) {
+        RelayState.lastAudioSetup = detail
+        Log.i("EzcallRelay", detail)
+    }
+
+    private fun canRetryAudio(id: String): Boolean = !stopped && recoveringCall == null &&
+        owner.claim?.call == id && call?.canRetryAudio(id, relayedCall, handsetAudioCall) == true &&
+        supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
+        RelayState.realAudioTest.trial?.callId != id
+
+    private fun scheduleAudioRetry(id: String) {
+        clearAudioRetry()
+        val retry = Runnable {
+            audioRetry = null
+            if (canRetryAudio(id)) startAudio(id)
+        }
+        audioRetry = id to retry
+        handler.postDelayed(retry, AUDIO_RETRY_MS)
+    }
+
+    private fun clearAudioRetry() {
+        audioRetry?.second?.let(handler::removeCallbacks)
+        audioRetry = null
+    }
+
+    private fun sendAudioStop(id: String, reason: String?) {
+        val stop = PhoneData.packet("audio_stop", id)
+        lastAudioOffer?.takeIf { it.first == id }?.let { stop.put("audio_session", it.second) }
+        lastAudioOffer = null
+        if (reason != null) stop.put("message", reason)
+        transport?.sendTo(owner.claim?.takeIf { it.call == id }?.receiver, stop)
     }
 
     private fun clearAudioDeadline() {
@@ -1543,6 +1595,7 @@ internal class RelayService : Service() {
     private fun stopAudio(restart: Boolean = false, reason: String? = null) {
         releaseCallSetupWakeLock()
         clearAudioDeadline()
+        clearAudioRetry()
         closeLanAudio()
         if (audioCall == null) return
         restartAudioAfterStop = restart
@@ -1697,7 +1750,7 @@ internal class RelayService : Service() {
                 if (taken) {
                     takingCall = id
                     handler.postDelayed({
-                        if (takingCall == id) {
+                        if (takingCall == id && !canRetryAudio(id)) {
                             takingCall = null
                             nativeCalls.release(id, receiver)
                             refreshNativeCalls()
@@ -1881,7 +1934,6 @@ internal class RelayService : Service() {
                 if (recoveringCall?.id == relayedCall) recoveringCall = null
                 relayedCall = null
                 handsetAudioCall = null
-                retriedAudioCall = null
                 routePlan = null
                 val testEnded = call?.let { RelayState.realAudioTest.end(it.id) } == true
                 call?.let {
@@ -2295,7 +2347,9 @@ internal class RelayService : Service() {
         private const val INITIAL_RETRY_MS = 1_000L
         private const val DIAL_TIMEOUT_MS = 15_000L
         private const val AUDIO_SETUP_TIMEOUT_MS = 30_000L
+        private const val AUDIO_RECEIVER_TIMEOUT_MS = 15_000L
         private const val AUDIO_ROUTE_TIMEOUT_MS = 8_000L
+        private const val AUDIO_RETRY_MS = 3_000L
         private val DIALABLE = Regex("[+]?[0-9*#][0-9*#,;]{0,63}")
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 

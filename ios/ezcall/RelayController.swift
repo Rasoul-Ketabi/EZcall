@@ -1184,7 +1184,7 @@ final class RelayController: NSObject, ObservableObject {
                 audioReport?.add("CallKit audio engine failed to start")
                 notifyPhoneAudio(ready: false)
                 logger.error("Call audio engine failed: \(error.localizedDescription, privacy: .public)")
-                feedback = "Couldn’t start call audio on this iPhone. Use your Android for audio."
+                feedback = "Couldn’t start call audio on this iPhone."
             }
         } else {
             pauseAudioEngine()
@@ -2388,7 +2388,8 @@ final class RelayController: NSObject, ObservableObject {
             }
             if calls.audioActive { callAudioSession(true) }
             if start.uplink && !uplink {
-                feedback = "Allow the microphone for ezcall in iPhone Settings to talk on calls."
+                feedback = RelayMicrophonePermission.current == .granted
+                    ? "Connecting…" : "Allow the microphone for ezcall in iPhone Settings to talk on calls."
             } else if !start.uplink {
                 feedback = "Android couldn’t use the iPhone microphone for this call. Speak into Android."
             }
