@@ -449,7 +449,6 @@ internal class RelayService : Service() {
                 onReady = ::authenticated,
                 onRequest = ::handleRequest,
                 onAudio = ::receiveAudio,
-                mediaBusy = { call != null || pendingDial != null || simulatedCall != null || audioCall != null },
                 onDisconnect = ::disconnected,
                 onAdvertising = {
                     advertised = true

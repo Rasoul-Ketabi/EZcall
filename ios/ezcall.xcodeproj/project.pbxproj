@@ -23,7 +23,6 @@
         AA0000000000000000000008 /* CallBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000019 /* CallBridge.swift */; };
         AA0000000000000000000009 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001A /* CallAudio.swift */; };
         C71000000000000000000001 /* LanAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71000000000000000000002 /* LanAudio.swift */; };
-        C72000000000000000000001 /* BluetoothMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C72000000000000000000002 /* BluetoothMedia.swift */; };
         AA000000000000000000000A /* MessagesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001B /* MessagesViews.swift */; };
         A817B02C12F9434EA37AF605 /* SmsWorkflow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */; };
         AA000000000000000000000B /* SharedViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000000000000000000001C /* SharedViews.swift */; };
@@ -101,7 +100,6 @@
         AA0000000000000000000019 /* CallBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallBridge.swift; sourceTree = "<group>"; };
         AA000000000000000000001A /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
         C71000000000000000000002 /* LanAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanAudio.swift; sourceTree = "<group>"; };
-        C72000000000000000000002 /* BluetoothMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BluetoothMedia.swift; sourceTree = "<group>"; };
         AA000000000000000000001B /* MessagesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesViews.swift; sourceTree = "<group>"; };
         A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmsWorkflow.swift; sourceTree = "<group>"; };
         AA000000000000000000001C /* SharedViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedViews.swift; sourceTree = "<group>"; };
@@ -174,7 +172,6 @@
                 AA00000000000000000000E8 /* DialLink.swift */,
                 AA000000000000000000001A /* CallAudio.swift */,
                 C71000000000000000000002 /* LanAudio.swift */,
-                C72000000000000000000002 /* BluetoothMedia.swift */,
                 AA000000000000000000001B /* MessagesViews.swift */,
                 A817B02C12F9434EA37AF606 /* SmsWorkflow.swift */,
                 AA000000000000000000001C /* SharedViews.swift */,
@@ -335,7 +332,6 @@
                 AA00000000000000000000E7 /* DialLink.swift in Sources */,
                 AA0000000000000000000009 /* CallAudio.swift in Sources */,
                 C71000000000000000000001 /* LanAudio.swift in Sources */,
-                C72000000000000000000001 /* BluetoothMedia.swift in Sources */,
                 AA000000000000000000000A /* MessagesViews.swift in Sources */,
                 A817B02C12F9434EA37AF605 /* SmsWorkflow.swift in Sources */,
                 C04A00000000000000000011 /* ContactRules.swift in Sources */,
@@ -440,9 +436,9 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 64;
+                CURRENT_PROJECT_VERSION = 65;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
-                MARKETING_VERSION = 0.1.36;
+                MARKETING_VERSION = 0.1.37;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
                 SWIFT_OPTIMIZATION_LEVEL = "-Onone";
             };
@@ -453,9 +449,9 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 64;
+                CURRENT_PROJECT_VERSION = 65;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
-                MARKETING_VERSION = 0.1.36;
+                MARKETING_VERSION = 0.1.37;
                 SWIFT_COMPILATION_MODE = wholemodule;
                 VALIDATE_PRODUCT = YES;
             };

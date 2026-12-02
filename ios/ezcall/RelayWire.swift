@@ -59,6 +59,7 @@ struct AudioSeal {
     static let iPhoneToAndroid: UInt32 = 2
     static let maxPayload = 1_024
     static let overhead = 21
+    static let maxGattPacket = 512
 
     static func splitPair(_ payload: Data) -> (Data, Data)? {
         guard (4...maxPayload).contains(payload.count) else { return nil }

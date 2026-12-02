@@ -19,12 +19,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.ParcelUuid
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
-import app.ezcall.android.BluetoothMedia
-import app.ezcall.android.BluetoothMediaWire
 import app.ezcall.android.Wire
 import org.json.JSONObject
 
@@ -56,7 +53,6 @@ internal class BleReceiver(
     private var usesReceiverKeys = false
     private var session: Wire.Session? = null
     private var ready = false
-    private var media: BluetoothMedia? = null
     private var discovering = false
     private var requestedPriority: Int? = null
     private var maxWrite = 20
@@ -116,7 +112,7 @@ internal class BleReceiver(
             (testLog() ?: realCallLog())?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED)
         }
         microphonePackets.addLast(MicrophonePacket(packet, expiresAt, readyAt))
-        if (media?.ready == true || (writing == null && frames.isEmpty())) writeNextMicrophonePacket()
+        if (writing == null && frames.isEmpty()) writeNextMicrophonePacket()
         return ready
     }
 
@@ -127,7 +123,7 @@ internal class BleReceiver(
     }
 
     fun describeTestLink(log: AudioTestLog) {
-        log.add("BLE link: ready=$ready ATT payload=$maxAudioWrite bytes controlChunk=$maxWrite bytes audioWrite=${audioRx != null} media=${if (media?.ready == true) "coc" else "gatt"} inFlight=${writeChannel()}")
+        log.add("BLE link: ready=$ready ATT payload=$maxAudioWrite bytes controlChunk=$maxWrite bytes audioWrite=${audioRx != null} media=gatt inFlight=${writeChannel()}")
     }
 
     private fun writeChannel() = when (writing?.uuid) {
@@ -165,17 +161,6 @@ internal class BleReceiver(
         }
         val pending = microphonePackets.firstOrNull() ?: return
         val packet = pending.bytes
-        val path = media
-        if (path?.ready == true) {
-            if (path.send(packet, pending.expiresAt)) {
-                microphonePackets.removeFirst()
-                val sequence = Wire.AudioSeal.sequence(packet)
-                val log = testLog() ?: realCallLog()
-                log?.bleUplinkQueue?.record(now - pending.readyAt)
-                log?.track(AudioTestMetric.UPLINK_WRITE_SUBMITTED, sequence)
-            }
-            return
-        }
         microphonePackets.removeFirst()
         val target = audioRx ?: return
         val gatt = peer ?: return
@@ -267,7 +252,7 @@ internal class BleReceiver(
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) = dispatch(gatt) {
             testLog()?.add("BLE MTU callback: mtu=$mtu status=$status")
             if (status == BluetoothGatt.GATT_SUCCESS) {
-                maxAudioWrite = BluetoothMediaWire.gattPayload(mtu)
+                maxAudioWrite = Wire.AudioSeal.gattPayload(mtu)
                 maxWrite = minOf(maxAudioWrite, 180)
             }
             discover(gatt)
@@ -443,7 +428,7 @@ internal class BleReceiver(
             }
             val ready = JSONObject().put("type", "ready").put("unpair", "1")
                 .put("audio_pairs", "1").put("call_progress", "1").put("audio_route_v2", "1")
-                .put("call_controls", "1").put("call_ownership", "1").put("device_name", Build.MODEL).put("lan_audio", "1").put(BluetoothMediaWire.CAPABILITY, "1")
+                .put("call_controls", "1").put("call_ownership", "1").put("device_name", Build.MODEL).put("lan_audio", "1")
                 .apply { if (rotated) put("rekey", "1") }
             enqueue(keys.seal(ready.toString().toByteArray()))
             return
@@ -456,10 +441,6 @@ internal class BleReceiver(
             tried.remove(peer?.device?.address)
             ready = true
         }
-        if (envelope.optString("type") == BluetoothMediaWire.OFFER) {
-            openMedia(envelope)
-            return
-        }
         val log = testLog()
         val label = log?.controlLabel(envelope)
         if (label != null) log?.add("BLE RX $label authenticated: final-fragment handler=${handlerDelay}ms")
@@ -469,33 +450,6 @@ internal class BleReceiver(
                 newLog.add("BLE RX call/ringing authenticated: final-fragment handler=${handlerDelay}ms")
             }
         }
-    }
-
-    private fun openMedia(offer: JSONObject) {
-        val gatt = peer ?: return
-        if (!ready || audioRx == null || media != null) return
-        val psm = offer.optInt("psm").takeIf { it in 0x80..0xff } ?: return
-        val encoded = offer.optString("token").takeIf { it.length == 44 } ?: return
-        val token = runCatching { Base64.decode(encoded, Base64.NO_WRAP) }.getOrNull()
-            ?.takeIf { it.size == BluetoothMediaWire.PROOF_BYTES } ?: return
-        val socket = runCatching { gatt.device.createInsecureL2capChannel(psm) }.getOrNull() ?: return
-        media = BluetoothMedia(handler, token, client = socket,
-            onState = { path, usable ->
-                if (peer === gatt && media === path) {
-                    if (!usable) media = null
-                    Log.i("EzcallBleMedia", if (usable) "Receiver CoC ready" else "Receiver CoC closed; using GATT")
-                    (testLog() ?: realCallLog())?.let(::describeTestLink)
-                    if (usable) writeNextMicrophonePacket()
-                    else if (writing == null && frames.isEmpty()) writeNextMicrophonePacket()
-                }
-            },
-            onAudio = { packet ->
-                if (ready && peer === gatt) {
-                    testLog()?.count(AudioTestMetric.DOWNLINK_RECEIVED)
-                    audio(packet)
-                }
-            },
-            onWritable = { if (peer === gatt) writeNextMicrophonePacket() }).also(BluetoothMedia::start)
     }
 
     private fun retry(detail: String, diagnostic: String = detail) {
@@ -515,8 +469,6 @@ internal class BleReceiver(
         handler.removeCallbacks(writeTimeout)
         val old = peer
         peer = null
-        media?.close()
-        media = null
         runCatching { old?.disconnect() }
         runCatching { old?.close() }
         rx = null

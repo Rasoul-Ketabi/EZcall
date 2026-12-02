@@ -253,6 +253,8 @@ internal object Wire {
             const val IPHONE_TO_ANDROID = 2
             const val MAX_AUDIO = 1_024
             const val OVERHEAD = 21
+
+            fun gattPayload(mtu: Int) = (mtu - 3).coerceIn(20, 512)
             private const val AUDIO_PACKET: Byte = 5
 
             // Callers read this only from locally sealed or successfully authenticated packets.

@@ -47,6 +47,12 @@ class WireTest {
         }
     }
 
+    @Test fun gattPayloadFitsOneCharacteristicOperation() {
+        assertEquals(20, Wire.AudioSeal.gattPayload(23))
+        assertEquals(182, Wire.AudioSeal.gattPayload(185))
+        assertEquals(512, Wire.AudioSeal.gattPayload(517))
+    }
+
     @Test fun senderStatusAndNetworkCommandBounds() {
         assertEquals(0, SenderNetwork.batteryPercent(0))
         assertEquals(100, SenderNetwork.batteryPercent(100))
