@@ -2107,12 +2107,13 @@ final class RelayController: NSObject, ObservableObject {
             callAudioActive = true
             feedback = nil
             audioReport?.add("Sender call audio active in \(route.mode) mode")
-        case "audio_stop":
+        case "audio_retry", "audio_stop":
             let notice = try decoder.decode(Notice.self, from: payload)
             guard let id = UUID(uuidString: notice.id), id == audioCallID || (audioCallID == nil && calls.has(id)),
                   audioSession == nil || notice.audio_session == audioSession else { return }
             stopAudio()
-            if let message = notice.message { feedback = String(message.prefix(200)) }
+            if header.type == "audio_retry" { feedback = "Connecting…" }
+            else if let message = notice.message { feedback = String(message.prefix(200)) }
         case "call_resumed":
             resumeCall(try decoder.decode(CallResumed.self, from: payload))
         case "call_error":

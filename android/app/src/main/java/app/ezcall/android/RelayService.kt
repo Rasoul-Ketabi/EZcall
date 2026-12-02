@@ -316,11 +316,11 @@ internal class RelayService : Service() {
                             routePlan = plan.copy(normal = true)
                         }
                     }
-                    sendAudioStop(callId, "Connecting…")
+                    sendAudioState(callId, retrying = true)
                     scheduleAudioRetry(callId)
                     return@post
                 }
-                sendAudioStop(callId, reason)
+                sendAudioState(callId, reason)
                 if (takingCall == callId && reason != null) {
                     takingCall = null
                     owner.claim?.receiver?.let { nativeCalls.release(callId, it) }
@@ -1491,7 +1491,7 @@ internal class RelayService : Service() {
         if (recoveringCall != null || audioCall == id || usingNativeCalls && audioCall != null) return
         if (!channel.audioReady() || payloadLimit == 0) {
             if (canRetryAudio(id)) {
-                sendAudioStop(id, "Connecting…")
+                sendAudioState(id, retrying = true)
                 scheduleAudioRetry(id)
             }
             return
@@ -1505,7 +1505,8 @@ internal class RelayService : Service() {
         audioCommitted = false
         audioPublished = false
         val plan = routePlan?.takeIf { it.callId == id } ?:
-            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also {
+            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode,
+                Build.MODEL, Build.VERSION.INCREMENTAL).also {
                 routePlan = it
                 RelayState.lastAudioDelivery = null
                 RelayState.lastUplinkReception = null
@@ -1588,12 +1589,12 @@ internal class RelayService : Service() {
         audioRetry = null
     }
 
-    private fun sendAudioStop(id: String, reason: String?) {
-        val stop = PhoneData.packet("audio_stop", id)
-        lastAudioOffer?.takeIf { it.first == id }?.let { stop.put("audio_session", it.second) }
-        lastAudioOffer = null
-        if (reason != null) stop.put("message", reason)
-        transport?.sendTo(owner.claim?.takeIf { it.call == id }?.receiver, stop)
+    private fun sendAudioState(id: String, reason: String? = null, retrying: Boolean = false) {
+        val packet = PhoneData.packet(if (retrying) "audio_retry" else "audio_stop", id)
+        lastAudioOffer?.takeIf { it.first == id }?.let { packet.put("audio_session", it.second) }
+        if (!retrying) lastAudioOffer = null
+        if (reason != null) packet.put("message", reason)
+        transport?.sendTo(owner.claim?.takeIf { it.call == id }?.receiver, packet)
     }
 
     private fun clearAudioDeadline() {

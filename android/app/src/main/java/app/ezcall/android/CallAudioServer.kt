@@ -165,7 +165,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     private inner class Media(private val output: DataOutputStream, private val attempt: Int,
                               val allowRedirect: Boolean, private val trialId: Int?) {
         @Volatile private var running = true
-        private val a05NormalAudio = usesA05NormalAudioWorkaround(Build.MODEL, Build.VERSION.INCREMENTAL, allowRedirect)
+        private val a05NormalAudio = !allowRedirect && CallAudioRoute.prefersNormal(Build.MODEL, Build.VERSION.INCREMENTAL)
         private val extraUplinkFrames = if (a05NormalAudio) 3 else 0
         private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.LIVE_QUEUE_FRAMES + extraUplinkFrames)
         private val uplinkOverflow = AtomicInteger()
@@ -836,10 +836,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private const val STATS_FRAMES = 250 // 5 s
         private const val LOG_LINES = 150
         private val history = ArrayDeque<String>()
-
-        // shortcut: scope the in-call audio workarounds to the reported firmware until more builds are tested.
-        internal fun usesA05NormalAudioWorkaround(model: String, build: String, redirect: Boolean) =
-            !redirect && model == "SM-A055F" && build == "A055FXXUJDZJ1"
 
         @JvmStatic
         fun main(args: Array<String>) {

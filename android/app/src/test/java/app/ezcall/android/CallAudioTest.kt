@@ -27,15 +27,19 @@ class CallAudioTest {
         assertTrue(supportsPstnCallAudio(33))
     }
 
-    @Test fun galaxyA05AudioWorkaroundAppliesOnlyToNormalOnTheReportedFirmware() {
-        assertTrue(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "A055FXXUJDZJ1", redirect = false))
-        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "A055FXXUJDZJ1", redirect = true))
-        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "other", redirect = false))
-        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A175F", "A055FXXUJDZJ1", redirect = false))
+    @Test fun galaxyA05AutomaticKeepsNormalOnTheReportedFirmwareButAllowsTheRedirectTrial() {
+        val automatic = CallAudioRoute.initial("call", false, null, "SM-A055F", "A055FXXUJDZJ1")
+        assertTrue(automatic.normal)
+        assertNull(automatic.alternate())
+        assertTrue(CallAudioRoute.initial("call", false, null, "SM-A055F", "other").canSwitch)
+        assertTrue(CallAudioRoute.initial("call", false, null, "SM-A175F", "A055FXXUJDZJ1").canSwitch)
+        val trial = CallAudioRoute.initial("call", false, RealCallAudioTest.Mode.REDIRECT, "SM-A055F", "A055FXXUJDZJ1")
+        assertFalse(trial.normal)
+        assertNull(trial.alternate())
     }
 
     @Test fun automaticStartsInNormalAndCanTryRedirectOnce() {
-        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null)
+        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null, "other", "other")
         assertTrue(automatic.normal)
         val alternate = checkNotNull(automatic.alternate())
         assertEquals(automatic.callId, alternate.callId)
@@ -44,10 +48,11 @@ class CallAudioTest {
     }
 
     @Test fun manualNormalAndGuidedTrialsNeverSwitchModes() {
-        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null)
+        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null, "other", "other")
         assertTrue(pinned.normal)
         assertNull(pinned.alternate())
-        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT)
+        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT,
+            "other", "other")
         assertFalse(redirectTrial.normal)
         assertNull(redirectTrial.alternate())
     }

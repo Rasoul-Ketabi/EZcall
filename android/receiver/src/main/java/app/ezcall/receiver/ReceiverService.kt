@@ -844,12 +844,13 @@ internal class ReceiverService : Service() {
                 realAudioLog()?.add("Sender call audio active in ${mode} mode")
                 show("Call audio is on this phone.")
             }
-            "audio_stop" -> if (id == audioID || audioID == null && (state.call(id) != null || id == pendingCallID)) {
+            "audio_retry", "audio_stop" -> if (id == audioID || audioID == null && (state.call(id) != null || id == pendingCallID)) {
                 if (audioSession != null && message.optInt("audio_session") != audioSession) return
-                testStep(ReceiverTestStep.AUDIO_STOPPED, id)
-                val preserveMic = state.managedCalls.values.any { it.control?.owned == true }
+                val retrying = type == "audio_retry"
+                if (!retrying) testStep(ReceiverTestStep.AUDIO_STOPPED, id)
+                val preserveMic = retrying || state.managedCalls.values.any { it.control?.owned == true }
                 if (preserveMic) stopPlayback() else stopAudio()
-                val messageText = message.optString("message")
+                val messageText = if (retrying) "Connecting…" else message.optString("message")
                 if (state.call(id)?.state != "held" || messageText.isNotEmpty()) {
                     show(messageText.ifEmpty { "Call audio is on the sending phone." }.take(250))
                 }
@@ -1278,7 +1279,7 @@ internal class ReceiverService : Service() {
                 state.microphoneAvailable && (audioSession == null || audioCommitted) ->
                     show("Call audio is on this phone.")
                 state.microphoneOffered && !state.microphoneAvailable -> show(
-                    if (allowMic && checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+                    if (checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
                         "Connecting…" else "Allow microphone access to take the call.")
                 !state.microphoneOffered -> show("Listening on this phone. Speak into the sending phone.")
                 else -> state.changed()
