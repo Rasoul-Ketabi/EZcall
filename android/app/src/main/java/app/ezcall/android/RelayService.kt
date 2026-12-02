@@ -228,14 +228,14 @@ internal class RelayService : Service() {
             }
         }
 
-        override fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean) {
+        override fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean, pairedDownlink: Boolean) {
             handler.post {
                 try {
                     val callId = audioCall ?: return@post
                     if (stopped || attempt != audioAttempt || relayedCall != callId ||
                         handsetAudioCall == callId || recoveringCall != null || stoppingAudio) return@post
                     releaseCallSetupWakeLock()
-                    Log.i("EzcallRelay", "Cellular audio streams opened; offering audio to Receiver")
+                    Log.i("EzcallRelay", "Cellular audio streams opened; offering ${if (pairedDownlink) 40 else 20}ms downlink")
                     closeLanAudio()
                     if (audioRouteV2 && transport?.supportsLanAudio() == true) {
                         lanAudio = LanAudio.listen(this@RelayService, key, onAudio = { path, packet ->
@@ -250,6 +250,7 @@ internal class RelayService : Service() {
                     }
                     audioPublished = transport?.sendToAudio(PhoneData.packet("audio_start", callId)
                         .put("key", Base64.encodeToString(key, Base64.NO_WRAP)).put("uplink", uplink).put("dtmf", uplink)
+                        .apply { if (pairedDownlink) put("audio_pairs", true) }
                         .apply { lanAudio?.offer(this) }
                         .apply { if (audioRouteV2) put("audio_session", attempt) }) == true
                     if (audioPublished) awaitAudioRoute() else stopAudio()
@@ -1470,7 +1471,8 @@ internal class RelayService : Service() {
             CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode).also { routePlan = it }
         // Reserve the BLE indication slot for call setup while the component opens the SIM route.
         channel.setAudioActive(true)
-        audio.begin(id, audioAttempt, payloadLimit, normal = plan.normal, trial = trial)
+        audio.begin(id, audioAttempt, payloadLimit, supportsPairs = channel.supportsAudioPairs(),
+            normal = plan.normal, trial = trial)
         startVisible(RelayState.current.connected)
     }
 

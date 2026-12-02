@@ -162,7 +162,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
     private inner class Media(private val output: DataOutputStream, private val attempt: Int,
                               val allowRedirect: Boolean, private val trialId: Int?) {
         @Volatile private var running = true
-        private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.LIVE_QUEUE_FRAMES)
+        private val a05NormalAudio = usesA05NormalAudioWorkaround(Build.MODEL, Build.VERSION.INCREMENTAL, allowRedirect)
+        private val extraUplinkFrames = if (a05NormalAudio) 3 else 0
+        private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.LIVE_QUEUE_FRAMES + extraUplinkFrames)
         private val uplinkOverflow = AtomicInteger()
         private val dtmf = ArrayBlockingQueue<Char>(12)
         private val workers = mutableListOf<Thread>()
@@ -238,18 +240,27 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val primed = sink.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
                 check(primed >= 0) { "Uplink priming failed: $primed" }
                 val deadline = SystemClock.elapsedRealtime() + 250
-                while (!streamsHealthy() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
+                while (streamFailure() != null && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
                 checkTelephonyOutput(sink)
-                check(streamsHealthy()) { "Telephony streams are not ready" }
+                streamFailure()?.let { error(it) }
                 check(probeMode() == mode) { "Call audio mode changed during activation" }
-                handset.silence()
+                val muteMic = !a05NormalAudio
+                handset.silence(muteMic)
                 send(AudioBridge.ROUTE_ACTIVE, AudioBridge.tagged(next, byteArrayOf(mode.toByte())))
                 readyAt = SystemClock.elapsedRealtime()
                 readiness = next
                 watch = routeChecks.scheduleWithFixedDelay({
                     synchronized(this@CallAudioServer) {
-                        if (readiness == next && (!streamsHealthy() || probeMode() != mode || !handset.microphoneMuted())) {
-                            mediaFailed("Android lost the call audio route.", IllegalStateException("Telephony route changed"))
+                        if (readiness == next) {
+                            val actualMode = probeMode()
+                            val reason = when {
+                                actualMode != mode -> "Mode changed from ${modeName(mode)} to ${modeName(actualMode)}"
+                                muteMic && !handset.microphoneMuted() -> "Handset microphone is no longer muted"
+                                else -> streamFailure()
+                            }
+                            if (reason != null) {
+                                mediaFailed("Android lost the call audio route.", IllegalStateException(reason))
+                            }
                         }
                     }
                 }, 500, 500, TimeUnit.MILLISECONDS)
@@ -260,16 +271,20 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         fun relaying() = running && receiverReady && !failed
 
-        /** Verifies that the audio streams are running and the output route still points to telephony. */
-        private fun streamsHealthy(): Boolean {
-            val input = record ?: return false
-            val sink = track ?: return false
+        private fun streamFailure(): String? {
+            val input = record ?: return "Telephony capture is missing"
+            val sink = track ?: return "Telephony playback is missing"
             val route = sink.routedDevice?.type
-            return running && !failed && input.recordingState == AudioRecord.RECORDSTATE_RECORDING &&
-                input.activeRecordingConfiguration?.isClientSilenced != true &&
-                SystemClock.elapsedRealtime() - lastDownlinkAt < 500 &&
-                sink.playState == AudioTrack.PLAYSTATE_PLAYING &&
-                (route == null || route == AudioDeviceInfo.TYPE_TELEPHONY)
+            val captureGap = SystemClock.elapsedRealtime() - lastDownlinkAt
+            return when {
+                !running || failed -> "Telephony streams are closed"
+                input.recordingState != AudioRecord.RECORDSTATE_RECORDING -> "Telephony capture stopped"
+                input.activeRecordingConfiguration?.isClientSilenced == true -> "Android silenced telephony capture"
+                captureGap >= 500 -> "Telephony capture stalled for ${captureGap}ms"
+                sink.playState != AudioTrack.PLAYSTATE_PLAYING -> "Telephony playback stopped"
+                route != null && route != AudioDeviceInfo.TYPE_TELEPHONY -> "Telephony playback moved to device type $route"
+                else -> null
+            }
         }
 
         fun close() {
@@ -371,7 +386,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         private fun inject() {
             var generation = uplinkGeneration
-            var voice = AudioBridge.UplinkPcm()
+            var voice = AudioBridge.UplinkPcm(extraUplinkFrames)
             var tone: ByteArray? = null
             var toneOffset = 0
             var firstFrame = true
@@ -391,7 +406,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     if (generation != uplinkGeneration) {
                         stats.flush()
                         generation = uplinkGeneration
-                        voice = AudioBridge.UplinkPcm()
+                        voice = AudioBridge.UplinkPcm(extraUplinkFrames)
                         tone = null
                         firstFrame = true
                     }
@@ -453,7 +468,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
             fun flush() {
                 if (frames + gaps == 0) return
-                val ms = AudioBridge.FRAME_SAMPLES * 1000L / AudioBridge.SAMPLE_RATE
+                val ms = AudioBridge.FRAME_MS
                 val average = if (frames == 0) 0 else (sum / frames).toInt()
                 log("$label: ${frames * ms}ms $verb, ${gaps * ms}ms missing, ${voiced * ms}ms voiced, " +
                     "level=${average}dB peak=${peak.toInt()}dB, ${modeName()} mode, track=${track?.playState}${details()}")
@@ -685,15 +700,18 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             return AudioBridge.MODE_IN_CALL
         }
 
-        fun silence() {
+        fun silence(muteMic: Boolean) {
             val manager = checkNotNull(audio)
-            if (!manager.isMicrophoneMute) {
-                manager.isMicrophoneMute = true
-                micMutedByRelay = true
+            if (muteMic) {
+                if (!manager.isMicrophoneMute) {
+                    manager.isMicrophoneMute = true
+                    micMutedByRelay = true
+                }
+                check(microphoneMuted()) { "Handset microphone mute did not take effect" }
             }
-            check(microphoneMuted()) { "Handset microphone mute did not take effect" }
             mutePlayback()
-            log("Handset microphone muted during call relay")
+            log(if (muteMic) "Handset microphone muted during call relay"
+                else "Galaxy A05 in-call audio: left handset microphone state unchanged")
         }
 
         fun isRedirected() = redirected
@@ -814,6 +832,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private const val STATS_FRAMES = 250 // 5 s
         private const val LOG_LINES = 150
         private val history = ArrayDeque<String>()
+
+        // shortcut: scope the in-call audio workarounds to the reported firmware until more builds are tested.
+        internal fun usesA05NormalAudioWorkaround(model: String, build: String, redirect: Boolean) =
+            !redirect && model == "SM-A055F" && build == "A055FXXUJDZJ1"
 
         @JvmStatic
         fun main(args: Array<String>) {

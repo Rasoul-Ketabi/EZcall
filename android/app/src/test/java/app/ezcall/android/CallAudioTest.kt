@@ -27,6 +27,13 @@ class CallAudioTest {
         assertTrue(supportsPstnCallAudio(33))
     }
 
+    @Test fun galaxyA05AudioWorkaroundAppliesOnlyToNormalOnTheReportedFirmware() {
+        assertTrue(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "A055FXXUJDZJ1", redirect = false))
+        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "A055FXXUJDZJ1", redirect = true))
+        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A055F", "other", redirect = false))
+        assertFalse(CallAudioServer.usesA05NormalAudioWorkaround("SM-A175F", "A055FXXUJDZJ1", redirect = false))
+    }
+
     @Test fun automaticStartsInNormalAndCanTryRedirectOnce() {
         val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null)
         assertTrue(automatic.normal)
@@ -129,6 +136,27 @@ class CallAudioTest {
         assertArrayEquals(first, sender.seal(payload))
         assertArrayEquals(second, sender.seal(payload))
         assertArrayEquals(payload, android().open(fromIphone))
+    }
+
+    @Test fun realCallDownlinkPairsFramesOnlyWhenNegotiatedAndResetsBetweenRoutes() {
+        val downlink = CallAudio.DownlinkPackets(payloadLimit = 96, supportsPairs = true)
+        assertTrue(downlink.paired)
+        assertEquals(47, downlink.frameLimit)
+        val firstFrame = ByteArray(downlink.frameLimit) { 1 }
+        val secondFrame = ByteArray(downlink.frameLimit) { 2 }
+        assertTrue(downlink.pack(listOf(secondFrame)).isEmpty())
+        downlink.reset()
+        assertTrue(downlink.pack(listOf(firstFrame)).isEmpty())
+        val packet = downlink.pack(listOf(secondFrame)).single()
+        assertEquals(96, packet.size)
+        val (first, second) = checkNotNull(Wire.AudioSeal.splitPair(packet))
+        assertArrayEquals(firstFrame, first)
+        assertArrayEquals(secondFrame, second)
+
+        for (fallback in listOf(CallAudio.DownlinkPackets(95, true), CallAudio.DownlinkPackets(96, false))) {
+            assertFalse(fallback.paired)
+            assertArrayEquals(firstFrame, fallback.pack(listOf(firstFrame)).single())
+        }
     }
 
     @Test fun dtmfSixHasTheExpectedFrequenciesLevelAndInterDigitPause() {
@@ -251,6 +279,25 @@ class CallAudioTest {
         assertArrayEquals(byteArrayOf(2), uplink.poll(queue, now))
         assertArrayEquals(byteArrayOf(3), uplink.poll(queue, now))
         assertArrayEquals(byteArrayOf(4), uplink.poll(queue, now))
+    }
+
+    @Test fun largerUplinkReservePlaysThroughA100MsArrivalGapAndStillExpiresStaleAudio() {
+        val uplink = AudioBridge.UplinkPcm(extraBufferFrames = 3)
+        val queue = ArrayDeque<AudioBridge.QueuedPcm>()
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(0), 840))
+        repeat(5) { index ->
+            queue.add(AudioBridge.QueuedPcm(byteArrayOf((index + 1).toByte()), 900L + index * 20))
+        }
+        assertNull(uplink.poll(queue, 1_000))
+        assertEquals(1, uplink.expiredFrames)
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(6), 1_000))
+        repeat(5) { index ->
+            assertArrayEquals(byteArrayOf((index + 1).toByte()), uplink.poll(queue, 1_000L + index * 20))
+        }
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(7), 1_100))
+        assertArrayEquals(byteArrayOf(6), uplink.poll(queue, 1_100))
+        assertArrayEquals(byteArrayOf(7), uplink.poll(queue, 1_120))
+        assertEquals(1, uplink.expiredFrames)
     }
 
     @Test fun uplinkBoostsQuietVoiceWithHeadroomForPeaks() {
