@@ -130,14 +130,14 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             media?.close()
             media = null
             next.open()
-            if (next.record == null || next.track == null) {
+            if (next.record == null || (!redirect && next.track == null)) {
                 next.close()
                 next.send(AudioBridge.ERROR, "Call audio is on the sending phone.".toByteArray())
                 log("Two-way call audio route unavailable")
                 return null
             }
             next.openedAt = SystemClock.elapsedRealtime()
-            log("Two-way call audio opened")
+            log(if (redirect) "Call downlink opened for redirect" else "Two-way call audio opened")
             try {
                 next.send(AudioBridge.STARTED, byteArrayOf((AudioBridge.DOWNLINK or AudioBridge.UPLINK).toByte()))
             } catch (error: IOException) {
@@ -168,7 +168,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private val workers = mutableListOf<Thread>()
         private val echoFilter = if (allowRedirect) null else CallEchoFilter()
         var record: AudioRecord? = null
-        var track: AudioTrack? = null
+        @Volatile var track: AudioTrack? = null
+            private set
         var openedAt = 0L
         @Volatile private var readiness = 0
         private val receiverReady get() = readiness > 0
@@ -188,8 +189,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val mode = audio?.mode
                 if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_REDIRECT) {
                     if (record == null) openTelephonyDownlink()
-                    if (record != null && track == null) openUplink()
-                    if (record != null && track != null) return
+                    if (record != null) {
+                        if (allowRedirect) return
+                        if (track == null) openUplink()
+                        if (track != null) return
+                    }
                 }
                 if (attempt < 10) Thread.sleep(150)
             }
@@ -197,7 +201,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         fun begin() {
             record?.let { input -> workers += thread(name = "xcall-downlink") { capture(input) } }
-            track?.let { sink -> workers += thread(name = "xcall-uplink") { inject(sink) } }
+            workers += thread(name = "xcall-uplink") { inject() }
         }
 
         fun play(expected: Int, pcm: ByteArray) {
@@ -223,18 +227,21 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (next == readiness || !running || failed) return
             if (receiverReady || next == 0) pauseRelay()
             if (next == 0) return
-            val sink = track ?: return
             val acknowledgedAt = SystemClock.elapsedRealtime()
             runCatching {
+                val mode = handset.activate(allowRedirect)
+                // Open the redirect track after switching modes so audio policy selects the new route.
+                if (track == null) openUplink()
+                val sink = checkNotNull(track) { "Couldn't open telephony uplink in ${modeName(mode)} mode" }
                 sink.play()
                 val silence = ByteArray(AudioBridge.FRAME_BYTES * 2)
                 val primed = sink.write(silence, 0, silence.size, AudioTrack.WRITE_NON_BLOCKING)
                 check(primed >= 0) { "Uplink priming failed: $primed" }
-                val mode = handset.activate(allowRedirect)
-                checkTelephonyOutput(sink)
                 val deadline = SystemClock.elapsedRealtime() + 250
-                while (lastDownlinkAt == 0L && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
+                while (!streamsHealthy() && SystemClock.elapsedRealtime() < deadline) Thread.sleep(25)
+                checkTelephonyOutput(sink)
                 check(streamsHealthy()) { "Telephony streams are not ready" }
+                check(probeMode() == mode) { "Call audio mode changed during activation" }
                 handset.silence()
                 send(AudioBridge.ROUTE_ACTIVE, AudioBridge.tagged(next, byteArrayOf(mode.toByte())))
                 readyAt = SystemClock.elapsedRealtime()
@@ -362,7 +369,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             }
         }
 
-        private fun inject(sink: AudioTrack) {
+        private fun inject() {
             var generation = uplinkGeneration
             var voice = AudioBridge.UplinkPcm()
             var tone: ByteArray? = null
@@ -370,7 +377,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             var firstFrame = true
             val stats = AudioStats("Receiver audio", "received") {
                 ", PCM expired in activation=${voice.expiredFrames}, overflow in stream=${uplinkOverflow.get()}, " +
-                    "track underruns=${runCatching { sink.underrunCount }.getOrNull()}"
+                    "track underruns=${runCatching { track?.underrunCount }.getOrNull()}"
             }
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             try {
@@ -380,6 +387,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         Thread.sleep(10)
                         continue
                     }
+                    val sink = checkNotNull(track)
                     if (generation != uplinkGeneration) {
                         stats.flush()
                         generation = uplinkGeneration
@@ -606,7 +614,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         private fun checkTelephonyOutput(sink: AudioTrack) {
             // Some HALs only report the route after playback starts.
-            sink.routedDevice?.let { check(it.type == AudioDeviceInfo.TYPE_TELEPHONY) { "Uplink left the modem route" } }
+            sink.routedDevice?.let {
+                check(it.type == AudioDeviceInfo.TYPE_TELEPHONY) {
+                    "Uplink left the modem route (device type=${it.type}, mode=${modeName()})"
+                }
+            }
         }
 
         private fun downlinkFormat() = AudioFormat.Builder().setSampleRate(AudioBridge.SAMPLE_RATE)
