@@ -107,7 +107,9 @@ struct MessagesView: View {
             get: { deletingAddress != nil }, set: { if !$0 { deletingAddress = nil } }
         ), titleVisibility: .visible, presenting: deletingAddress) { address in
             Button("Delete", role: .destructive) { relay.deleteSMSConversation(address) }
-        } message: { Text("The messages remain on the sending Android.") }
+        } message: { _ in
+            Text("The messages remain on the sending Android.")
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Menu {
