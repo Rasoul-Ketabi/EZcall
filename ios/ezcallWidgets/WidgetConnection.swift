@@ -48,6 +48,11 @@ enum WidgetConnection {
             if #available(iOS 18, *), previous?.batteryPercent != state.batteryPercent {
                 ControlCenter.shared.reloadControls(ofKind: PhoneToolDestination.power.kind)
             }
+            if #available(iOS 18, *) {
+                for tool in PhoneToolDestination.switches where tool.switchValue(in: previous) != tool.switchValue(in: state) {
+                    ControlCenter.shared.reloadControls(ofKind: tool.kind)
+                }
+            }
         } catch {
             NSLog("Could not update the shared relay status")
         }

@@ -25,6 +25,19 @@ struct PhoneToolsStatus: Decodable {
     let find: Bool?
     let finding: Bool?
     let ussd_permission: Bool?
+
+    var quietRingerMode: String? {
+        ["silent", "vibrate"].first { ringer_modes?.contains($0) == true }
+    }
+
+    var ringerEnabled: Bool? {
+        guard phone_allowed, ringer_modes?.contains("normal") == true, quietRingerMode != nil else { return nil }
+        switch ringer {
+        case "normal": return true
+        case "silent", "vibrate": return false
+        default: return nil
+        }
+    }
 }
 
 struct PhoneToolsCommand: Encodable {

@@ -14,16 +14,31 @@ enum PhoneToolDestination: String, Identifiable {
     var id: String { rawValue }
     var kind: String { "ezcall.phone-tools.\(rawValue)" }
 
+    static let switches: [Self] = [.internet, .mobileNetwork, .bluetoothTethering, .airplane, .find, .ringer]
+
+    func switchValue(in state: RelayLiveState?) -> Bool? {
+        guard let controls = state?.phoneControls else { return nil }
+        switch self {
+        case .internet: return controls.internet
+        case .mobileNetwork: return controls.mobileData
+        case .bluetoothTethering: return controls.bluetoothTethering
+        case .airplane: return controls.airplane
+        case .find: return controls.finding
+        case .ringer: return controls.ringer
+        case .overview, .power, .carrier: return nil
+        }
+    }
+
     var title: LocalizedStringResource {
         switch self {
         case .overview: "Phone Tools"
         case .power: "Android Battery"
         case .internet: "Enable Internet"
-        case .mobileNetwork: "Mobile network"
+        case .mobileNetwork: "Mobile data"
         case .bluetoothTethering: "Bluetooth tethering"
         case .airplane: "Airplane mode"
         case .find: "Find phone"
-        case .ringer: "Ringer mode"
+        case .ringer: "Ringer"
         case .carrier: "Carrier code (USSD)"
         }
     }

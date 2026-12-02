@@ -12,12 +12,12 @@ struct EzcallWidgetBundle: WidgetBundle {
             EasyCallHotspotControl()
             AndroidBatteryControl()
             PhoneToolControl<PhoneToolTarget.Overview>()
-            PhoneToolControl<PhoneToolTarget.Internet>()
-            PhoneToolControl<PhoneToolTarget.MobileNetwork>()
-            PhoneToolControl<PhoneToolTarget.BluetoothTethering>()
-            PhoneToolControl<PhoneToolTarget.Airplane>()
-            PhoneToolControl<PhoneToolTarget.Find>()
-            PhoneToolControl<PhoneToolTarget.Ringer>()
+            PhoneToolSwitch<PhoneToolTarget.Internet>()
+            PhoneToolSwitch<PhoneToolTarget.MobileNetwork>()
+            PhoneToolSwitch<PhoneToolTarget.BluetoothTethering>()
+            PhoneToolSwitch<PhoneToolTarget.Airplane>()
+            PhoneToolSwitch<PhoneToolTarget.Find>()
+            PhoneToolSwitch<PhoneToolTarget.Ringer>()
             PhoneToolControl<PhoneToolTarget.Carrier>()
         }
     }
@@ -49,6 +49,32 @@ private struct PhoneToolControl<Target: PhoneToolControlTarget>: ControlWidget {
             }
         }
         .displayName(tool.title)
+    }
+}
+
+@available(iOS 18, *)
+private struct PhoneToolSwitch<Target: PhoneToolControlTarget>: ControlWidget {
+    private var tool: PhoneToolDestination { Target.tool }
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: tool.kind, provider: Provider()) { state in
+            ControlWidgetToggle(tool.title, isOn: state == true, action: SetPhoneToolIntent(tool)) { isOn in
+                if state == nil {
+                    Label("Unavailable", systemImage: "questionmark.circle")
+                } else if isOn {
+                    Label("On", systemImage: tool.symbol)
+                } else {
+                    Label("Off", systemImage: tool.symbol)
+                }
+            }
+            .tint(.green)
+        }
+        .displayName(tool.title)
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: Bool? { false }
+        func currentValue() async throws -> Bool? { Target.tool.switchValue(in: WidgetConnection.snapshot) }
     }
 }
 

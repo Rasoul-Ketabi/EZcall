@@ -3,16 +3,19 @@ import Foundation
 @main
 enum LiveStatusCheck {
     static func main() throws {
+        let controls = RelayLiveState.PhoneControls(internet: false, mobileData: true, bluetoothTethering: false,
+                                                    airplane: false, finding: true, ringer: nil)
         let connected = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
                                        internetEnabled: false, hotspotEnabled: true,
-                                       cellularSignals: [4, 0, nil, -1, 5])
+                                       cellularSignals: [4, 0, nil, -1, 5], phoneControls: controls)
         precondition(connected.batteryPercent == 83 && connected.internetEnabled == false && connected.hotspotEnabled == true)
         precondition(connected.showsHotspot && connected.signalLevels == [4, 0])
 
         let disconnected = RelayLiveState(isConnected: false, bluetooth: .off, batteryPercent: 83,
                                           internetEnabled: true, hotspotEnabled: true,
-                                          cellularSignals: [4, 2])
+                                          cellularSignals: [4, 2], phoneControls: controls)
         precondition(disconnected.batteryPercent == nil && disconnected.internetEnabled == nil && disconnected.hotspotEnabled == nil)
+        precondition(disconnected.phoneControls == nil)
         precondition(disconnected.bluetooth == .off)
         precondition(!disconnected.showsHotspot && disconnected.signalLevels.isEmpty)
 
@@ -26,10 +29,10 @@ enum LiveStatusCheck {
         precondition(hotspotOff.batteryPercent == 100)
         let previousBuild = Data(#"{"isConnected":true,"bluetooth":"on","batteryPercent":83,"internetEnabled":true}"#.utf8)
         let restored = try JSONDecoder().decode(RelayLiveState.self, from: previousBuild)
-        precondition(restored.batteryPercent == 83 && restored.hotspotEnabled == nil)
+        precondition(restored.batteryPercent == 83 && restored.hotspotEnabled == nil && restored.phoneControls == nil)
         precondition(!restored.showsHotspot && restored.signalLevels.isEmpty)
         let decoded = try JSONDecoder().decode(RelayLiveState.self, from: JSONEncoder().encode(connected))
-        precondition(decoded == connected)
+        precondition(decoded == connected && decoded.phoneControls == controls)
 
         let normal = "group.app.xcall.relay"
         precondition(WidgetConnection.groupIdentifiers(bundleID: "app.xcall.relay.widgets", configured: normal) == [normal])

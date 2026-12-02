@@ -80,6 +80,7 @@ final class RelayController: NSObject, ObservableObject {
         private let hotspot: Bool?
         private let internet: Bool?
         private let internet_toggle: Bool?
+        private let mobile_data: Bool?
         private let cellular_signal: Int?
         let sim_routes: SimRoutes?
         let phone_tools: PhoneToolsStatus?
@@ -88,6 +89,16 @@ final class RelayController: NSObject, ObservableObject {
         var hotspotEnabled: Bool? { network_allowed ? hotspot : nil }
         var internetSharingEnabled: Bool? { network_allowed ? internet : nil }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
+        var mobileDataEnabled: Bool? { network_allowed ? mobile_data : nil }
+        var phoneControls: RelayLiveState.PhoneControls {
+            let tools = phone_tools
+            let canReadRadios = tools?.radio_allowed == true && tools?.radio_ready == true
+            return RelayLiveState.PhoneControls(internet: internetEnabled, mobileData: mobileDataEnabled,
+                bluetoothTethering: canReadRadios ? tools?.bt_tether : nil,
+                airplane: canReadRadios ? tools?.airplane : nil,
+                finding: tools?.phone_allowed == true && tools?.find == true ? tools?.finding : nil,
+                ringer: tools?.ringerEnabled)
+        }
         var cellularSignals: [Int?]? {
             if let tools = phone_tools, tools.radio_allowed, let lines = tools.lines, !lines.isEmpty {
                 return lines.map(\.signal)
@@ -104,10 +115,22 @@ final class RelayController: NSObject, ObservableObject {
         let sim: Int?
     }
 
+    private enum NetworkSetting: String, Encodable {
+        case internet = "internet_toggle"
+        case mobileData = "mobile_data"
+
+        func value(in status: SenderStatus?) -> Bool? {
+            switch self {
+            case .internet: return status?.internetEnabled
+            case .mobileData: return status?.mobileDataEnabled
+            }
+        }
+    }
+
     private struct NetworkChange: Encodable {
         let type = "network_set"
         let id: String
-        let setting = "internet_toggle"
+        let setting: NetworkSetting
         let enabled: Bool
     }
 
@@ -326,6 +349,7 @@ final class RelayController: NSObject, ObservableObject {
     private var phoneToolCommand: PhoneToolsCommand?
     @Published var phoneToolDestination: PhoneToolDestination?
     private var phoneToolDeadline: Timer?
+    private var phoneToolCompletion: ((PhoneToolsResult) -> Void)?
     @Published private(set) var phoneToolPending = false
     @Published private(set) var phoneToolResult: PhoneToolsResult?
     @Published private(set) var carrierResult: PhoneToolsResult?
@@ -454,7 +478,7 @@ final class RelayController: NSObject, ObservableObject {
                               batteryPercent: senderStatus?.batteryPercent,
                               internetEnabled: senderStatus?.internetSharingEnabled,
                               hotspotEnabled: senderStatus?.hotspotEnabled,
-                              cellularSignals: senderStatus?.cellularSignals)
+                              cellularSignals: senderStatus?.cellularSignals, phoneControls: senderStatus?.phoneControls)
     }
 
     private func publishRelayStatus() {
@@ -1620,11 +1644,11 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func setSenderInternet(_ enabled: Bool) {
-        requestSenderInternet(enabled)
+        requestSenderNetwork(.internet, enabled: enabled)
     }
 
-    private func requestSenderInternet(_ enabled: Bool, completion: ((Bool) -> Void)? = nil) {
-        guard status == .connected, !networkPending, let current = senderStatus?.internetEnabled else {
+    private func requestSenderNetwork(_ setting: NetworkSetting, enabled: Bool, completion: ((Bool) -> Void)? = nil) {
+        guard status == .connected, !networkPending, !phoneToolPending, let current = setting.value(in: senderStatus) else {
             completion?(false)
             return
         }
@@ -1638,35 +1662,42 @@ final class RelayController: NSObject, ObservableObject {
         networkPending = true
         networkFailed = false
         networkDeadline = after(35) { $0.finishNetwork(false) }
-        send(NetworkChange(id: id, enabled: enabled))
+        send(NetworkChange(id: id, setting: setting, enabled: enabled))
     }
 
     func setSenderInternetFromControl(_ enabled: Bool) async throws {
+        try await setSenderNetworkFromControl(.internet, enabled: enabled)
+    }
+
+    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool) async throws {
+        try await prepareSenderControl { setting.value(in: senderStatus) == nil && senderStatus?.network_allowed != false }
+        guard setting.value(in: senderStatus) != nil else {
+            throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        }
+        let confirmed = await withCheckedContinuation { continuation in
+            requestSenderNetwork(setting, enabled: enabled) { continuation.resume(returning: $0) }
+        }
+        guard confirmed, setting.value(in: senderStatus) == enabled else {
+            throw SenderControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
+        }
+    }
+
+    private func prepareSenderControl(waitingForStatus: () -> Bool) async throws {
         start()
         protectedDataBecameAvailable()
         guard isPaired else {
-            throw HotspotControlError(localizedStringResource: "Link your Android to EasyCall first.")
+            throw SenderControlError(localizedStringResource: "Link your Android to EasyCall first.")
         }
         tryConnect()
         let deadline = ContinuousClock.now + .seconds(8)
-        while status.inProgress || (status == .connected &&
-                                    senderStatus?.internetEnabled == nil && senderStatus?.network_allowed != false) {
+        while status.inProgress || (status == .connected && waitingForStatus()) {
             guard ContinuousClock.now < deadline else { break }
             try await Task.sleep(for: .milliseconds(200))
         }
         guard status == .connected, handshake == .authenticated else {
-            throw HotspotControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
-        }
-        guard senderStatus?.internetEnabled != nil else {
-            throw HotspotControlError(localizedStringResource: "Hotspot control is unavailable on the paired Android.")
+            throw SenderControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
         }
         try Task.checkCancellation()
-        let confirmed = await withCheckedContinuation { continuation in
-            requestSenderInternet(enabled) { continuation.resume(returning: $0) }
-        }
-        guard confirmed, senderStatus?.internetEnabled == enabled else {
-            throw HotspotControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
-        }
     }
 
     private func finishNetwork(_ ok: Bool) {
@@ -1680,8 +1711,15 @@ final class RelayController: NSObject, ObservableObject {
         completion?(ok)
     }
 
-    func usePhoneTool(_ command: PhoneToolsCommand) {
-        guard status == .connected, senderStatus?.phone_tools != nil, !phoneToolPending, !networkPending else { return }
+    func usePhoneTool(_ command: PhoneToolsCommand, completion: ((PhoneToolsResult) -> Void)? = nil) {
+        guard status == .connected, senderStatus?.phone_tools != nil else {
+            completion?(PhoneToolsResult(outcome: "unsupported"))
+            return
+        }
+        guard !phoneToolPending, !networkPending else {
+            completion?(PhoneToolsResult(outcome: "busy"))
+            return
+        }
         if command.action.hasPrefix("ussd_") { carrierResult = nil }
         if command.action == "ussd_send" {
             carrierText = nil
@@ -1689,27 +1727,55 @@ final class RelayController: NSObject, ObservableObject {
         }
         phoneToolResult = nil
         phoneToolCommand = command
+        phoneToolCompletion = completion
         phoneToolPending = true
         phoneToolDeadline = after(55) { $0.finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
         send(command)
     }
 
-    func findPhoneFromControl() async {
-        start()
-        protectedDataBecameAvailable()
-        guard isPaired else { return }
-        tryConnect()
-        let deadline = ContinuousClock.now + .seconds(8)
-        while ContinuousClock.now < deadline {
-            if status == .connected, let tools = senderStatus?.phone_tools {
-                if tools.phone_allowed, tools.find == true {
-                    usePhoneTool(PhoneToolsCommand(action: "find", enabled: tools.finding != true))
-                }
-                return
-            }
-            guard status == .connected || status.inProgress else { return }
-            do { try await Task.sleep(for: .milliseconds(200)) }
-            catch { return }
+    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled: Bool) async throws {
+        if tool == .internet || tool == .mobileNetwork {
+            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: enabled)
+            return
+        }
+        try await prepareSenderControl { senderStatus == nil }
+        guard let current = tool.switchValue(in: liveStatusState) else {
+            throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        }
+        guard current != enabled else { return }
+
+        let command: PhoneToolsCommand
+        switch tool {
+        case .bluetoothTethering:
+            command = PhoneToolsCommand(action: "bt_tether", enabled: enabled, confirmed: true)
+        case .airplane:
+            command = PhoneToolsCommand(action: "airplane", enabled: enabled, confirmed: true)
+        case .find:
+            command = PhoneToolsCommand(action: "find", enabled: enabled)
+        case .ringer:
+            command = PhoneToolsCommand(action: "ringer", mode: enabled ? "normal" : senderStatus?.phone_tools?.quietRingerMode)
+        default:
+            throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        }
+
+        let result = await withCheckedContinuation { continuation in
+            usePhoneTool(command) { continuation.resume(returning: $0) }
+        }
+        switch result.outcome {
+        case "ok": break
+        case "alarm_muted": throw SenderControlError(localizedStringResource: "Turn up the alarm volume on the sending phone.")
+        case "alarm_dnd": throw SenderControlError(localizedStringResource: "Do Not Disturb may silence the sound. Check the sending phone.")
+        case "busy": throw SenderControlError(localizedStringResource: "The sending phone is busy. Try again when it’s idle.")
+        case "unsupported": throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        default: throw SenderControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
+        }
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while status == .connected, tool.switchValue(in: liveStatusState) != enabled, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        guard tool.switchValue(in: liveStatusState) == enabled else {
+            throw SenderControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
         }
     }
 
@@ -1722,6 +1788,8 @@ final class RelayController: NSObject, ObservableObject {
         phoneToolDeadline?.invalidate()
         phoneToolDeadline = nil
         phoneToolCommand = nil
+        let completion = phoneToolCompletion
+        phoneToolCompletion = nil
         phoneToolPending = false
         if command.action.hasPrefix("ussd_") {
             carrierResult = result
@@ -1730,6 +1798,7 @@ final class RelayController: NSObject, ObservableObject {
         } else {
             phoneToolResult = result
         }
+        completion?(result)
     }
 
     private func send(_ envelope: some Encodable) {
