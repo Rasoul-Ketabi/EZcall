@@ -5,10 +5,8 @@
     <string name="s_redesign_cant_hear">Non riesci a sentire l’altra persona?</string>
     <string name="s_redesign_switch_normal">Passa dalla modalità di chiamata Automatica a Normale.</string>
     <string name="s_redesign_change_mode">Cambia modalità di chiamata</string>
-    <string name="s_redesign_updates">Controlla aggiornamenti</string>
-    <string name="s_redesign_updates_detail">Mantieni ezcall e Android aggiornati.</string>
     <string name="s_redesign_report_telegram">Condividi il registro con noi su Telegram.</string>
-    <string name="s_redesign_pairing_nearby">Tieni i telefoni vicini e lascia il Bluetooth attivo.</string>
+    <string name="s_redesign_pairing_nearby">Bluetooth attivo · Telefoni vicini</string>
     <string name="s_redesign_messages_contacts">Messaggi e contatti</string>
     <string name="s_redesign_carrier_charges">Il gestore potrebbe applicare costi.</string>
     <string name="s_redesign_open_android_settings">Apri le impostazioni Android</string>
@@ -22,4 +20,14 @@
     <string name="s_redesign_report_privacy">Senza numeri, contatti o messaggi.</string>
     <string name="s_redesign_connected_to">Connesso a %1$s</string>
     <string name="s_redesign_bluetooth">Bluetooth</string>
+    <string name="s_paired_devices">Dispositivi abbinati</string>
+    <string name="s_paired_device_number">Ricevitore %1$s</string>
+    <string name="s_device_paused">In pausa</string>
+    <string name="s_device_offline">Offline</string>
+    <string name="s_disconnect_device">Disconnetti</string>
+    <string name="s_add_receiver">Aggiungi dispositivo ricevente</string>
+    <string name="s_receivers_connected">%1$d dispositivi connessi</string>
+    <string name="s_forget_device_title">Dimenticare %1$s?</string>
+    <string name="s_forget_device_detail">Per riconnettersi, questo dispositivo avrà bisogno di un nuovo codice di abbinamento.</string>
+    <string name="s_update_receiver_failed">Impossibile aggiornare il dispositivo ricevente. Riprova.</string>
 </resources>

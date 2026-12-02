@@ -2,7 +2,7 @@
 
 [Join the EasyCall Relay beta on TestFlight](https://testflight.apple.com/join/gRnJCZ5E).
 
-Requires iOS 17 or later. Liquid Glass is available on iOS 26 or later. Use Xcode 26 or later on macOS to build. Open `ezcall.xcodeproj` and select the same signing team for ezcall and ezcallWidgets. Set the project’s `EZCALL_BUNDLE_IDENTIFIER` build setting to a bundle ID belonging to that team. The widget target uses that ID with the `.widgets` suffix. Register the App Group with the `group.` prefix followed by `EZCALL_BUNDLE_IDENTIFIER` and enable it in both targets’ provisioning profiles. Select a physical iPhone to try Bluetooth and QR scanning.
+Source builds target iOS and iPadOS 16 or later. iPad shows a native sidebar at regular widths and tabs in compact windows. Liquid Glass is available on iOS and iPadOS 26 or later. Use Xcode 26 or later on macOS to build. Open `ezcall.xcodeproj` and select the same signing team for ezcall and ezcallWidgets. Set the project’s `EZCALL_BUNDLE_IDENTIFIER` build setting to a bundle ID belonging to that team. The widget target uses that ID with the `.widgets` suffix. Register the App Group with the `group.` prefix followed by `EZCALL_BUNDLE_IDENTIFIER` and enable it in both targets’ provisioning profiles. Select a physical iPhone or iPad to try Bluetooth and QR scanning. If the live scanner is unavailable, choose a saved image of the Sender’s QR code.
 
 From the repository root, check that the app builds without device signing.
 
@@ -15,11 +15,13 @@ Run the shared wire fixture against the Swift code and CryptoKit on macOS.
 
 ```sh
 check_dir="$(mktemp -d)"
-xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/Checks/WireCheck.swift -o "$check_dir/wire-check"
-"$check_dir/wire-check" tests/protocol-v1.json
+xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/SmsWorkflow.swift ios/Checks/WireCheck.swift -o "$check_dir/wire-check"
+"$check_dir/wire-check" tests/protocol-v1.json tests/protocol-scenario.json
 ```
 
 Run the call-routing source checks from the repository root with `swift ios/Checks/CallRoutingCheck.swift`.
+
+Run the shared `ezcall` scheme's UI tests with Product → Test on an iPhone simulator. CI exercises the offline pairing and scanner UI in English and Persian. The **Build ezcall IPA** workflow prepares the unsigned IPA on manual runs. Enable the optional `provenance` input on the default branch to attest that IPA and verify it with `gh attestation verify <ipa> --repo ehsatn/EZcall`.
 
 1. Complete the setup guide in ezcall on Android and show the Bluetooth pairing QR. On iPhone, scan the code in ezcall and finish the notification and call-audio permission screens.
 2. Tap the gear at the top left of **Calls** and use **Test Connection**. Use the bottom tabs to switch between **Calls**, **Contacts**, **Keypad** and **Messages**. If the link stays down, Calls shows its status at the top of the list.
@@ -39,13 +41,13 @@ Open EasyCall once after installing or updating it. With Siri set to English, yo
 Say **“Hey Siri, make a call with EasyCall”** to open a contact picker. Tap a number to call it through Android. Say **“Hey Siri, send a message with EasyCall”** to open a new SMS. Choose a contact or enter a number, then write and send the message. The picker shows shared Android contacts and iPhone contacts you’ve allowed EasyCall to access.
 
 - **“Show my missed calls in EasyCall”** opens the missed-call list. EasyCall records missed calls it sees ringing and ending unanswered over the relay.
-- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android. On iOS 17, confirm the number in EasyCall.
+- **“Call back my last missed call with EasyCall”** asks you to confirm the caller’s number before calling through Android. On iOS 16 and 17, confirm the number in EasyCall.
 - **“Check my Android connection with EasyCall”** runs the same Bluetooth round-trip test as Settings and reports the result.
 - **“Find Sara in EasyCall”** searches contacts by name. You can also say **“Find a contact in EasyCall”** and give the name when Siri asks. Open EasyCall once after changing contact access or syncing contacts so Siri can refresh the available names.
 
 If Siri says it can’t access EasyCall, check the app’s access under **Settings → Siri** (or **Apple Intelligence & Siri**) **→ Apps → EasyCall**. On iOS 27, check **Settings → Siri → Excluded Apps**. You can also open **Shortcuts**, find **EasyCall** and run **Call Through Android** or **Send Android SMS** to check that the action is available. [Apple’s Siri settings guide](https://support.apple.com/guide/iphone/change-siri-settings-iphc28624b81abc/ios)
 
-To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, search for **ezcall**, and add **Calls & Messages**. Tap the phone icon to open the call list in ezcall or the message icon to open the iPhone’s Messages app. The widget shows the last reported Android connection status below the shortcuts. If the previous standalone **Messages** widget is still on the Home Screen after updating, remove it.
+To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, search for **ezcall**, and add **Calls & Messages**. On iOS and iPadOS 16, tap the widget to open Calls. On later versions, use the phone or message shortcut to open Calls or Messages in ezcall. The widget shows the last reported Android connection status below the shortcuts. If the previous standalone **Messages** widget is still on the Home Screen after updating, remove it.
 
 ## Device checks
 
@@ -59,6 +61,12 @@ To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, sea
 7. Add the Home Screen widget and tap both shortcuts. Turn Bluetooth off and back on, then check that the widget shows Disconnected until the Android link reconnects. Send a fresh SMS and check that its Lock Screen notification shows the blue EasyCall app icon.
 8. On a paired iPhone, ask Siri to call a named iPhone contact with EasyCall and verify the call uses Android’s SIM. Try a contact with multiple numbers and verify Siri asks which number to call. Repeat while locked and verify iOS requires unlocking. Run the call and SMS shortcuts in Shortcuts. Check that Siri reports the SMS as sent after Android confirms it, that canceling confirmation sends nothing, and that EasyCall reports a connection failure when Android Bluetooth is off.
 9. From the Home Screen, say “Make a call with EasyCall.” Choose a phone number from shared Android contacts or an allowed iPhone contact and verify that Android places the call. Say “Send a message with EasyCall,” choose a recipient, and verify the SMS is sent when you tap Send. Cancel each screen and check that no request reaches Android.
+
+## Optional sideload build
+
+Run **Build ezcall IPA** manually in Actions and download the `ezcall-unsigned` artifact. The same workflow can be called from a release workflow via `uses: ./.github/workflows/ios-ipa.yml`. It returns `artifact-name` for `actions/download-artifact`. Its archive contains the versioned IPA and `SHA256SUMS`. Verify with `shasum -a 256 -c SHA256SUMS` on macOS or compare the value from `Get-FileHash -Algorithm SHA256 <IPA>` on Windows.
+
+The IPA requires signing with your own Apple provisioning and an installer that supports it. To retain widget and shared status functionality, provision both bundle identifiers and the matching App Group described above. The existing TestFlight invitation remains the signed installation path.
 
 ## Required TestFlight updates
 
@@ -89,3 +97,7 @@ When the app has a public App Store listing, set `EZCALL_REVIEW_APP_ID` in the e
 - [CallKit](https://developer.apple.com/documentation/callkit)
 - [TelephonyMessagingKit](https://developer.apple.com/documentation/telephonymessagingkit)
 - [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines)
+
+## Optional Default Calling App
+
+On iOS 18.2 or later, give the app’s provisioning profile the Default Calling App entitlement. Set the ezcall app target’s `EZCALL_CALLING_APP_ENTITLEMENTS` build setting to `EzcallDefaultCalling.entitlements`, or pass that setting to `xcodebuild`. On the signed device, choose EasyCall under **Settings → Apps → Default Apps → Calling**. A `tel:` link uses the paired Sender when available. The link failure sheet can send the displayed number to iPhone Phone after the user taps **Use iPhone Phone**. [Apple’s Default Calling App setup](https://developer.apple.com/documentation/callkit/preparing-your-app-to-be-the-default-calling-app)

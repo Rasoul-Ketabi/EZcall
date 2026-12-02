@@ -19,6 +19,22 @@ private struct Vector: Decodable {
     let c2aAudio0: String
 }
 
+private struct ScenarioEvent: Decodable {
+    let from: String
+    let json: String
+    let sealed: String
+}
+
+private struct ScenarioEnvelope: Decodable {
+    let type: String
+    let id: String?
+    let smsCursor: String?
+}
+
+private struct Batch<Item: Decodable>: Decodable {
+    let items: [Item]
+}
+
 private enum CheckFailure: Error {
     case invalidFixture, failed(String), expectedRejection(String)
 }
@@ -26,7 +42,7 @@ private enum CheckFailure: Error {
 @main
 struct WireCheck {
     static func main() throws {
-        guard CommandLine.arguments.count == 2 else { throw CheckFailure.invalidFixture }
+        guard CommandLine.arguments.count == 3 else { throw CheckFailure.invalidFixture }
         let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
         let vector = try JSONDecoder().decode(Vector.self, from: raw)
         guard let secret = RelayWire.pairingSecret(vector.qr) else { throw CheckFailure.invalidFixture }
@@ -34,6 +50,12 @@ struct WireCheck {
         let request = Data([1]) + client.publicKey.x963Representation
         try check(request == hex(vector.clientHello), "SEC1 client hellos match")
 
+        let taggedHello = try RelayWire.receiverHello(request, keys: [secret])
+        try check(try taggedHello == request + hex("2885f635c034da92225f25cf055b5bc3"), "Receiver key tag agrees with Android")
+        let rotated = try hex(vector.nextKey)
+        let reconnect = try RelayWire.receiverHello(request, keys: [secret, rotated])
+        try check(reconnect.prefix(taggedHello.count) == taggedHello && reconnect.count == 98,
+                  "Reconnect keeps both current and rotated key tags")
         let response = try hex(vector.androidHello)
         var link = try SecureLink(secret: secret, clientKey: client, response: response)
         try check(link.next == hex(vector.nextKey), "iOS derives the rotated pairing key")
@@ -127,6 +149,34 @@ struct WireCheck {
                   "Only an observed unanswered call is offered for callback after restoring the history")
 
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)
+        var activity = try JSONDecoder().decode(RelayData.self, from: oldCache)
+        activity.replaceContacts([contact])
+        activity.favoriteContacts = [contact.favoriteKey]
+        activity.update(stale.ended)
+        activity.update(current)
+        try check(activity.deleteContact(contact.favoriteKey) && activity.deleteCalls([stale.id, current.id]),
+                  "Delete removes the contact and the finished call")
+        activity = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(activity))
+        activity.replaceContacts([contact])
+        activity.update(stale.ended)
+        try check(activity.contacts.isEmpty && activity.favoriteContacts?.isEmpty == true && activity.calls == [current],
+                  "Deleted records stay gone after restore and replay while the active call stays")
+        let oldSMSLocal = Data(#"{"overrides":{},"pending":[],"deleted":[],"muted":[],"blocked":[],"mirrorRead":false}"#.utf8)
+        var settings = try JSONDecoder().decode(SMSLocal.self, from: oldSMSLocal)
+        settings.togglePin(message.address)
+        settings.muted.insert(message.address)
+        settings = try JSONDecoder().decode(SMSLocal.self, from: JSONEncoder().encode(settings))
+        try check(settings.pinned == [message.address] && settings.muted == [message.address],
+                  "Pin and mute settings survive a cold restore")
+        settings.togglePin(message.address)
+        let outgoing = RelaySMS(id: "outgoing", address: message.address, body: "sent", date: 2, direction: "out")
+        settings.overrides[outgoing.id] = false
+        try check(settings.pinned == nil && settings.unread(outgoing), "An outgoing-only thread can be marked unread")
+        settings.delete([message.id, outgoing.id])
+        activity.smsLocal = settings
+        activity.mergeSMS([message, outgoing], cursor: "2:2", more: false)
+        try check(activity.messages.isEmpty && !activity.receiveSMS(message) && settings.overrides.isEmpty,
+                  "A deleted conversation stays gone across sync and live replay")
         var inbox = try JSONDecoder().decode(RelayData.self, from: oldCache)
         let multipart = RelaySMS(id: "multipart", address: "synthetic", body: ["Test ", "message"].joined(),
                                  date: 101, direction: "in")
@@ -149,7 +199,71 @@ struct WireCheck {
         inbox.clearSMS()
         try check(inbox.messages.isEmpty && inbox.smsCursor == nil && inbox.smsImportComplete == nil,
                   "Revocation clears the inbox and import metadata")
+        try replayScenario(using: SecureLink(secret: secret, clientKey: client, response: response))
         print("iOS wire fixture passed")
+    }
+
+    private static func replayScenario(using session: SecureLink) throws {
+        let decoder = JSONDecoder()
+        let fixture = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
+        let events = try decoder.decode([ScenarioEvent].self, from: fixture)
+        var link = session
+        var reader = FrameReader()
+        var stored = RelayData()
+        var syncID: String?
+        var contacts: [RelayContact] = []
+        var messages: [RelaySMS] = []
+        var callStates: [RelayCall.State] = []
+        var requests: [String] = []
+        for event in events {
+            let payload = Data(event.json.utf8)
+            let ciphertext = try hex(event.sealed)
+            if event.from == "receiver" {
+                try check(try link.seal(payload) == ciphertext, "iPhone requests match Android's wire contract")
+                requests.append(try decoder.decode(ScenarioEnvelope.self, from: payload).type)
+                continue
+            }
+            try check(event.from == "sender", "Scenario direction is valid")
+            let framed = try RelayWire.frame(ciphertext)
+            var received: [Data] = []
+            for offset in stride(from: 0, to: framed.count, by: 20) {
+                received += try reader.read(Data(framed.dropFirst(offset).prefix(20)))
+            }
+            try check(received == [ciphertext], "Fragmented scenario delivers one authenticated event")
+            let data = try link.open(ciphertext)
+            try check(data == payload, "Sender event matches its declared payload")
+            try reject("replay of a scenario event") { _ = try link.open(ciphertext) }
+            let envelope = try decoder.decode(ScenarioEnvelope.self, from: data)
+            switch envelope.type {
+            case "ready": break
+            case "sync_begin": syncID = envelope.id
+            case "contacts_batch", "sms_batch", "sync_end":
+                try check(syncID != nil && envelope.id == syncID, "Snapshot replies share the request identity")
+                switch envelope.type {
+                case "contacts_batch": contacts += try decoder.decode(Batch<RelayContact>.self, from: data).items
+                case "sms_batch": messages += try decoder.decode(Batch<RelaySMS>.self, from: data).items
+                default:
+                    stored.replaceContacts(contacts)
+                    stored.mergeSMS(messages, cursor: envelope.smsCursor, more: false)
+                    syncID = nil
+                }
+            case "call":
+                let call = try decoder.decode(RelayCall.self, from: data)
+                try check(call.simulated == true, "Only a simulated call is replayed")
+                stored.update(call)
+                callStates.append(call.state)
+            case "sms":
+                let message = try decoder.decode(RelaySMS.self, from: data)
+                try check(!stored.receiveSMS(message), "Live SMS after sync deduplicates the synthetic item")
+            default: throw CheckFailure.invalidFixture
+            }
+        }
+        try check(requests == ["ready", "sync", "call_answer", "call_end"], "Receiver sends the expected request sequence")
+        try check(stored.contacts.map(\.name) == ["QA contact"] && stored.messages.map(\.id) == ["fixture-sms"] &&
+                  stored.smsCursor == "1700000001000:1" && stored.smsImportComplete == true,
+                  "Completed sync retains one contact, one SMS, and the cursor")
+        try check(callStates == [.ringing, .active, .ended] && stored.calls.map(\.state) == [.ended] &&
+                  stored.missedCalls.isEmpty, "Answered synthetic call ends without a missed-call entry")
     }
 
     private static func check(_ condition: @autoclosure () throws -> Bool, _ label: String) throws {

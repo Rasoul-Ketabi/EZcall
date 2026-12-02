@@ -128,6 +128,8 @@
     <string name="r_bt_connected">Connesso via Bluetooth</string>
     <string name="r_wait_sender">In attesa del telefono trasmittente</string>
     <string name="r_ringing_ended">La chiamata non sta più squillando.</string>
+    <string name="r_dial_two_way_needed">Per chiamare, attiva l’audio bidirezionale delle chiamate in EasyCall sul telefono Android mittente.</string>
+    <string name="r_dial_microphone_needed">Per chiamare, consenti a EasyCall Receiver di accedere al microfono.</string>
     <string name="r_call_control_needed">Attiva «Controllo chiamate» in ezcall sul tuo telefono Android.</string>
     <string name="r_answer_failed">Android non è riuscito a rispondere alla chiamata. Se il telefono squilla ancora, puoi rispondere da lì.</string>
     <string name="r_call_gone">La chiamata non è più disponibile sul telefono ricevente.</string>

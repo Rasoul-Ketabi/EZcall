@@ -32,6 +32,15 @@ enum RelayWire {
         return key
     }
 
+    static func receiverHello(_ request: Data, keys: [Data]) throws -> Data {
+        guard request.count == 66, (1...2).contains(keys.count) else { throw WireError.malformed }
+        let authenticated = Data("xcall/v1/receiver".utf8) + request
+        return keys.reduce(into: request) { hello, key in
+            hello.append(contentsOf: HMAC<SHA256>.authenticationCode(for: authenticated,
+                using: SymmetricKey(data: key)).prefix(16))
+        }
+    }
+
     static func bytes<T: FixedWidthInteger>(_ integer: T) -> Data {
         var value = integer.bigEndian
         return withUnsafeBytes(of: &value) { Data($0) }
@@ -50,6 +59,7 @@ struct AudioSeal {
     static let iPhoneToAndroid: UInt32 = 2
     static let maxPayload = 1_024
     static let overhead = 21
+    static let maxGattPacket = 512
 
     static func splitPair(_ payload: Data) -> (Data, Data)? {
         guard (4...maxPayload).contains(payload.count) else { return nil }

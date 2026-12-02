@@ -5,8 +5,11 @@ import android.content.Context
 private const val unconfirmedSms = " Check the sending phone before retrying the unconfirmed SMS."
 
 internal fun Context.receiverNotice(notice: String): String = when (notice) {
+    "Allow microphone access to take the call." -> getString(R.string.r_call_take_mic)
+    "Android couldn't move the call." -> getString(R.string.r_call_could_not_move)
     "Allow Send SMS from the receiving phone in ezcall on Android." -> getString(R.string.r_sms_needs_permission)
     "Allow call control in ezcall on Android." -> getString(R.string.r_call_control_needed)
+    "Enable Two-way Call Audio in EasyCall on the sending Android to make calls." -> getString(R.string.r_dial_two_way_needed)
     "Android could not confirm the SMS. Check Android before retrying." -> getString(R.string.r_sms_check_sender)
     "Android could not send the SMS. Check the SIM and permissions." -> getString(R.string.r_sms_sim_error)
     "Android couldn't answer the call. You can still answer on Android if it's ringing." -> getString(R.string.r_answer_failed)
@@ -65,6 +68,9 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     "Sync could not finish. Try again." -> getString(R.string.r_sync_peer_failed)
     "Sync failed. Try again." -> getString(R.string.r_sync_failed)
     "Sync timed out. Try again." -> getString(R.string.r_sync_timeout)
+    "Schedule was not confirmed. Refresh scheduled messages before trying again." -> getString(R.string.sms_schedule_uncertain)
+    "Could not change scheduled messages on the sending phone." -> getString(R.string.sms_schedule_failed)
+    "SMS scheduled on the sending phone." -> getString(R.string.sms_schedule_saved)
     "Syncing messages and contacts…" -> getString(R.string.r_sync_progress)
     "Testing the connection…" -> getString(R.string.r_test_progress)
     "That number can't be dialed." -> getString(R.string.r_cant_dial)

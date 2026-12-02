@@ -6,9 +6,10 @@ struct RelayStatusBadge: View {
     var body: some View {
         HStack(spacing: 8) {
             connectionIcon
-            Divider().frame(height: 14).accessibilityHidden(true)
+            if state.showsHotspot || state.batteryPercent != nil {
+                Divider().frame(height: 14).accessibilityHidden(true)
+            }
             hotspotIcon
-            hotspotLabel.accessibilityHidden(true)
             compactBattery
         }
         .font(.caption.weight(.semibold))
@@ -35,60 +36,50 @@ struct RelayStatusBadge: View {
         state.isConnected ? Text("Connected") : Text("Disconnected")
     }
 
+    @ViewBuilder
     var hotspotIcon: some View {
-        Image(systemName: hotspotSymbol)
-            .font(.caption.weight(.semibold))
-            .overlay {
-                if #unavailable(iOS 18), state.hotspotEnabled == false {
-                    Capsule()
-                        .fill(.background)
-                        .frame(width: 3, height: 15)
-                        .overlay { Capsule().frame(width: 1, height: 15) }
-                        .rotationEffect(.degrees(-45))
-                }
-            }
-            .foregroundStyle(state.hotspotEnabled == true ? Color(uiColor: .systemGreen) : Color.secondary)
-            .accessibilityLabel(hotspotLabel)
-    }
-
-    var hotspotLabel: Text {
-        switch state.hotspotEnabled {
-        case true?: Text("Hotspot On")
-        case false?: Text("Hotspot Off")
-        case nil: Text("Hotspot Unavailable")
+        if state.showsHotspot {
+            Image(systemName: "personalhotspot")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(uiColor: .systemGreen))
+                .accessibilityLabel(Text("Hotspot On"))
         }
     }
 
-    private var hotspotSymbol: String {
-        switch state.hotspotEnabled {
-        case true?: return "personalhotspot"
-        case false?:
-            if #available(iOS 18, *) { return "personalhotspot.slash" }
-            return "personalhotspot"
-        case nil: return "questionmark.circle"
-        }
-    }
-
+    @ViewBuilder
     var compactBattery: some View {
-        Group {
-            if state.batteryPercent != nil {
-                battery
-            } else {
-                Text(verbatim: "—")
+        if let value = state.batteryPercent {
+            Image(systemName: "battery.0percent")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 14)
+                .foregroundStyle(.secondary)
+                .overlay {
+                    Text(value, format: .number.grouping(.never))
+                        .font(.system(size: 9, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .offset(x: -1)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Android Battery"))
+                .accessibilityValue(Text(Double(value) / 100, format: .percent.precision(.fractionLength(0))))
+        }
+    }
+}
+
+struct RelaySignalBars: View {
+    let level: Int
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 1.5) {
+            ForEach(0..<4) { bar in
+                Capsule()
+                    .fill(Color.primary.opacity(bar < level ? 1 : 0.28))
+                    .frame(width: 2.5, height: CGFloat(4 + 2 * bar))
             }
         }
-        .font(.caption.weight(.semibold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .accessibilityLabel(Text("Android Battery"))
-        .accessibilityValue(battery)
-    }
-
-    var battery: Text {
-        if let value = state.batteryPercent {
-            Text(Double(value) / 100, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-        } else {
-            Text("Unavailable")
-        }
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement(children: .ignore)
     }
 }

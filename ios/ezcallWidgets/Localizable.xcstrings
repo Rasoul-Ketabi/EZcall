@@ -1,6 +1,207 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Android Cellular Signal": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "آنتن سیم‌کارت اندروید" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إشارة شبكة الهاتف على أندرويد" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Señal móvil de Android" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Signal mobile Android" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Android hücresel sinyali" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Segnale cellulare Android" } }
+      }
+    },
+    "Phone Tools": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزارهای گوشی"
+          }
+        }
+      }
+    },
+    "Enable Internet": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "روشن کردن اینترنت"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تشغيل الإنترنت"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar internet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer Internet"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attiva Internet"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İnterneti aç"
+          }
+        }
+      }
+    },
+    "Mobile network": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شبکهٔ موبایل"
+          }
+        }
+      }
+    },
+    "Bluetooth tethering": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اشتراک اینترنت بلوتوث"
+          }
+        }
+      }
+    },
+    "Airplane mode": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت هواپیما"
+          }
+        }
+      }
+    },
+    "Find phone": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیدا کردن گوشی"
+          }
+        }
+      }
+    },
+    "Ringer mode": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت زنگ"
+          }
+        }
+      }
+    },
+    "Carrier code (USSD)": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کد اپراتور (USSD)"
+          }
+        }
+      }
+    },
+    "Open Phone Tools": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن ابزارهای گوشی"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح أدوات الهاتف"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir herramientas del teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les outils du téléphone"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon araçlarını aç"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri strumenti del telefono"
+          }
+        }
+      }
+    },
+    "Phone tool": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزار گوشی"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أداة الهاتف"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramienta del teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outil du téléphone"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon aracı"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strumento del telefono"
+          }
+        }
+      }
+    },
     "EasyCall Hotspot": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "هات‌اسپات ایزی‌کال" } },

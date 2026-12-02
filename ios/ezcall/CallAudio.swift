@@ -2,6 +2,35 @@ import AVFoundation
 import Foundation
 import os
 
+#if os(iOS)
+enum RelayMicrophonePermission {
+    case undetermined, denied, granted
+
+    static var current: Self {
+        if #available(iOS 17, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .undetermined: return .undetermined
+            case .granted: return .granted
+            default: return .denied
+            }
+        }
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .undetermined: return .undetermined
+        case .granted: return .granted
+        default: return .denied
+        }
+    }
+
+    static func request(_ completion: @escaping @Sendable (Bool) -> Void) {
+        if #available(iOS 17, *) {
+            AVAudioApplication.requestRecordPermission(completionHandler: completion)
+        } else {
+            AVAudioSession.sharedInstance().requestRecordPermission(completion)
+        }
+    }
+}
+#endif
+
 enum CallAudioError: Error {
     case format, codec, microphone
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- These new strings have English and Persian resources. Other locales use the English fallback. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="r_call_held">On hold</string>
+    <string name="r_call_waiting">Call waiting</string>
+    <string name="r_call_hold">Hold call</string>
+    <string name="r_call_resume">Resume call</string>
+    <string name="r_call_swap">Swap calls</string>
+    <string name="r_call_take">Take call here</string>
+    <string name="r_call_handset">Move audio to sending phone</string>
+    <string name="r_call_keypad">Call keypad</string>
+    <string name="r_call_could_not_move">Android couldn’t move the call.</string>
+    <string name="r_call_take_mic">Allow microphone access to take the call.</string>
+</resources>

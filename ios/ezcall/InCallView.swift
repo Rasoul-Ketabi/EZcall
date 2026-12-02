@@ -26,6 +26,8 @@ struct InCallView: View {
                             Text("·")
                             if relay.callReconnecting {
                                 Text("Reconnecting…")
+                            } else if relay.managedCalls[callID]?.state == .held {
+                                Text("On hold")
                             } else if let date = call.connectedAt {
                                 Text(date, style: .timer).monospacedDigit().fixedSize()
                             } else {
@@ -64,7 +66,15 @@ struct InCallView: View {
                             GridRow {
                                 control("Speaker", "speaker.wave.2.fill", size, selected: speaker,
                                         enabled: relay.callAudioActive, action: toggleSpeaker)
-                                control("FaceTime", "video.fill", size, enabled: false) {}
+                                if let managed = relay.managedCalls[call.id], relay.enhancedCalls, managed.hold == true {
+                                    let held = managed.state == .held
+                                    control(held ? "Resume call" : "Hold call", held ? "play.fill" : "pause.fill", size,
+                                            selected: held, enabled: managed.state == .active || held) {
+                                        relay.requestPhoneCallHold(call.id, held: !held)
+                                    }
+                                } else {
+                                    control("FaceTime", "video.fill", size, enabled: false) {}
+                                }
                                 control("Mute", "mic.slash.fill", size, selected: relay.muted,
                                         enabled: relay.canMutePhoneCall) { relay.togglePhoneCallMute(call.id) }
                             }
@@ -83,7 +93,7 @@ struct InCallView: View {
                     .frame(minHeight: geometry.size.height)
                     .frame(maxWidth: .infinity)
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .ezcallContentBounce()
             }
         }
         .background {
@@ -97,6 +107,16 @@ struct InCallView: View {
         }
         .preferredColorScheme(appearance.colorScheme)
         .confirmationDialog("Call options", isPresented: $more) {
+            if relay.enhancedCalls, let held = relay.heldRelayCall, held != callID {
+                Button("Swap calls") { relay.requestPhoneCallHold(held, held: false) }
+            }
+            if relay.enhancedCalls, relay.managedCalls[callID]?.state == .active {
+                Button("Move audio to Android") {
+                    if !relay.controlManagedCall(callID, action: "handset") {
+                        outputError = "Couldn’t move the call."
+                    }
+                }
+            }
             Button("Minimize call", action: minimize)
             Button("Cancel", role: .cancel) {}
         }
@@ -126,7 +146,7 @@ struct InCallView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .onChange(of: relay.canSendCallTones) { if !relay.canSendCallTones { keypad = false } }
+        .onChange(of: relay.canSendCallTones) { enabled in if !enabled { keypad = false } }
         .onAppear(perform: readRoute)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in readRoute() }
     }

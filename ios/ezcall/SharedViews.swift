@@ -4,7 +4,6 @@ struct SimLinePicker: View {
     let routes: RelayController.SimRoutes?
     let calls: Bool
     @Binding var selected: Int?
-    var compactSize: CGFloat? = nil
 
     static func canUse(_ routes: RelayController.SimRoutes?, calls: Bool, selected: Int?) -> Bool {
         if let id = selected ?? routes?.defaultLine(calls: calls) {
@@ -26,45 +25,25 @@ struct SimLinePicker: View {
                     ForEach(lines) { Text($0.label).tag(Optional($0.id)) }
                 }
             } label: {
-                Group {
-                    if let compactSize {
-                        VStack(spacing: 4) {
-                            Image(systemName: "simcard")
-                                .font(.system(size: compactSize * 0.28, weight: .semibold))
-                            Text(line?.label ?? ezText("SIM"))
-                                .font(.caption2.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                                .padding(.horizontal, 6)
-                        }
-                        .frame(width: compactSize, height: compactSize)
-                    } else {
-                        HStack(spacing: 12) {
-                            Image(systemName: "simcard.fill")
-                                .font(.title3)
-                                .foregroundStyle(Color.accentColor)
-                            Text(label)
-                                .font(.body.weight(.semibold))
-                                .lineLimit(2)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.down")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: 248, minHeight: 52)
-                    }
+                HStack(spacing: 6) {
+                    Image(systemName: "simcard").foregroundStyle(.tint)
+                    Text(label).lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
                 .capsuleGlass()
-                .contentShape(Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .menuIndicator(.hidden)
             .disabled(lines.isEmpty)
             .accessibilityLabel(Text("Choose SIM"))
             .accessibilityValue(Text(label))
-            .padding(.vertical, compactSize == nil ? 4 : 0)
         }
     }
 }
@@ -82,6 +61,28 @@ extension View {
 import UIKit
 
 /// Date labels in the style of Phone and Messages.
+struct HistoryDeleteSwipe: ViewModifier {
+    @Environment(\.layoutDirection) private var layoutDirection
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        let leftSwipeEdge: HorizontalEdge = layoutDirection == .leftToRight ? .trailing : .leading
+        content
+            .swipeActions(edge: leftSwipeEdge, allowsFullSwipe: true) { deleteButton }
+            .swipeActions(edge: leftSwipeEdge == .trailing ? .leading : .trailing, allowsFullSwipe: false) {
+                deleteButton
+            }
+    }
+
+    @ViewBuilder
+    private var deleteButton: some View {
+        if let action {
+            Button(action: action) { Label("Delete", systemImage: "trash") }
+                .tint(.red)
+        }
+    }
+}
+
 enum RelayDates {
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -122,31 +123,33 @@ enum RelayDates {
     }
 }
 
-/// A contact monogram like the one in Phone, Messages and Contacts.
+/// A shared contact monogram for calls, contacts and messages.
 struct Avatar: View {
     let name: String?
     var size: CGFloat = 40
 
-    var body: some View {
-        Circle()
-            .fill(LinearGradient(colors: [Color(red: 0.66, green: 0.76, blue: 0.88),
-                                          Color(red: 0.46, green: 0.49, blue: 0.73)],
-                                 startPoint: .top, endPoint: .bottom))
-            .overlay {
-                if let initials = Self.initials(name) {
-                    Text(initials)
-                        .font(.system(size: size * 0.4, weight: .medium))
-                        .foregroundStyle(.white)
-                        .minimumScaleFactor(0.5)
-                        .padding(size * 0.1)
-                } else {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: size * 0.5))
-                        .foregroundStyle(.white)
-                }
+    @ViewBuilder var body: some View {
+        let label = Group {
+            if let initials = Self.initials(name) {
+                Text(initials)
+                    .font(.system(size: size * 0.4, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .minimumScaleFactor(0.5)
+                    .padding(size * 0.1)
+            } else {
+                Image(systemName: "person.fill")
+                    .font(.system(size: size * 0.5))
+                    .foregroundStyle(.tint)
             }
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+
+        if #available(iOS 26, *) {
+            label.glassEffect(.regular.tint(Color.accentColor.opacity(0.20)), in: Circle())
+        } else {
+            label.background(Color.accentColor.opacity(0.13), in: Circle())
+        }
     }
 
     static func initials(_ name: String?) -> String? {
@@ -248,10 +251,12 @@ struct ContactCard: View {
                         .listRowBackground(rowBackground)
                         .accessibilityLabel(ezText("Call %@", number))
                         .contextMenu {
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = number }
+                            Button { UIPasteboard.general.string = number } label: { Label("Copy", systemImage: "doc.on.doc") }
                             if showsMessage {
-                                Button("Send Message", systemImage: "message") {
+                                Button {
                                     conversation = relay.threadAddress(for: number)
+                                } label: {
+                                    Label("Send Message", systemImage: "message")
                                 }
                             }
                         }
@@ -271,7 +276,7 @@ struct ContactCard: View {
                 .ignoresSafeArea()
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $conversation) { address in
+        .ezcallDestination(item: $conversation) { address in
             ConversationView(relay: relay, address: address)
         }
     }
@@ -281,6 +286,7 @@ struct ContactCard: View {
         case .ringing: ezText("Ringing")
         case .dialing: ezText("Connecting…")
         case .active: ezText("On Call")
+        case .held: ezText("On hold")
         case .ended: ezText("Call")
         }
     }
@@ -307,5 +313,66 @@ extension RelayController {
         while syncing, ContinuousClock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         }
+    }
+}
+
+
+extension View {
+    @ViewBuilder
+    func ezcallContentBounce() -> some View {
+        if #available(iOS 16.4, *) { scrollBounceBehavior(.basedOnSize) }
+        else { self }
+    }
+
+    @ViewBuilder
+    func ezcallDestination<Item: Hashable, Destination: View>(
+        item: Binding<Item?>, @ViewBuilder destination: @escaping (Item) -> Destination
+    ) -> some View {
+        if #available(iOS 17, *) {
+            navigationDestination(item: item, destination: destination)
+        } else {
+            navigationDestination(isPresented: Binding(
+                get: { item.wrappedValue != nil },
+                set: { if !$0 { item.wrappedValue = nil } }
+            )) {
+                if let value = item.wrappedValue { destination(value) }
+            }
+        }
+    }
+}
+
+struct EzcallEmptyState: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    let description: Text?
+
+    init(_ title: LocalizedStringKey, systemImage: String, description: Text? = nil) {
+        self.title = title
+        self.systemImage = systemImage
+        self.description = description
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if #available(iOS 17, *) {
+            ContentUnavailableView(title, systemImage: systemImage, description: description)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.largeTitle).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(title).font(.title2.weight(.semibold))
+                if let description { description.font(.body).foregroundStyle(.secondary) }
+            }
+            .padding(24)
+            .multilineTextAlignment(.center)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    static func search(text: String) -> some View {
+        if #available(iOS 17, *) { ContentUnavailableView.search(text: text) }
+        else { EzcallEmptyState("No Results", systemImage: "magnifyingglass") }
     }
 }

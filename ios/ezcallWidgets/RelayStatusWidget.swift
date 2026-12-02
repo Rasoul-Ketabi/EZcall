@@ -2,6 +2,7 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
+@available(iOS 16.2, *)
 struct RelayStatusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RelayActivityAttributes.self) { context in
@@ -12,31 +13,42 @@ struct RelayStatusWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    header(context.state)
+                    HStack(spacing: 8) {
+                        signal(context.state)
+                        Text("EasyCall").font(.headline)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    batteryMetric(context.state)
+                    RelayStatusBadge(state: context.state).compactBattery
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     details(context.state)
                         .padding(.top, 6)
                 }
             } compactLeading: {
-                RelayStatusBadge(state: context.state).connectionIcon
+                signal(context.state, limit: 2)
             } compactTrailing: {
-                let badge = RelayStatusBadge(state: context.state)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 4) {
-                        badge.hotspotIcon
-                        badge.compactBattery
-                    }
-                    .fixedSize()
-                    badge.hotspotIcon
-                }
+                accessory(context.state)
             } minimal: {
-                RelayStatusBadge(state: context.state).connectionIcon
+                if context.state.batteryPercent != nil || context.state.showsHotspot {
+                    accessory(context.state)
+                } else {
+                    signal(context.state, limit: 2)
+                }
             }
             .widgetURL(WidgetDestination.status.url)
+        }
+    }
+
+    private func accessory(_ state: RelayLiveState) -> some View {
+        let badge = RelayStatusBadge(state: state)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                badge.hotspotIcon
+                badge.compactBattery
+            }
+            .fixedSize()
+            badge.compactBattery
         }
     }
 
@@ -62,26 +74,33 @@ struct RelayStatusWidget: Widget {
         .padding(.vertical, 12)
     }
 
-    private func header(_ state: RelayLiveState) -> some View {
-        let badge = RelayStatusBadge(state: state)
-        return HStack(spacing: 6) {
-            badge.connectionIcon.accessibilityHidden(true)
+    @ViewBuilder
+    private func signal(_ state: RelayLiveState, limit: Int = 8) -> some View {
+        let levels = Array(state.signalLevels.prefix(limit))
+        if !state.isConnected {
+            RelayStatusBadge(state: state).connectionIcon
+        } else if levels.isEmpty {
+            Image(systemName: "waveform")
+                .font(.footnote.weight(.semibold))
+                .accessibilityLabel(RelayStatusBadge(state: state).connection)
+        } else {
             VStack(alignment: .leading, spacing: 2) {
-                Text("EasyCall").font(.headline)
-                badge.connection.font(.caption).foregroundStyle(.secondary)
+                ForEach(levels.indices, id: \.self) { index in
+                    RelaySignalBars(level: levels[index])
+                }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Android Cellular Signal"))
+            .accessibilityValue(Text(verbatim: levels.map { "\($0)/4" }.joined(separator: ", ")))
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func batteryMetric(_ state: RelayLiveState) -> some View {
-        metric("Android Battery", value: RelayStatusBadge(state: state).battery, alignment: .trailing)
     }
 
     private func details(_ state: RelayLiveState) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            metric("Hotspot", value: switchLabel(state.hotspotEnabled))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if state.showsHotspot {
+                metric("Hotspot", value: switchLabel(state.hotspotEnabled))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             metric("Internet", value: switchLabel(state.internetEnabled))
                 .frame(maxWidth: .infinity, alignment: .leading)
             metric("iPhone Bluetooth", value: switchLabel(bluetoothPower(state.bluetooth)))
@@ -89,8 +108,8 @@ struct RelayStatusWidget: Widget {
         }
     }
 
-    private func metric(_ title: LocalizedStringKey, value: Text, alignment: HorizontalAlignment = .leading) -> some View {
-        VStack(alignment: alignment, spacing: 4) {
+    private func metric(_ title: LocalizedStringKey, value: Text) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             value.font(.subheadline.weight(.semibold))
         }

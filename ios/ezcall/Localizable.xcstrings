@@ -1,6 +1,815 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "SIM cards": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت‌ها" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "بطاقات SIM" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tarjetas SIM" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cartes SIM" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "SIM kartları" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Schede SIM" } }
+      }
+    },
+    "Preferred network": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ ترجیحی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الشبكة المفضلة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Red preferida" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réseau préféré" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Tercih edilen ağ" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Rete preferita" } }
+      }
+    },
+    "Add to Contacts": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "افزودن به مخاطبان" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "إضافة إلى جهات الاتصال" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añadir a contactos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter aux contacts" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Kişilere ekle" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Aggiungi ai contatti" } }
+      }
+    },
+    "Permissions": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مجوزها" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأذونات" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permisos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autorisations" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "İzinler" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Autorizzazioni" } }
+      }
+    },
+    "Support": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پشتیبانی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الدعم" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Soporte" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Assistance" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Destek" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Assistenza" } }
+      }
+    },
+    "Enable Two-way Call Audio in EasyCall on the sending Android to make calls.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تماس گرفتن، صدای دوطرفهٔ تماس را در ایزی‌کال روی گوشی فرستندهٔ اندروید فعال کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لإجراء المكالمات، فعّل صوت المكالمات ثنائي الاتجاه في EasyCall على هاتف أندرويد المرسل."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para hacer llamadas, activa el audio bidireccional de llamadas en EasyCall en el Android emisor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour passer des appels, activez l’audio bidirectionnel des appels dans EasyCall sur le téléphone Android émetteur."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama yapmak için gönderen Android telefonda EasyCall’da çift yönlü arama sesini açın."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per chiamare, attiva l’audio bidirezionale delle chiamate in EasyCall sul telefono Android mittente."
+          }
+        }
+      }
+    },
+    "Allow microphone access in iPhone Settings to make calls.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای تماس گرفتن، دسترسی میکروفون را در تنظیمات آیفون فعال کنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح بالوصول إلى الميكروفون في إعدادات iPhone لإجراء المكالمات."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permite el acceso al micrófono en los ajustes del iPhone para hacer llamadas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez l’accès au microphone dans les réglages de l’iPhone pour passer des appels."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arama yapmak için iPhone Ayarları’nda mikrofon erişimine izin verin."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per chiamare, consenti l’accesso al microfono nelle impostazioni di iPhone."
+          }
+        }
+      }
+    },
+    "Open Phone Tools": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "باز کردن ابزارهای گوشی"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح أدوات الهاتف"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir herramientas del teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les outils du téléphone"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon araçlarını aç"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri strumenti del telefono"
+          }
+        }
+      }
+    },
+    "Phone tool": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابزار گوشی"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أداة الهاتف"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramienta del teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outil du téléphone"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon aracı"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strumento del telefono"
+          }
+        }
+      }
+    },
+    "Use Carrier code (USSD) in Keypad to send this code.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای ارسال این کد، در شماره‌گیر گزینهٔ کد اپراتور (USSD) را بزنید."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدم رمز شركة الاتصالات (USSD) في لوحة المفاتيح لإرسال هذا الرمز."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa Código del operador (USSD) en el teclado para enviar este código."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez Code opérateur (USSD) dans le clavier pour envoyer ce code."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kodu göndermek için tuş takımındaki Operatör kodu (USSD) seçeneğini kullanın."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per inviare questo codice, usa Codice operatore (USSD) nel tastierino."
+          }
+        }
+      }
+    },
+    "Disconnect Android": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قطع الاتصال بهاتف Android"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar Android"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قطع اتصال اندروید"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter Android"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disconnetti Android"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android bağlantısını kes"
+          }
+        }
+      }
+    },
+    "Reconnect Android": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة الاتصال بهاتف Android"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconectar Android"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتصال دوباره به اندروید"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnecter Android"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnetti Android"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android’e yeniden bağlan"
+          }
+        }
+      }
+    },
+    "Reconnect to resume relaying calls and messages.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أعد الاتصال لاستئناف ترحيل المكالمات والرسائل."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a conectarte para reanudar el reenvío de llamadas y mensajes."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای ادامهٔ انتقال تماس‌ها و پیام‌ها دوباره وصل شوید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnectez-vous pour reprendre le transfert des appels et des messages."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riconnettiti per riprendere l’inoltro di chiamate e messaggi."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aramaları ve mesajları aktarmaya devam etmek için yeniden bağlan."
+          }
+        }
+      }
+    },
+    "End or decline this call on the sending Android phone.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس را روی گوشی اندرویدی فرستنده پایان دهید یا رد کنید."
+          }
+        }
+      }
+    },
+    "See calls and texts from your Android on this device.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تماس‌ها و پیامک‌های گوشی اندرویدی را روی این دستگاه ببینید."
+          }
+        }
+      }
+    },
+    "Choose an image of the pairing QR code.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصویری از کد QR جفت‌سازی را انتخاب کنید."
+          }
+        }
+      }
+    },
+    "Choose Pairing Image": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتخاب تصویر جفت‌سازی"
+          }
+        }
+      }
+    },
+    "No Results": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نتیجه‌ای پیدا نشد"
+          }
+        }
+      }
+    },
+    "Change network setting?": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تنظیم شبکه تغییر کند؟" } } }
+    },
+    "Phone Tools": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ابزارهای گوشی" } } }
+    },
+    "Mobile network": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ موبایل" } } }
+    },
+    "Waiting for the sending phone…": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در انتظار پاسخ گوشی فرستنده…" } } }
+    },
+    "Update ezcall on the sending phone to use Phone Tools.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای استفاده از ابزارهای گوشی، ایزی‌کال را در گوشی فرستنده به‌روز کنید." } } }
+    },
+    "Connect to the sending phone to use these tools.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای استفاده از این ابزارها به گوشی فرستنده وصل شوید." } } }
+    },
+    "Allow remote radio controls in Sharing on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات اشتراک‌گذاری گوشی فرستنده، کنترل از راه دور شبکه را فعال کنید." } } }
+    },
+    "Allow Phone Tools in Sharing on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در تنظیمات اشتراک‌گذاری گوشی فرستنده، ابزارهای گوشی را فعال کنید." } } }
+    },
+    "Start or restart the call audio component on the sending phone to use network controls.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای کنترل شبکه، مؤلفهٔ صدای تماس را در گوشی فرستنده راه‌اندازی یا دوباره راه‌اندازی کنید." } } }
+    },
+    "No active SIMs are available.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "هیچ سیم‌کارت فعالی در دسترس نیست." } } }
+    },
+    "Allow Phone permissions on the sending phone to send a carrier code.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای ارسال کد اپراتور، مجوزهای تلفن را در گوشی فرستنده بدهید." } } }
+    },
+    "Default data SIM": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت پیش‌فرض اینترنت" } } }
+    },
+    "Bluetooth tethering": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "اشتراک اینترنت بلوتوث" } } }
+    },
+    "Airplane mode": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت هواپیما" } } }
+    },
+    "Find phone": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "پیدا کردن گوشی" } } }
+    },
+    "Stop sound": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "توقف صدا" } } }
+    },
+    "Playing the alarm sound.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار در حال پخش است." } } }
+    },
+    "Play the alarm sound for up to 20 seconds.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار تا ۲۰ ثانیه پخش می‌شود." } } }
+    },
+    "Ringer mode": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت زنگ" } } }
+    },
+    "Ring": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "زنگ" } } }
+    },
+    "Vibrate": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "لرزش" } } }
+    },
+    "Silent": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "بی‌صدا" } } }
+    },
+    "Carrier code (USSD)": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کد اپراتور (USSD)" } } }
+    },
+    "Send code": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ارسال کد" } } }
+    },
+    "Open carrier menu": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "باز کردن منوی اپراتور" } } }
+    },
+    "Carrier response": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "پاسخ اپراتور" } } }
+    },
+    "Cancel carrier menu": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "لغو منوی اپراتور" } } }
+    },
+    "Enter a menu option using digits, * or #.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "گزینهٔ منو را با ارقام، * یا # وارد کنید." } } }
+    },
+    "Use a code from your carrier, such as *123#. Carrier charges may apply.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "از کد اپراتور خود، مانند ‎*123#‎، استفاده کنید. ممکن است اپراتور هزینه‌ای بگیرد." } } }
+    },
+    "Signal %lld of 4": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "آنتن %lld از ۴" } } }
+    },
+    "Signal unknown": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وضعیت آنتن نامشخص است" } } }
+    },
+    "Connected network unknown": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نوع شبکهٔ متصل نامشخص است" } } }
+    },
+    "Preferred network up to %lldG": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ ترجیحی تا %lldG" } } }
+    },
+    "%lldG": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نسل %lld" } } }
+    },
+    "2G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۲G" } } }
+    },
+    "3G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۳G" } } }
+    },
+    "4G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۴G" } } }
+    },
+    "5G": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "۵G" } } }
+    },
+    "Wi-Fi calling network": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شبکهٔ تماس از طریق Wi-Fi" } } }
+    },
+    "This change may interrupt the link to your sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط با گوشی فرستنده را قطع کند." } } }
+    },
+    "This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط را قطع کند. اگر ایزی‌کال نتواند اتصال را تأیید کند، اندروید پس از ۴۵ ثانیه سعی می‌کند حالت هواپیما را خاموش کند." } } }
+    },
+    "Confirmed.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تأیید شد." } } }
+    },
+    "This action is unavailable on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این فرمان در گوشی فرستنده در دسترس نیست." } } }
+    },
+    "Enter a valid carrier code or menu option.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کد اپراتور یا گزینهٔ معتبر منو را وارد کنید." } } }
+    },
+    "The sending phone is busy. Try again when it’s idle.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "گوشی فرستنده مشغول است. پس از آزاد شدن دوباره تلاش کنید." } } }
+    },
+    "The carrier menu is no longer available. Check the sending phone before opening another menu.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "منوی اپراتور دیگر در دسترس نیست. پیش از باز کردن منوی تازه، گوشی فرستنده را بررسی کنید." } } }
+    },
+    "The carrier did not complete the request.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "اپراتور درخواست را انجام نداد." } } }
+    },
+    "The network has no service for this code.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "سرویس شبکه برای این کد در دسترس نیست." } } }
+    },
+    "Keep the sending phone unlocked and verify Wireless debugging in ezcall to use carrier menus.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای کار با منوی اپراتور، قفل گوشی فرستنده را باز نگه دارید و اشکال‌زدایی بی‌سیم را در ایزی‌کال تأیید کنید." } } }
+    },
+    "Turn up the alarm volume on the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای زنگ هشدار را در گوشی فرستنده بالا ببرید." } } }
+    },
+    "Do Not Disturb may silence the sound. Check the sending phone.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حالت مزاحم نشوید ممکن است صدا را قطع کند. گوشی فرستنده را بررسی کنید." } } }
+    },
+    "Result unconfirmed. Check the sending phone before retrying.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نتیجه تأیید نشد. قبل از تلاش دوباره، گوشی فرستنده را بررسی کنید." } } }
+    },
+    "This sender can’t receive replies.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "این فرستنده نمی‌تواند پاسخ دریافت کند." } }
+      }
+    },
+    "No Conversations in This Filter": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در این فیلتر گفتگویی نیست" } }
+      }
+    },
+    "Delete from This iPhone?": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "از این آیفون حذف شود؟" } }
+      }
+    },
+    "Delete Messages": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "حذف پیام‌ها" } }
+      }
+    },
+    "The messages remain on the sending Android.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پیام‌ها در گوشی اندرویدی فرستنده باقی می‌مانند." } }
+      }
+    },
+    "Mark as Read": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "علامت‌زدن به‌عنوان خوانده‌شده" } }
+      }
+    },
+    "Mark as Unread": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "علامت‌زدن به‌عنوان خوانده‌نشده" } }
+      }
+    },
+    "Inbox": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "صندوق ورودی" } }
+      }
+    },
+    "Unread": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "خوانده‌نشده" } }
+      }
+    },
+    "Blocked": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مسدودشده" } }
+      }
+    },
+    "Filter Messages": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فیلتر پیام‌ها" } }
+      }
+    },
+    "Manage Selection": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مدیریت انتخاب‌ها" } }
+      }
+    },
+    "Select Conversations": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "انتخاب گفتگوها" } }
+      }
+    },
+    "Copy Code": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "کپی کد" } }
+      }
+    },
+    "Forward": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ارسال مجدد" } }
+      }
+    },
+    "Mute Conversation": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "بی‌صداکردن گفتگو" } }
+      }
+    },
+    "Unmute Conversation": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فعال‌کردن صدای گفتگو" } }
+      }
+    },
+    "Block Sender": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "مسدودکردن فرستنده" } }
+      }
+    },
+    "Unblock Sender": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "رفع مسدودی فرستنده" } }
+      }
+    },
+    "Reply": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پاسخ" } }
+      }
+    },
+    "Message Options": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گزینه‌های پیام" } }
+      }
+    },
+    "Block Sender in EZcall?": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فرستنده در ایزی‌کال مسدود شود؟" } }
+      }
+    },
+    "This hides the conversation and silences alerts on this iPhone.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گفتگو در این آیفون پنهان و اعلان‌های آن بی‌صدا می‌شوند." } }
+      }
+    },
+    "Quick reply was not sent. Open Messages and try again when Android is connected.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پاسخ ارسال نشد. پس از اتصال گوشی فرستنده، پیام‌ها را باز کنید." } }
+      }
+    },
+    "Read changes apply on this iPhone. Android only allows the default SMS app to update its inbox.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تغییر وضعیت خواندن در همین گوشی اعمال می‌شود. در Android فقط برنامهٔ پیش‌فرض پیامک می‌تواند صندوق ورودی را تغییر دهد." } }
+      }
+    },
+    "EasyCall couldn’t update its contact copies.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ایزی‌کال نتوانست کپی‌های مخاطبان را به‌روزرسانی کند." } } } },
+    "Name": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "نام" } } } },
+    "Favorites": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "علاقه‌مندی‌ها" } } } },
+    "Favorite": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "علاقه‌مندی" } } } },
+    "Phone Number": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شمارهٔ تلفن" } } } },
+    "Phone Numbers": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شماره‌های تلفن" } } } },
+    "Stop": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "توقف" } } } },
+    "Import": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وارد کردن" } } } },
+    "Add to Favorites": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "افزودن به علاقه‌مندی‌ها" } } } },
+    "Remove from Favorites": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حذف از علاقه‌مندی‌ها" } } } },
+    "Search Contacts": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "جست‌وجوی مخاطبان" } } } },
+    "Contact Options": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "گزینه‌های مخاطبان" } } } },
+    "Favorites Only": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "فقط علاقه‌مندی‌ها" } } } },
+    "Add Phone Number": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "افزودن شمارهٔ تلفن" } } } },
+    "Add Contact on Sender": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "افزودن مخاطب در فرستنده" } } } },
+    "Edit Contact on Sender": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ویرایش مخاطب در فرستنده" } } } },
+    "Import from iPhone": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وارد کردن از آیفون" } } } },
+    "Import Contacts to Sender": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وارد کردن مخاطبان به فرستنده" } } } },
+    "No Matching Contacts": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "مخاطبی پیدا نشد" } } } },
+    "Change the search or turn off Favorites Only.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "عبارت جست‌وجو را تغییر دهید یا فیلتر علاقه‌مندی‌ها را خاموش کنید." } } } },
+    "Contact Unavailable": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "مخاطب در دسترس نیست" } } } },
+    "Contact saved on Sender.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "مخاطب در فرستنده ذخیره شد." } } } },
+    "A number is already on another contact or appears twice.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شماره‌ای در مخاطب دیگری ثبت شده یا دو بار وارد شده است." } } } },
+    "Connect and allow contact edits on Sender.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "وصل شوید و در فرستنده اجازهٔ ویرایش مخاطبان را فعال کنید." } } } },
+    "Enter valid phone numbers, one per line.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "شماره‌های معتبر را هرکدام در یک خط وارد کنید." } } } },
+    "This contact changed on Sender. Sync and open it again.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "مخاطب در فرستنده تغییر کرده است. همگام‌سازی کنید و دوباره آن را باز کنید." } } } },
+    "Edit this linked or read-only contact on Sender.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این مخاطب پیوندخورده یا فقط‌خواندنی را در فرستنده ویرایش کنید." } } } },
+    "Sender didn’t confirm the change. Sync before retrying.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "فرستنده تغییر را تأیید نکرد. پیش از تلاش دوباره همگام‌سازی کنید." } } } },
+    "Couldn’t save the contact change. Try again.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تغییر مخاطب ذخیره نشد. دوباره تلاش کنید." } } } },
+    "Saved on Sender: %lld": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ذخیره‌شده در فرستنده: %lld" } } } },
+    "Duplicates skipped: %lld": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تکراری‌ها رد شدند: %lld" } } } },
+    "EasyCall sends the names and phone numbers you selected to the linked Sender.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ایزی‌کال نام‌ها و شماره‌های انتخاب‌شده را به فرستندهٔ جفت‌شده می‌فرستد." } } } },
+    "Copy to iPhone Contacts": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کپی در مخاطبان آیفون" } } } },
+    "Updating EasyCall copies…": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "در حال به‌روزرسانی کپی‌های EasyCall…" } } } },
+    "EasyCall copies: %lld": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کپی‌های EasyCall‏: %lld" } } } },
+    "Allow full Contacts access to create copies.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای ساخت کپی‌ها، دسترسی کامل به مخاطبان را مجاز کنید." } } } },
+    "Allow full Contacts access to remove EasyCall copies.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "برای حذف کپی‌های EasyCall، دسترسی کامل به مخاطبان را مجاز کنید." } } } },
+    "Retry Contact Copies": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تلاش دوباره برای کپی مخاطبان" } } } },
+    "EasyCall couldn’t verify every copy. Review the EasyCall group in Contacts.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ایزی‌کال نتوانست همهٔ کپی‌ها را تأیید کند. گروه EasyCall را در مخاطبان بررسی کنید." } } } },
+    "Retry Removing Copies": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تلاش دوباره برای حذف کپی‌ها" } } } },
+    "Copies go to the EasyCall group in iPhone Contacts. Turning this off removes copies EasyCall still manages. Connect to a Sender that shares contacts to turn this on.": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کپی‌ها به گروه EasyCall در مخاطبان آیفون می‌روند. با خاموش‌کردن این گزینه، کپی‌های تحت مدیریت ایزی‌کال حذف می‌شوند. برای فعال‌کردن، به فرستنده‌ای وصل شوید که مخاطبان را به اشتراک می‌گذارد." } } } },
+    "Remove EasyCall Copies?": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "کپی‌های EasyCall حذف شوند؟" } } } },
+    "Remove EasyCall Copies": { "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "حذف کپی‌های EasyCall" } } } },
+    "Allow microphone access to take the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "برای گرفتن تماس، دسترسی به میکروفون را فعال کنید." } }
+      }
+    },
+    "On hold": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در انتظار" } }
+      }
+    },
+    "Resume call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ادامهٔ تماس" } }
+      }
+    },
+    "Hold call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "نگه‌داشتن تماس" } }
+      }
+    },
+    "Swap calls": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "جابه‌جایی تماس‌ها" } }
+      }
+    },
+    "Move audio to Android": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "انتقال صدا به گوشی اندروید" } }
+      }
+    },
+    "Couldn’t move the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "جابه‌جایی صدای تماس ممکن نشد." } }
+      }
+    },
+    "Couldn’t change the hold state.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تغییر وضعیت نگه‌داشتن تماس ممکن نشد." } }
+      }
+    },
+    "Use iPhone Phone": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "استفاده از تلفن آیفون" } }
+      }
+    },
+    "Take Android call": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "گرفتن تماس اندروید روی آیفون" } }
+      }
+    },
+    "Finish the current call first.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ابتدا تماس جاری را پایان دهید." } }
+      }
+    },
+    "Android couldn't switch calls.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "اندروید نتوانست تماس‌ها را جابه‌جا کند." } }
+      }
+    },
+    "Android couldn't move the call.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "اندروید نتوانست صدای تماس را جابه‌جا کند." } }
+      }
+    },
     "SIM": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت" } },
@@ -14377,6 +15186,252 @@
           "stringUnit": {
             "state": "translated",
             "value": "Telefon numarasını EasyCall’da onaylayın."
+          }
+        }
+      }
+    },
+    "Pin": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سنجاق کردن"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تثبيت"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissa"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitle"
+          }
+        }
+      }
+    },
+    "Unpin": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برداشتن سنجاق"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلغاء التثبيت"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfijar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Désépingler"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi dai fissati"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitlemeyi kaldır"
+          }
+        }
+      }
+    },
+    "Pinned": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سنجاق‌شده"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مثبّتة"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épinglée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fissata"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sabitlenmiş"
+          }
+        }
+      }
+    },
+    "Hide Alerts": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بی‌صدا کردن اعلان‌ها"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إخفاء التنبيهات"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciar alertas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer les alertes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nascondi avvisi"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarıları gizle"
+          }
+        }
+      }
+    },
+    "Show Alerts": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعال کردن اعلان‌ها"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إظهار التنبيهات"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar alertas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les alertes"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra avvisi"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarıları göster"
+          }
+        }
+      }
+    },
+    "Alerts Hidden": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اعلان‌ها بی‌صدا هستند"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التنبيهات مخفية"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertas silenciadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertes masquées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvisi nascosti"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyarılar gizli"
           }
         }
       }

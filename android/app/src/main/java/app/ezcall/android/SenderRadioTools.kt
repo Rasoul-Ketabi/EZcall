@@ -1,0 +1,215 @@
+package app.ezcall.android
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Build
+import android.os.IBinder
+import android.os.Process
+import android.os.SystemClock
+import android.telephony.TelephonyManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+@SuppressLint("MissingPermission", "DiscouragedPrivateApi", "PrivateApi")
+internal object SenderRadioTools {
+    private val timer = Executors.newSingleThreadScheduledExecutor()
+    private val lock = Any()
+    private var airplaneLease: String? = null
+
+    fun request(context: Context, packet: JSONObject, authorized: () -> Boolean): JSONObject? = runCatching {
+        val link = CallAudio.Setup.open(context) ?: return null
+        link.socket.use {
+            if (!link.radioTools || !authorized()) return null
+            it.soTimeout = 12_000
+            AudioBridge.write(link.output, AudioBridge.RADIO, packet.toString().toByteArray())
+            val (type, response) = AudioBridge.read(link.input)
+            check(type == AudioBridge.RADIO)
+            JSONObject(Wire.decode(response))
+        }
+    }.getOrNull()
+
+    private fun shell(vararg args: String): String? = runCatching {
+        val command = ProcessBuilder(*args).redirectErrorStream(true).start()
+        val output = CompletableFuture.supplyAsync { command.inputStream.bufferedReader().use { it.readText() } }
+        try {
+            if (!command.waitFor(2, TimeUnit.SECONDS) || command.exitValue() != 0) null
+            else output.get(1, TimeUnit.SECONDS)
+        } finally {
+            if (command.isAlive) command.destroyForcibly()
+        }
+    }.getOrNull()
+
+    private fun setAirplane(enabled: Boolean) =
+        shell("cmd", "connectivity", "airplane-mode", if (enabled) "enable" else "disable") != null
+
+    private fun airplaneCommandState(): Boolean? =
+        when (shell("cmd", "connectivity", "airplane-mode")?.trim()) {
+            "disabled" -> false
+            "enabled" -> true
+            else -> null
+        }
+
+    private fun changeAirplane(enabled: Boolean, id: String): String = synchronized(lock) {
+        val before = airplaneCommandState() ?: return "unsupported"
+        if (before == enabled) return if (airplaneLease == null) "ok" else "busy"
+        if (enabled) {
+            // Hold the change only if the receiver can acknowledge it on the sending link.
+            airplaneLease = id
+            timer.schedule({
+                synchronized(lock) {
+                    if (airplaneLease == id) {
+                        airplaneLease = null
+                        setAirplane(false)
+                    }
+                }
+            }, 45, TimeUnit.SECONDS)
+        }
+        setAirplane(enabled)
+        if (!verify { airplaneCommandState() == enabled }) return "unknown"
+        if (!enabled) airplaneLease = null
+        if (enabled) {
+            // Android can report the setting before it has finished applying the radio changes.
+            Thread.sleep(3_000)
+            if (airplaneCommandState() != true) return "unknown"
+        }
+        if (enabled) "verify_link" else "ok"
+    }
+
+    private fun verify(check: () -> Boolean): Boolean {
+        val until = SystemClock.elapsedRealtime() + 4_000
+        do {
+            if (check()) return true
+            Thread.sleep(200)
+        } while (SystemClock.elapsedRealtime() < until)
+        return false
+    }
+
+    private fun dataSubscriptionService(): Any? = runCatching {
+        val service = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
+        val binder = service.invoke(null, "isub") as? IBinder ?: return null
+        Class.forName("com.android.internal.telephony.ISub\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder)
+    }.getOrNull()
+
+    private fun dataSim(service: Any?) = runCatching {
+        SimRoutes.subscriptionID(service?.javaClass?.getMethod("getDefaultDataSubId")?.invoke(service))
+    }.getOrNull()
+
+    private fun allowedTypes(telephony: TelephonyManager): Long? = runCatching {
+        TelephonyManager::class.java.getMethod("getAllowedNetworkTypesForReason", Int::class.javaPrimitiveType)
+            .invoke(telephony, USER_REASON) as? Long
+    }.getOrNull()?.takeIf { it > 0 }
+
+    private fun supportedTypes(telephony: TelephonyManager): Long? = runCatching {
+        TelephonyManager::class.java.getMethod("getSupportedRadioAccessFamily")
+            .invoke(telephony) as? Long
+    }.getOrNull()?.takeIf { it > 0 }
+
+    private fun setTypes(telephony: TelephonyManager, types: Long) {
+        TelephonyManager::class.java.getMethod("setAllowedNetworkTypesForReason",
+            Int::class.javaPrimitiveType, Long::class.javaPrimitiveType).invoke(telephony, USER_REASON, types)
+    }
+
+    private fun bit(networkType: Int) = 1L shl (networkType - 1)
+
+    // TelephonyManager's USER reason and bit positions are stable, including legacy CDMA modes.
+    private const val USER_REASON = 0
+    private val generations = mapOf(
+        2 to listOf(1, 2, 4, 7, 11, 16),
+        3 to listOf(3, 5, 6, 8, 9, 10, 12, 14, 15, 17),
+        4 to listOf(13, 19),
+        5 to listOf(20)
+    ).mapValues { (_, types) -> types.fold(0L) { mask, type -> mask or bit(type) } }
+
+    internal fun generation(mask: Long) = generations.entries.lastOrNull { (mask and it.value) != 0L }?.key
+    internal fun choices(supported: Long) = generations.filterValues { (it and supported) != 0L }.keys.toList()
+    internal fun maskThrough(max: Int, supported: Long): Long? = max.takeIf { it in choices(supported) }?.let {
+        generations.filterKeys { generation -> generation <= max }.values.fold(0L, Long::or) and supported
+    }
+
+    internal fun bluetoothTethering(dump: String): Boolean? {
+        val values = Regex("(?m)^\\s*(?:mTetherOn|isTetheringOn)\\s*[:=]\\s*(true|false)\\s*$")
+            .findAll(dump).map { it.groupValues[1] == "true" }.toSet()
+        return values.singleOrNull()
+    }
+
+    private fun bluetoothTethering(): Boolean? =
+        shell("dumpsys", "-t", "1", "bluetooth_manager")?.let(::bluetoothTethering)
+
+    @Synchronized
+    fun respond(context: Context, packet: JSONObject): JSONObject {
+        val action = packet.opt("action") as? String ?: return JSONObject()
+        val id = packet.opt("id") as? String ?: ""
+        val sub = SimRoutes.subscriptionID(packet.opt("sim"))
+        val settings = JSONObject()
+        val phonePermission = Process.myUid() == 0 || context.hasPermission("android.permission.MODIFY_PHONE_STATE")
+        val tetherPermission = Process.myUid() == 0 || context.hasPermission("android.permission.TETHER_PRIVILEGED")
+        if (action == "airplane_ack") {
+            val ok = synchronized(lock) {
+                if (airplaneLease != id || airplaneCommandState() != true) false
+                else { airplaneLease = null; true }
+            }
+            return settings.put("outcome", if (ok) "ok" else "unknown")
+        }
+        if (action == "airplane") {
+            val enabled = packet.opt("enabled") as? Boolean
+            return settings.put("outcome", if (enabled == null || id.isEmpty()) "unsupported"
+                else changeAirplane(enabled, id))
+        }
+        settings.put("airplane", airplaneCommandState())
+        val isub = if (phonePermission) dataSubscriptionService() else null
+        dataSim(isub)?.let { settings.put("data_sim", it) }
+        settings.put("can_data_sim", isub?.javaClass?.methods?.any { it.name == "setDefaultDataSubId" } == true)
+        val tether = if (tetherPermission && context.packageManager.hasSystemFeature("android.hardware.bluetooth"))
+            SenderNetworkControl.tetheringManager(context) else null
+        if (tether != null) settings.put("bt_tether", bluetoothTethering())
+        if (action == "bt_tether") {
+            val target = packet.opt("enabled") as? Boolean
+            val before = settings.opt("bt_tether") as? Boolean
+            if (tether == null || target == null || before == null) return settings.put("outcome", "unsupported")
+            val ok = target == before || runCatching {
+                if (target) {
+                    val result = SenderNetworkControl.startTethering(tether, 2, null)
+                    verify { result.getNow(0) == 0 && bluetoothTethering() == target }
+                } else {
+                    tether.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tether, 2)
+                    verify { bluetoothTethering() == target }
+                }
+            }.getOrDefault(false)
+            return settings.put("outcome", if (ok) "ok" else "unknown")
+        }
+        if (action == "data_sim") {
+            if (sub == null || isub == null || !settings.optBoolean("can_data_sim")) return settings.put("outcome", "unsupported")
+            val ok = runCatching {
+                isub.javaClass.getMethod("setDefaultDataSubId", Int::class.javaPrimitiveType).invoke(isub, sub)
+                verify { dataSim(isub) == sub }
+            }.getOrDefault(false)
+            return settings.put("outcome", if (ok) "ok" else "unknown")
+        }
+        val simIDs = packet.optJSONArray("sims") ?: JSONArray()
+        val networks = JSONObject()
+        if (phonePermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            for (index in 0 until minOf(simIDs.length(), 8)) {
+                val sim = SimRoutes.subscriptionID(simIDs.opt(index)) ?: continue
+                val telephony = SenderNetworkControl.telephonyFor(context, sim) ?: continue
+                val allowed = allowedTypes(telephony) ?: continue
+                val supported = supportedTypes(telephony) ?: continue
+                val maximum = generation(allowed and supported) ?: continue
+                if (action == "network_type" && sim == sub) {
+                    val requested = packet.opt("value") as? Int ?: break
+                    val target = maskThrough(requested, supported) ?: break
+                    val ok = requested == maximum || runCatching {
+                        setTypes(telephony, target)
+                        verify { allowedTypes(telephony)?.let { generation(it and supported) } == requested }
+                    }.getOrDefault(false)
+                    return settings.put("outcome", if (ok) "ok" else "unknown")
+                }
+                networks.put(sim.toString(), JSONObject().put("maximum", maximum).put("choices", JSONArray(choices(supported))))
+            }
+        }
+        return if (action == "status") settings.put("networks", networks) else settings.put("outcome", "unsupported")
+    }
+}

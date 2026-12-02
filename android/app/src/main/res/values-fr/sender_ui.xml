@@ -36,4 +36,19 @@
     <string name="s_ui_guide_image_pairing">Bouton de lecture du code QR dans le récepteur</string>
     <string name="s_ui_guide_image_audio">Options de débogage sans fil et USB pour l’audio</string>
     <string name="s_ui_audio_test">Test audio</string>
+    <string name="s_audio_connect_receiver">Connectez un récepteur.</string>
+    <string name="s_audio_enable_call_sharing">Activez le partage des appels.</string>
+    <string name="s_audio_calls_ready">Le récepteur peut appeler.</string>
+    <string name="s_audio_two_way_required">Les appels exigent un son bidirectionnel.</string>
+    <string name="s_audio_restart">Redémarrer le son</string>
+    <string name="s_audio_handset_only">Son sur ce téléphone uniquement</string>
+    <string name="s_sharing_advanced">Options avancées</string>
+    <string name="s_permission_needed_short">Autorisation requise</string>
+    <string name="s_phone_app_optional">Attente, mise en attente et transfert</string>
+    <string name="s_call_alerts_required">Alertes d’appel requises</string>
+    <string name="s_open_on_receiver">Ouvrez ezcall sur le récepteur.</string>
+    <string name="s_reconnect_receiver">Reconnecter à %1$s</string>
+    <string name="s_guide_choose_access">Choisissez quoi partager.</string>
+    <string name="s_guide_skip_audio">Ignorer le son des appels</string>
+    <string name="s_audio_unsupported_short">Le son bidirectionnel exige Android 13+.</string>
 </resources>

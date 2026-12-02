@@ -5,10 +5,8 @@
     <string name="s_redesign_cant_hear">Vous n’entendez pas votre interlocuteur ?</string>
     <string name="s_redesign_switch_normal">Passez du mode d’appel Automatique au mode Normal.</string>
     <string name="s_redesign_change_mode">Changer le mode d’appel</string>
-    <string name="s_redesign_updates">Vérifier les mises à jour</string>
-    <string name="s_redesign_updates_detail">Gardez ezcall et Android à jour.</string>
     <string name="s_redesign_report_telegram">Partagez le journal avec nous sur Telegram.</string>
-    <string name="s_redesign_pairing_nearby">Gardez les deux téléphones proches et le Bluetooth activé.</string>
+    <string name="s_redesign_pairing_nearby">Bluetooth activé · Téléphones proches</string>
     <string name="s_redesign_messages_contacts">Messages et contacts</string>
     <string name="s_redesign_carrier_charges">Des frais d’opérateur peuvent s’appliquer.</string>
     <string name="s_redesign_open_android_settings">Ouvrir les paramètres Android</string>
@@ -22,4 +20,14 @@
     <string name="s_redesign_report_privacy">Sans numéros, contacts ni messages.</string>
     <string name="s_redesign_connected_to">Connecté à %1$s</string>
     <string name="s_redesign_bluetooth">Bluetooth</string>
+    <string name="s_paired_devices">Appareils associés</string>
+    <string name="s_paired_device_number">Récepteur %1$s</string>
+    <string name="s_device_paused">En pause</string>
+    <string name="s_device_offline">Hors ligne</string>
+    <string name="s_disconnect_device">Déconnecter</string>
+    <string name="s_add_receiver">Ajouter un appareil récepteur</string>
+    <string name="s_receivers_connected">%1$d appareils connectés</string>
+    <string name="s_forget_device_title">Oublier %1$s ?</string>
+    <string name="s_forget_device_detail">Cet appareil aura besoin d’un nouveau code d’association pour se reconnecter.</string>
+    <string name="s_update_receiver_failed">Impossible de mettre à jour l’appareil récepteur. Réessayez.</string>
 </resources>

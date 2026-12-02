@@ -5,7 +5,7 @@
     <string name="s_ui_welcome_detail">Bu Android telefondaki aramaları ve mesajları ikinci bir telefonda alın.</string>
     <string name="s_ui_start_guide">Kurulum kılavuzunu başlat</string>
     <string name="s_ui_skip_setup">Kurulumu atla</string>
-    <string name="s_ui_connection_intro">Bu telefonu aramalarınızı ve mesajlarınızı alacak telefonla eşleştirin.</string>
+    <string name="s_ui_connection_intro">Kodu diğer telefonda ezcall ile tarayın.</string>
     <string name="s_ui_sharing_intro">Alıcı telefonun neleri görebileceğini veya yapabileceğini seçin. Android izin isteyebilir.</string>
     <string name="s_ui_guide_progress">%1$d / %2$d</string>
     <string name="s_ui_guide_paired">Telefonlarınız eşleştirildi</string>

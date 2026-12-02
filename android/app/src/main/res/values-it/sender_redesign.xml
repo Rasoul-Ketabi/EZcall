@@ -5,7 +5,7 @@
     <string name="s_ui_welcome_detail">Ricevi chiamate e SMS da questo Android su un secondo telefono.</string>
     <string name="s_ui_start_guide">Avvia la guida alla configurazione</string>
     <string name="s_ui_skip_setup">Salta la configurazione</string>
-    <string name="s_ui_connection_intro">Associa questo telefono a quello che riceverà chiamate e SMS.</string>
+    <string name="s_ui_connection_intro">Scansiona il codice con ezcall sull’altro telefono.</string>
     <string name="s_ui_sharing_intro">Scegli cosa può vedere o fare il telefono ricevente. Android potrebbe chiedere un’autorizzazione.</string>
     <string name="s_ui_guide_progress">%1$d di %2$d</string>
     <string name="s_ui_guide_paired">I telefoni sono associati</string>

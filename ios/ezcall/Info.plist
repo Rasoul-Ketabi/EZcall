@@ -38,7 +38,7 @@
     <key>NSCameraUsageDescription</key>
     <string>Scan the pairing code on your Android.</string>
     <key>NSContactsUsageDescription</key>
-    <string>Show matching iPhone contacts on the keypad and find people you ask Siri to call.</string>
+    <string>Show matching iPhone contacts, find people for Siri calls, and let you copy shared contacts to the EasyCall group.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Talk on calls that you answer or place through your Android.</string>
     <key>NSLocalNetworkUsageDescription</key>
@@ -81,6 +81,13 @@
     <key>UISupportedInterfaceOrientations</key>
     <array>
         <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
         <string>UIInterfaceOrientationLandscapeLeft</string>
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>

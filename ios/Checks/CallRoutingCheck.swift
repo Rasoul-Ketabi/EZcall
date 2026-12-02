@@ -6,9 +6,9 @@ func read(_ file: String) throws -> String {
         .replacingOccurrences(of: "\r\n", with: "\n")
 }
 
-func method(_ source: String, _ signature: String) -> String {
+func method(_ source: String, _ signature: String, at indentation: String = "    ") -> String {
     guard let start = source.range(of: signature),
-          let end = source.range(of: "\n    }", range: start.upperBound..<source.endIndex) else {
+          let end = source.range(of: "\n\(indentation)}", range: start.upperBound..<source.endIndex) else {
         fatalError("Missing method body for \(signature)")
     }
     return String(source[start.upperBound..<end.lowerBound])
@@ -28,6 +28,7 @@ func expectOrder(_ source: String, _ first: String, _ second: String, line: UInt
 let bridge = try read("CallBridge")
 let relay = try read("RelayController")
 let app = try read("EzcallApp")
+let phoneTools = try read("PhoneToolsView")
 let view = try read("InCallView")
 let siri = try read("SiriShortcuts")
 
@@ -47,8 +48,10 @@ expect(end, "if let entry = entries.removeValue(forKey: id)")
 
 let start = method(bridge, "perform action: CXStartCallAction)")
 expect(start, "\n        provider.reportCall(with: id, updated: update(")
-expect(method(bridge, "func update("), "update.supportsHolding = false")
-expect(method(bridge, "perform action: CXSetHeldCallAction)"), "action.fail()")
+expect(method(bridge, "func update("), "update.supportsHolding = hold")
+let hold = method(bridge, "perform action: CXSetHeldCallAction)")
+expectOrder(hold, "relay?.managedHoldState(id)", "relay?.setManagedHold(id")
+expect(hold, "action.fail()")
 
 for signature in ["func callObserver(", "timedOutPerforming action: CXAction)"] {
     expect(method(bridge, signature), "relay?.callPresentationEnded(")
@@ -134,7 +137,9 @@ expect(app, "if let number { relay.dial(number) }")
 
 let callback = method(siri, "struct CallBackMissedCallIntent: AppIntent")
 expectOrder(callback, "relay.data.missedCalls.first", "try await requestConfirmation")
-expectOrder(callback, "try await requestConfirmation", "relay.dial(number)")
+expectOrder(callback, "try await requestConfirmation", "dialThroughSiri(relay, number: number)")
+let siriDial = method(siri, "func dialThroughSiri(", at: "")
+expectOrder(siriDial, "guard relay.audioMode == .twoWay", "relay.dial(number)")
 expect(callback, "relay.siriDestination = .confirmCallback(number)")
 expectOrder(openSiri, "case .confirmCallback(let number):", "pendingCallbackNumber = number")
 let connectionTest = method(siri, "struct CheckAndroidConnectionIntent: AppIntent")
@@ -143,7 +148,17 @@ expectOrder(openSiri, "case .missedCalls:", "showsMissedCalls = true")
 expectOrder(openSiri, "case .search(let name):", "contactQuery = name")
 
 let hotspotControl = method(relay, "func setSenderInternetFromControl(")
-expectOrder(hotspotControl, "senderStatus?.internetEnabled == nil", "requestSenderInternet(enabled)")
-expectOrder(hotspotControl, "requestSenderInternet(enabled)", "senderStatus?.internetEnabled == enabled")
+expect(hotspotControl, "setSenderNetworkFromControl(.internet, enabled: enabled)")
+let networkControl = method(relay, "func setSenderNetworkFromControl(")
+expectOrder(networkControl, "setting.value(in: senderStatus) == nil", "requestSenderNetwork(setting, enabled: enabled)")
+expectOrder(networkControl, "requestSenderNetwork(setting, enabled: enabled)", "setting.value(in: senderStatus) == enabled")
+let phoneControl = method(relay, "func setPhoneToolFromControl(")
+expectOrder(phoneControl, "try await prepareSenderControl", "usePhoneTool(command)")
+expectOrder(phoneControl, "usePhoneTool(command)", "guard tool.switchValue(in: liveStatusState) == enabled")
+
+expectOrder(method(app, "private func call()"), "sendCarrierEntry()", "relay.dial(number,")
+expectOrder(method(app, "private func sendCarrierEntry()"), "entry.command(for: number)", "relay.usePhoneTool(command)")
+let carrierCommand = method(phoneTools, "func command(for input:")
+expectOrder(carrierCommand, "guard text.range(of: pattern", #""ussd_send" : "ussd_reply""#)
 
 print("Call routing checks passed.")

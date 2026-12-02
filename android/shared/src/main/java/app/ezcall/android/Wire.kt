@@ -26,6 +26,7 @@ internal object Wire {
     val transmit: UUID = UUID.fromString("1c79ea12-64d7-4f93-94ee-881acb0d5e74")
     val audioIn: UUID = UUID.fromString("1c79ea13-64d7-4f93-94ee-881acb0d5e74")
     val audioOut: UUID = UUID.fromString("1c79ea14-64d7-4f93-94ee-881acb0d5e74")
+    val receiverKeys: UUID = UUID.fromString("1c79ea15-64d7-4f93-94ee-881acb0d5e74")
     val cccd: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     const val MAX_FRAME = 65_536
 
@@ -59,6 +60,22 @@ internal object Wire {
         }
         return (byteArrayOf(2) + server + proof(psk, client, server)) to session
     }
+
+    fun receiverHello(request: ByteArray, keys: List<ByteArray>): ByteArray {
+        require(keys.size in 1..2)
+        return request + keys.fold(byteArrayOf()) { tags, key -> tags + receiverTag(key, request) }
+    }
+
+    fun matchesReceiverHello(secret: ByteArray, request: ByteArray): Boolean {
+        require(request.size == 82 || request.size == 98)
+        val tag = receiverTag(secret, request.copyOf(66))
+        return (66 until request.size step 16).any { offset ->
+            MessageDigest.isEqual(tag, request.copyOfRange(offset, offset + 16))
+        }
+    }
+
+    private fun receiverTag(secret: ByteArray, request: ByteArray) =
+        hmac(secret, "xcall/v1/receiver".toByteArray() + request).copyOf(16)
 
     class CentralHello {
         private val local = keyPair()
@@ -236,6 +253,8 @@ internal object Wire {
             const val IPHONE_TO_ANDROID = 2
             const val MAX_AUDIO = 1_024
             const val OVERHEAD = 21
+
+            fun gattPayload(mtu: Int) = (mtu - 3).coerceIn(20, 512)
             private const val AUDIO_PACKET: Byte = 5
 
             // Callers read this only from locally sealed or successfully authenticated packets.

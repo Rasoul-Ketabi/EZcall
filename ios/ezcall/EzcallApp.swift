@@ -14,10 +14,12 @@ struct EzcallApp: App {
     @UIApplicationDelegateAdaptor(EzcallDelegate.self) private var appDelegate
     @StateObject private var relay = RelayController.shared
     @State private var settings = false
+    @State private var phoneToolDestination: PhoneToolDestination?
     @State private var minimizedCall: UUID?
     @State private var pendingRedial: PendingRedial?
     @State private var redialError = ""
     @State private var showRedialError = false
+    @State private var defaultCallNumber: String?
     @State private var tab = HomeTab.recents
     @State private var lastCallTab = HomeTab.recents
     @State private var callListID = UUID()
@@ -37,6 +39,7 @@ struct EzcallApp: App {
     private struct PendingRedial: Equatable {
         let number: String
         let deadline: ContinuousClock.Instant
+        var systemLink = false
     }
 
     private enum HomeTab: String, CaseIterable {
@@ -59,20 +62,10 @@ struct EzcallApp: App {
             await relay.refreshInBackground()
             await scheduleRefresh()
         }
-        .onChange(of: visibleCallID, initial: true) { presentVisibleCall() }
-        .onChange(of: scenePhase, initial: true) {
-            if scenePhase == .active {
-                relay.becameActive()
-                dialRecentIfReady()
-                openSMSNotificationIfReady()
-                openSiriDestinationIfReady()
-                presentVisibleCall()
-            } else if scenePhase == .background {
-                scheduleRefresh()
-            }
-        }
-        .onChange(of: relay.isPaired) {
-            if !relay.isPaired {
+        .onChange(of: visibleCallID) { _ in presentVisibleCall() }
+        .onChange(of: scenePhase) { phase in scenePhaseChanged(phase) }
+        .onChange(of: relay.isPaired) { paired in
+            if !paired {
                 BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshID)
                 settings = false
                 pendingRedial = nil
@@ -85,7 +78,21 @@ struct EzcallApp: App {
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openPhoneToolIfReady()
             }
+        }
+    }
+
+    private func scenePhaseChanged(_ phase: ScenePhase) {
+        if phase == .active {
+            ContactCopies.shared.resumeCleanup()
+            relay.becameActive()
+            dialRecentIfReady()
+            openSMSNotificationIfReady()
+            openSiriDestinationIfReady()
+            presentVisibleCall()
+        } else if phase == .background {
+            scheduleRefresh()
         }
     }
 
@@ -100,14 +107,18 @@ struct EzcallApp: App {
                 availableContent
             }
         }
+        .onAppear {
+            presentVisibleCall()
+            scenePhaseChanged(scenePhase)
+        }
         .task(id: scenePhase) {
             guard scenePhase == .active,
                   let minimum = await IOSUpdatePolicy.fetchMinimumSupportedBuild(),
                   !Task.isCancelled else { return }
             minimumSupportedBuild = minimum
         }
-        .onChange(of: updateRequired) {
-            guard updateRequired else { return }
+        .onChange(of: updateRequired) { required in
+            guard required else { return }
             pendingRedial = nil
             pendingCallbackNumber = nil
         }
@@ -130,7 +141,7 @@ struct EzcallApp: App {
                     relay.checkForUpdates()
                 }
             }
-            .onChange(of: relay.canDial) { dialRecentIfReady() }
+            .onChange(of: relay.canDial) { _ in dialRecentIfReady() }
             .task(id: pendingRedial) {
                 guard let redial = pendingRedial else { return }
                 do { try await Task.sleep(until: redial.deadline, clock: .continuous) }
@@ -141,7 +152,7 @@ struct EzcallApp: App {
             .alert("Couldn’t Redial", isPresented: $showRedialError) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(ezText(redialError))
+                Text([ezText(redialError), defaultCallNumber].compactMap { $0 }.joined(separator: "\n"))
             }
             .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
                 Button("Call") { relay.dial(number) }
@@ -157,16 +168,23 @@ struct EzcallApp: App {
 
     private var routedContent: some View {
         appContent
-            .onOpenURL(perform: openWidget)
+            .onOpenURL(perform: openURL)
             .onContinueUserActivity("INStartCallIntent", perform: redial)
             .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
-            .onChange(of: relay.smsNotificationDestination, initial: true) { openSMSNotificationIfReady() }
-            .onChange(of: relay.siriDestination, initial: true) { openSiriDestinationIfReady() }
+            .onAppear {
+                openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
+                openPhoneToolIfReady()
+            }
+            .onChange(of: setupComplete) { _ in openPhoneToolIfReady() }
+            .onChange(of: relay.phoneToolDestination) { _ in openPhoneToolIfReady() }
+            .onChange(of: relay.smsNotificationDestination) { _ in openSMSNotificationIfReady() }
+            .onChange(of: relay.siriDestination) { _ in openSiriDestinationIfReady() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
             }
-            .onChange(of: setupComplete) {
+            .onChange(of: setupComplete) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
             }
@@ -224,7 +242,19 @@ struct EzcallApp: App {
         }
     }
 
-    private func openWidget(_ url: URL) {
+    private func openURL(_ url: URL) {
+        if #available(iOS 18.2, *), url.scheme?.lowercased() == "tel" {
+            guard !updateRequired, let number = DialLink.number(from: url) else { return }
+            relay.start()
+            defaultCallNumber = number
+            guard relay.isPaired else {
+                showRedialFailure("Link your Android to ezcall, then try again.")
+                return
+            }
+            pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), systemLink: true)
+            dialRecentIfReady()
+            return
+        }
         switch WidgetDestination(rawValue: url.absoluteString) {
         case .calls:
             settings = false
@@ -265,16 +295,28 @@ struct EzcallApp: App {
                     .buttonStyle(.plain)
                 }
                 if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
+                if let call = relay.availableHandsetCall {
+                    takeCallButton(call)
+                        .padding(.horizontal)
+                }
                 homeTabs
             }
-            .onChange(of: tab) { _, selected in
+            .onChange(of: tab) { selected in
                 if selected != .messages { lastCallTab = selected }
                 if selected != .contacts { choosingCallRecipient = false }
             }
-            .sheet(isPresented: $settings, onDismiss: openSiriDestinationIfReady) {
-                NavigationStack { RelaySettings(relay: relay) }
+            .sheet(isPresented: $settings, onDismiss: {
+                phoneToolDestination = nil
+                openSiriDestinationIfReady()
+            }) {
+                NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
             }
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
+                if relay.notice == RelayController.outgoingMicrophoneRequired {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
                 Button("OK", role: .cancel) {}
             }
         } else if !relay.isPaired {
@@ -284,8 +326,18 @@ struct EzcallApp: App {
         }
     }
 
+    @ViewBuilder
+    private func takeCallButton(_ call: RelayCall) -> some View {
+        let button = Button { relay.takeHandsetCall(call) } label: {
+            Label("Take Android call", systemImage: "phone.arrow.down.left")
+                .frame(minHeight: 44)
+        }
+        if #available(iOS 26, *) { button.buttonStyle(.glass) }
+        else { button.buttonStyle(.bordered) }
+    }
+
     @ToolbarContentBuilder private var settingsMenu: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .navigationBarTrailing) {
             Menu {
                 EzcallLanguagePicker()
                 EzcallAppearancePicker()
@@ -293,7 +345,7 @@ struct EzcallApp: App {
                 Label("Settings", systemImage: "gearshape")
             }
         }
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .navigationBarLeading) {
             AppReviewLink().labelStyle(.iconOnly)
         }
     }
@@ -305,6 +357,7 @@ struct EzcallApp: App {
 
     private func redial(_ activity: NSUserActivity) {
         guard !updateRequired else { return }
+        defaultCallNumber = nil
         let handle: INPersonHandle?
         switch activity.interaction?.intent {
         case let intent as INStartCallIntent:
@@ -339,9 +392,15 @@ struct EzcallApp: App {
             return
         }
         guard relay.isPaired, relay.status == .connected, relay.canDial else { return }
-        if relay.audioMode == .twoWay, AVAudioApplication.shared.recordPermission == .undetermined,
+        if redial.systemLink, relay.phoneCall != nil {
+            pendingRedial = nil
+            showRedialFailure("Finish the current call first.")
+            return
+        }
+        if relay.audioMode == .twoWay, RelayMicrophonePermission.current == .undetermined,
            UIApplication.shared.applicationState != .active { return }
         pendingRedial = nil
+        defaultCallNumber = nil
         relay.dial(redial.number)
     }
 
@@ -352,12 +411,16 @@ struct EzcallApp: App {
 
     @ViewBuilder
     private var homeTabs: some View {
-        ZStack {
-            phoneTabs
-                .opacity(tab == .messages ? 0 : 1)
-                .allowsHitTesting(tab != .messages)
-                .accessibilityHidden(tab == .messages)
-            if tab == .messages { homeContent(.messages) }
+        HomeNavigation(selection: $tab) { selection in
+            homeContent(selection, inSidebar: true)
+        } compact: {
+            ZStack {
+                phoneTabs
+                    .opacity(tab == .messages ? 0 : 1)
+                    .allowsHitTesting(tab != .messages)
+                    .accessibilityHidden(tab == .messages)
+                if tab == .messages { homeContent(.messages) }
+            }
         }
     }
 
@@ -384,13 +447,13 @@ struct EzcallApp: App {
     }
 
     @ViewBuilder
-    private func homeContent(_ item: HomeTab) -> some View {
+    private func homeContent(_ item: HomeTab, inSidebar: Bool = false) -> some View {
         switch item {
         case .keypad:
             KeypadView(relay: relay)
         case .recents:
             NavigationStack { RecentsView(relay: relay, showsMissedCalls: $showsMissedCalls, openSettings: openSettings)
-                    .homeActions(settings: openSettings, messages: { tab = .messages }) }
+                    .homeActions(settings: openSettings, messages: inSidebar ? nil : { tab = .messages }) }
                 .id(callListID)
         case .contacts:
             NavigationStack {
@@ -405,13 +468,12 @@ struct EzcallApp: App {
             }
         case .search:
             NavigationStack { ContactsView(relay: relay, searchesCalls: true, search: $contactQuery)
-                    .homeActions(settings: openSettings, messages: { tab = .messages }) }
+                    .homeActions(settings: openSettings, messages: inSidebar ? nil : { tab = .messages }) }
                 .id(searchListID)
         case .messages:
             NavigationStack(path: $messagePath) {
-                MessagesView(relay: relay, composing: $composingMessage, composerDismissed: openSiriDestinationIfReady) {
-                    tab = lastCallTab
-                }
+                MessagesView(relay: relay, composing: $composingMessage, composerDismissed: openSiriDestinationIfReady,
+                             showCalls: inSidebar ? nil : { tab = lastCallTab })
                     .homeActions(settings: openSettings)
             }
         }
@@ -420,12 +482,49 @@ struct EzcallApp: App {
     private func openSettings() {
         settings = true
     }
+
+    private func openPhoneToolIfReady() {
+        guard relay.isPaired, setupComplete, let destination = relay.phoneToolDestination else { return }
+        relay.phoneToolDestination = nil
+        phoneToolDestination = destination
+        settings = true
+    }
+
+    private struct HomeNavigation<Detail: View, Compact: View>: View {
+        @Environment(\.horizontalSizeClass) private var width
+        @Binding var selection: HomeTab
+        @ViewBuilder let detail: (HomeTab) -> Detail
+        @ViewBuilder let compact: () -> Compact
+
+        var body: some View {
+            if UIDevice.current.userInterfaceIdiom == .pad && width == .regular {
+                NavigationSplitView {
+                    List(selection: Binding<HomeTab?>(
+                        get: { selection },
+                        set: { if let item = $0 { selection = item } }
+                    )) {
+                        ForEach(HomeTab.allCases, id: \.self) { item in
+                            NavigationLink(value: item) {
+                                Label(LocalizedStringKey(item.rawValue), systemImage: item.icon)
+                            }
+                        }
+                    }
+                    .navigationTitle("EasyCall")
+                } detail: {
+                    detail(selection)
+                }
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                compact()
+            }
+        }
+    }
 }
 
 private extension View {
     func homeActions(settings: @escaping () -> Void, messages: (() -> Void)? = nil) -> some View {
         toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItem(placement: .navigationBarLeading) {
                 Button(action: settings) {
                     Image(systemName: "gearshape").font(.title3.weight(.semibold))
                         .frame(minWidth: 44, minHeight: 44)
@@ -434,7 +533,7 @@ private extension View {
                 .tint(Color.primary)
             }
             if let messages {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
                     Button(action: messages) {
                         Image(systemName: "message.fill").font(.title3.weight(.semibold))
                             .frame(minWidth: 44, minHeight: 44)
@@ -494,8 +593,18 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        let reply = UNTextInputNotificationAction(identifier: "relay-sms-reply", title: ezText("Reply"),
+            options: [.authenticationRequired], textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
+        let read = UNNotificationAction(identifier: "relay-sms-read", title: ezText("Mark as Read"), options: [.authenticationRequired])
+        let copy = UNNotificationAction(identifier: "relay-sms-copy", title: ezText("Copy Code"), options: [.authenticationRequired])
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: "relay-sms", actions: [], intentIdentifiers: [],
+            UNNotificationCategory(identifier: "relay-sms", actions: [reply, read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-code", actions: [copy, reply, read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-read-only", actions: [read], intentIdentifiers: [],
+                                   hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
+            UNNotificationCategory(identifier: "relay-sms-code-read-only", actions: [copy, read], intentIdentifiers: [],
                                    hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: [])
         ])
         RelayController.shared.start()
@@ -521,7 +630,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let request = notification.request
-        if request.content.categoryIdentifier == "relay-sms" || request.identifier.hasPrefix("call-") {
+        if request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("call-") {
             return [.banner, .list, .sound]
         }
         return []
@@ -535,14 +644,15 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
-        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              request.content.categoryIdentifier == "relay-sms" || request.identifier.hasPrefix("message-") else {
+        guard request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("message-") else {
             completionHandler()
             return
         }
         let identifier = request.content.userInfo["messageID"] as? String ?? request.identifier
+        let action = response.actionIdentifier
+        let reply = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
-            RelayController.shared.enqueueSMSNotification(identifier)
+            RelayController.shared.performSMSNotification(action, identifier: identifier, reply: reply)
             completionHandler()
         }
     }
@@ -613,7 +723,7 @@ private struct PairView: View {
                     Text("Link Your Android")
                         .font(.largeTitle.bold())
                         .accessibilityAddTraits(.isHeader)
-                    Text("See calls and texts from your Android on this iPhone.")
+                    Text("See calls and texts from your Android on this device.")
                         .foregroundStyle(.secondary)
                 }
                 .multilineTextAlignment(.center)
@@ -641,7 +751,7 @@ private struct PairView: View {
             .frame(maxWidth: 480)
             .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .ezcallContentBounce()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             pairingAction
                 .frame(maxWidth: 440)
@@ -735,7 +845,7 @@ private struct SetupPermissionsView: View {
             .id(microphoneStep)
             .transition(.opacity)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .ezcallContentBounce()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if microphoneStep { microphoneActions } else { notificationActions }
@@ -746,7 +856,7 @@ private struct SetupPermissionsView: View {
             .frame(maxWidth: .infinity)
         }
         .animation(.easeInOut(duration: 0.25), value: microphoneStep)
-        .onChange(of: relay.alerts) { old, new in
+        .onChange(of: relay.alerts) { [old = relay.alerts] new in
             if !microphoneStep, old == .notDetermined, new != .notDetermined { next() }
         }
     }
@@ -831,9 +941,9 @@ private struct RecentsView: View {
         .listStyle(.plain)
         .overlay {
             if showsMissedCalls && groups.isEmpty {
-                ContentUnavailableView("No Missed Calls", systemImage: "phone.arrow.down.left")
+                EzcallEmptyState("No Missed Calls", systemImage: "phone.arrow.down.left")
             } else if groups.isEmpty {
-                ContentUnavailableView("No Calls", systemImage: "clock",
+                EzcallEmptyState("No Calls", systemImage: "clock",
                     description: Text("Calls from your Android will appear here."))
             }
         }
@@ -848,7 +958,7 @@ private struct RecentsView: View {
                 }
             }
         }
-        .navigationDestination(item: $detail) { detail in card(for: detail) }
+        .ezcallDestination(item: $detail) { detail in card(for: detail) }
         .task(id: relay.status == .connected) {
             // Launch and short reconnects stay quiet; only a lasting problem shows the status row.
             guard relay.status != .connected else {
@@ -911,13 +1021,16 @@ private struct RecentsView: View {
             Button { relay.dial(call.address) } label: {
                 Image(systemName: "phone.fill").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                    .capsuleGlass()
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Call")
             .disabled(call.address.isEmpty)
         }
         .padding(.vertical, 7)
+        .modifier(HistoryDeleteSwipe(action: call.state == .ended ? {
+            relay.deleteCalls(Set(group.calls.map(\.id)))
+        } : nil))
     }
 
     private func subtitle(_ call: RelayCall, named: Bool) -> String {
@@ -1008,7 +1121,7 @@ private struct KeypadKeyStyle: ButtonStyle {
             label.glassEffect(.regular.tint(tint).interactive(), in: Circle())
                 .opacity(configuration.isPressed ? 0.75 : 1)
         } else {
-            label.background(Circle().fill(tint ?? Color(uiColor: .systemGray5)))
+            label.background(tint ?? Color(uiColor: .tertiarySystemFill), in: Circle())
                 .opacity(configuration.isPressed ? 0.65 : 1)
         }
     }
@@ -1026,6 +1139,17 @@ private struct KeypadView: View {
     @State private var tones = KeypadTones()
     @State private var showingMatches = false
     @State private var enteredPlus = false
+    @State private var contactAction: ContactAction?
+    @State private var carrierSIM: Int?
+    @State private var showsCarrierResult = false
+    @State private var carrierProblem: LocalizedStringKey?
+
+    private enum ContactAction: Hashable, Identifiable {
+        case iPhone(String)
+        case sender(String)
+
+        var id: Self { self }
+    }
 
     private struct Match: Identifiable {
         let id: String
@@ -1036,13 +1160,34 @@ private struct KeypadView: View {
     private let keys = [("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
                         ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"), ("*", ""), ("0", "+"), ("#", "")]
 
+    private var canSaveNumber: Bool {
+        let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
+        return relay.carrierSession == nil && !digits.isEmpty && digits.allSatisfy(\.isNumber)
+    }
+
+    private var isCarrierMode: Bool { CarrierEntry.isCode(number) || relay.carrierSession != nil }
+    private var carrierBusy: Bool { relay.phoneToolPending || relay.networkPending }
+    private var carrierLines: [PhoneToolsStatus.Line] {
+        relay.senderStatus?.phone_tools?.lines?.filter { $0.ussd == true } ?? []
+    }
+
+    private var carrierLine: PhoneToolsStatus.Line? {
+        if let selected = carrierSIM ?? sim { return carrierLines.first { $0.id == selected } }
+        let preferred = relay.senderStatus?.sim_routes?.defaultLine(calls: true)
+        return carrierLines.first { $0.id == preferred } ?? (carrierLines.count == 1 ? carrierLines.first : nil)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let key = Self.keySize(for: proxy.size)
             ScrollView {
                 VStack(spacing: 0) {
+                    lineSelector
+                        .frame(maxWidth: key * 3.72, minHeight: 44, alignment: .leading)
+                        .padding(.top, 8)
                     Spacer(minLength: 16)
                     display
+                    carrierResponse
                     Spacer(minLength: 16)
                     Grid(horizontalSpacing: key * 0.36, verticalSpacing: key * 0.2) {
                         ForEach(0..<4, id: \.self) { row in
@@ -1054,9 +1199,7 @@ private struct KeypadView: View {
                             }
                         }
                         GridRow {
-                            SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true,
-                                          selected: $sim, compactSize: key)
-                                .frame(width: key, height: key)
+                            addContactKey(size: key)
                             callKey(size: key)
                             deleteKey(size: key)
                         }
@@ -1065,10 +1208,25 @@ private struct KeypadView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .ezcallContentBounce()
         }
-        .onChange(of: relay.phoneCall?.id) {
+        .onChange(of: relay.phoneCall?.id) { _ in
             if relay.phoneCall != nil { number = "" }
+        }
+        .onChange(of: relay.carrierSession) { _ in
+            number = ""
+            carrierProblem = nil
+        }
+        .sheet(item: $contactAction) { action in
+            switch action {
+            case .iPhone(let number):
+                PhoneContactActions(number: number) {
+                    contactAction = nil
+                    contactRevision += 1
+                }
+            case .sender(let number):
+                ContactEditor(relay: relay, original: nil, initialNumber: number)
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange)) { _ in
             contactRevision += 1
@@ -1108,23 +1266,87 @@ private struct KeypadView: View {
 
     private static func keySize(for size: CGSize) -> CGFloat {
         let byWidth = (min(size.width, 400) - 64) / 3.72
-        let byHeight = (size.height - 150) / 5.8
-        return max(60, min(78, byWidth, byHeight))
+        let byHeight = (size.height - 185) / 5.8
+        return max(52, min(76, byWidth, byHeight))
+    }
+
+    @ViewBuilder private var lineSelector: some View {
+        if !isCarrierMode {
+            SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
+        } else if relay.carrierSession == nil, !carrierLines.isEmpty {
+            Menu {
+                ForEach(carrierLines) { line in
+                    Button(line.label) {
+                        carrierSIM = line.id
+                        carrierProblem = nil
+                    }
+                }
+            } label: {
+                Label(carrierLine?.label ?? ezText("Choose SIM"), systemImage: "simcard")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .capsuleGlass()
+            }
+            .accessibilityLabel("Choose SIM")
+            .accessibilityValue(carrierLine?.label ?? "")
+            .disabled(carrierBusy)
+        }
+    }
+
+    @ViewBuilder private var carrierResponse: some View {
+        if let carrierProblem {
+            Text(carrierProblem)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 24)
+        }
+        if showsCarrierResult || relay.carrierSession != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if relay.carrierPending {
+                    ProgressView("Waiting for the sending phone…")
+                } else {
+                    if let answer = relay.carrierText {
+                        ScrollView {
+                            Text(answer).textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxHeight: 96)
+                    }
+                    if let result = relay.carrierResult, relay.carrierText == nil || result.outcome != "ok" {
+                        Text(result.description).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if let session = relay.carrierSession {
+                        Button("Cancel carrier menu", role: .destructive) {
+                            relay.usePhoneTool(PhoneToolsCommand(action: "ussd_cancel", session: session))
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(carrierBusy)
+                    } else {
+                        Button("Done") { showsCarrierResult = false }.buttonStyle(.bordered)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .frame(maxWidth: 320, alignment: .leading)
+            .padding(.horizontal, 24)
+        }
     }
 
     private var display: some View {
         let candidates = matches
         return VStack(spacing: 4) {
             Text(number)
-                .font(.system(size: 40))
+                .font(.system(size: 40, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .truncationMode(.head)
                 .frame(maxWidth: .infinity, minHeight: 50)
+                .environment(\.layoutDirection, .leftToRight)
                 .padding(.horizontal, 24)
                 .contextMenu {
                     if !number.isEmpty {
-                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = number }
+                        Button { UIPasteboard.general.string = number } label: { Label("Copy", systemImage: "doc.on.doc") }
                     }
                 }
                 .accessibilityLabel(number.isEmpty ? ezText("No number entered") : number)
@@ -1165,7 +1387,7 @@ private struct KeypadView: View {
 
     private var matches: [Match] {
         let typed = Self.digits(in: number)
-        guard typed.count >= 4, !number.contains("*"), !number.contains("#") else { return [] }
+        guard !isCarrierMode, typed.count >= 4, !number.contains("*"), !number.contains("#") else { return [] }
         let international = number.hasPrefix("+") || typed.hasPrefix("00")
         let prefix = typed.hasPrefix("00") ? String(typed.dropFirst(2)) : typed
         let localPrefix = !international && typed.hasPrefix("0") ? String(typed.dropFirst()) : nil
@@ -1221,7 +1443,7 @@ private struct KeypadView: View {
                 if digit == "*" {
                     Image(systemName: "asterisk").font(.system(size: size * 0.3, weight: .medium))
                 } else {
-                    Text(digit).font(.system(size: size * 0.46))
+                    Text(digit).font(.system(size: size * 0.46, weight: .medium, design: .rounded))
                 }
                 if !letters.isEmpty || digit == "1" {
                     Text(letters.isEmpty ? " " : letters)
@@ -1245,20 +1467,60 @@ private struct KeypadView: View {
     }
 
     private func callKey(size: CGFloat) -> some View {
-        Button(action: call) {
-            Image(systemName: "phone.fill")
+        let replying = relay.carrierSession != nil
+        return Button(action: call) {
+            Image(systemName: replying ? "arrow.up" : isCarrierMode ? "number" : "phone.fill")
                 .font(.system(size: size * 0.36))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
         }
-        .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen)))
-        .accessibilityLabel("Call")
-        .disabled(relay.phoneCall != nil || !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim))
+        .buttonStyle(KeypadKeyStyle(size: size, tint: Color(uiColor: .systemGreen).opacity(0.85)))
+        .accessibilityLabel(replying ? Text("Reply") : isCarrierMode ? Text("Send code") : Text("Call"))
+        .disabled(relay.phoneCall != nil || relay.carrierPending ||
+                  (isCarrierMode ? carrierBusy || number.isEmpty :
+                    !SimLinePicker.canUse(relay.senderStatus?.sim_routes, calls: true, selected: sim)))
     }
 
+    private func addContactKey(size: CGFloat) -> some View {
+        let icon = Image(systemName: "person.badge.plus")
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: size, height: size)
+            .capsuleGlass()
+            .contentShape(Circle())
+        return Group {
+            if relay.canWriteContacts {
+                Menu {
+                    Button { contactAction = .iPhone(number) } label: {
+                        Label("iPhone Contacts", systemImage: "person.crop.circle")
+                    }
+                    Button { contactAction = .sender(number) } label: {
+                        Label("Add Contact on Sender", systemImage: "person.badge.plus")
+                    }
+                } label: {
+                    icon
+                }
+                .menuIndicator(.hidden)
+            } else {
+                Button {
+                    contactAction = .iPhone(number)
+                } label: {
+                    icon
+                }
+                .buttonStyle(PressDimStyle())
+            }
+        }
+        .opacity(canSaveNumber ? 1 : 0)
+        .disabled(!canSaveNumber)
+        .accessibilityHidden(!canSaveNumber)
+        .accessibilityLabel("Add to Contacts")
+    }
+
+    @ViewBuilder
     private func deleteKey(size: CGFloat) -> some View {
-        Button {
+        let button = Button {
             if !number.isEmpty { number.removeLast() }
+            carrierProblem = nil
         } label: {
             Image(systemName: "delete.left.fill")
                 .font(.system(size: size * 0.3))
@@ -1267,14 +1529,22 @@ private struct KeypadView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(KeypadKeyStyle(size: size))
-        .buttonRepeatBehavior(.enabled)
         .opacity(number.isEmpty ? 0 : 1)
         .disabled(number.isEmpty)
         .accessibilityLabel("Delete")
+        if #available(iOS 17, *) {
+            button.buttonRepeatBehavior(.enabled)
+        } else {
+            button
+        }
     }
 
     /// Like Phone, an empty call press brings back the last number dialed here.
     private func call() {
+        if isCarrierMode {
+            sendCarrierEntry()
+            return
+        }
         guard !number.isEmpty else {
             number = lastDialed
             return
@@ -1285,8 +1555,43 @@ private struct KeypadView: View {
 
     private func appendDigit(_ digit: String) {
         guard number.count < 64, digit != "+" || number.isEmpty else { return }
+        carrierProblem = nil
+        if relay.carrierSession == nil && !relay.carrierPending { showsCarrierResult = false }
         number += digit
         if relay.canPlayKeypadTones { tones.play(digit) }
+    }
+
+    private func sendCarrierEntry() {
+        carrierProblem = nil
+        guard relay.status == .connected else {
+            carrierProblem = "Connect to the sending phone to use these tools."
+            return
+        }
+        guard relay.senderStatus?.phone_tools?.phone_allowed == true else {
+            carrierProblem = "Allow Phone Tools in Sharing on the sending phone."
+            return
+        }
+        if relay.carrierSession == nil, relay.senderStatus?.phone_tools?.ussd_permission == false {
+            carrierProblem = "Allow Phone permissions on the sending phone to send a carrier code."
+            return
+        }
+        let entry: CarrierEntry
+        if let session = relay.carrierSession {
+            entry = CarrierEntry(session: session)
+        } else if let line = carrierLine {
+            entry = CarrierEntry(sim: line.id, interactive: line.menu == true)
+        } else {
+            carrierProblem = carrierLines.isEmpty
+                ? "No active SIMs are available." : "Choose SIM"
+            return
+        }
+        guard let command = entry.command(for: number) else {
+            carrierProblem = "Enter a valid carrier code or menu option."
+            return
+        }
+        showsCarrierResult = true
+        number = ""
+        relay.usePhoneTool(command)
     }
 }
 
@@ -1298,6 +1603,23 @@ private struct ContactsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var phoneContacts: [RelayContact] = []
     @State private var selectedContact: ContactRoute?
+    @State private var contactsSearch = ""
+    @State private var favoritesOnly = false
+    @State private var editing: EditRoute?
+    @State private var importing = false
+    @State private var importReview: ImportRoute?
+    @State private var importSelection: [RelayContact]?
+    @State private var contactNotice = false
+
+    private struct EditRoute: Identifiable {
+        let id = UUID()
+        var contact: RelayContact?
+    }
+
+    private struct ImportRoute: Identifiable {
+        let id = UUID()
+        let contacts: [RelayContact]
+    }
 
     private struct ContactRoute: Hashable {
         let id: String
@@ -1310,12 +1632,17 @@ private struct ContactsView: View {
     }
 
     private var contacts: [RelayContact] { phoneContacts + relay.data.contacts }
+    private var query: String { searchesCalls ? search : contactsSearch }
+    private var favorites: Set<String> { relay.data.favoriteContacts ?? [] }
+
+    private func isFavorite(_ contact: RelayContact) -> Bool {
+        !contact.id.hasPrefix("iphone:") && favorites.contains(contact.favoriteKey)
+    }
 
     private var visibleContacts: [RelayContact] {
-        if search.isEmpty { return contacts }
         return contacts.filter { contact in
-            contact.name.localizedCaseInsensitiveContains(search) ||
-            contact.numbers.contains { $0.localizedCaseInsensitiveContains(search) }
+            (!favoritesOnly || isFavorite(contact)) &&
+                ContactRules.matches(name: contact.name, numbers: contact.numbers, query: query)
         }
     }
 
@@ -1331,7 +1658,31 @@ private struct ContactsView: View {
                     if !Task.isCancelled { phoneContacts = fetched }
                 }
         } else {
-            contactList
+            contactList.searchable(text: $contactsSearch, prompt: "Search Contacts")
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Menu {
+                            Toggle("Favorites Only", isOn: $favoritesOnly)
+                            if relay.canWriteContacts {
+                                Button {
+                                    editing = EditRoute()
+                                } label: { Label("Add Contact on Sender", systemImage: "person.badge.plus") }
+                                Button { importing = true } label: { Label("Import from iPhone", systemImage: "square.and.arrow.up") }
+                            } else if relay.isPaired {
+                                Text(ContactWriteStatus.denied.message)
+                            }
+                        } label: {
+                            Label("Contact Options", systemImage: favoritesOnly ? "star.circle.fill" : "ellipsis.circle")
+                        }
+                    }
+                }
+                .sheet(isPresented: $importing, onDismiss: reviewImportSelection) {
+                    ContactImportPicker { contacts in
+                        importSelection = contacts
+                        importing = false
+                    }
+                }
+                .sheet(item: $importReview) { ContactImportReview(relay: relay, selected: $0.contacts) }
         }
     }
 
@@ -1341,7 +1692,8 @@ private struct ContactsView: View {
             relay.name(for: $0.address).localizedCaseInsensitiveContains(search)
                 || $0.address.localizedCaseInsensitiveContains(search)
         }.sorted { $0.date > $1.date } : []
-        let sections = Dictionary(grouping: visible) { contact in
+        let starred = visible.filter(isFavorite)
+        let sections = Dictionary(grouping: visible.filter { !isFavorite($0) }) { contact in
             guard let initial = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
                     .folding(options: .diacriticInsensitive, locale: .current).first, initial.isLetter else { return "#" }
             return String(initial).uppercased(with: .current)
@@ -1370,11 +1722,15 @@ private struct ContactsView: View {
                                         Text(RelayDates.list(call.timestamp)).foregroundStyle(.secondary)
                                     }
                                 }
+                                .modifier(HistoryDeleteSwipe(action: call.state == .ended ? {
+                                    relay.deleteCalls([call.id])
+                                } : nil))
                             }
                         }
                     }
                 }
             } else {
+                if !starred.isEmpty { Section("Favorites") { ForEach(starred, content: contactRow) } }
                 ForEach(initials, id: \.self) { initial in
                     let section = Section(initial) {
                         ForEach(sections[initial, default: []], content: contactRow)
@@ -1396,20 +1752,38 @@ private struct ContactsView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if !searchesCalls && relay.data.contacts.isEmpty {
-                ContentUnavailableView("No Contacts", systemImage: "person.crop.circle",
+            if !searchesCalls && relay.data.contacts.isEmpty && !favoritesOnly && query.isEmpty {
+                EzcallEmptyState("No Contacts", systemImage: "person.crop.circle",
                     description: Text("Contacts shared from your Android will appear here."))
+            } else if !searchesCalls && visible.isEmpty && (favoritesOnly || !query.isEmpty) {
+                EzcallEmptyState("No Matching Contacts", systemImage: "magnifyingglass",
+                    description: Text("Change the search or turn off Favorites Only."))
             } else if searchesCalls && !search.isEmpty && visible.isEmpty && matchingCalls.isEmpty {
-                ContentUnavailableView.search(text: search)
+                EzcallEmptyState.search(text: search)
             }
         }
         .navigationTitle(searchesCalls ? LocalizedStringKey("Search") : LocalizedStringKey("Contacts"))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selectedContact) { route in
+        .ezcallDestination(item: $selectedContact) { route in
             if let contact = contacts.first(where: { $0.id == route.id }) {
                 ContactCard(relay: relay, name: contact.name.isEmpty ? nil : contact.name,
                             numbers: Array(Set(contact.numbers)).sorted())
+                    .toolbar {
+                        if !contact.id.hasPrefix("iphone:") {
+                            ToolbarItem(placement: .navigationBarTrailing) {
+                                Menu {
+                                    contactActions(contact)
+                                } label: { Label("Contact Options", systemImage: "ellipsis.circle") }
+                            }
+                        }
+                    }
+            } else {
+                EzcallEmptyState("Contact Unavailable", systemImage: "person.crop.circle")
             }
+        }
+        .sheet(item: $editing) { ContactEditor(relay: relay, original: $0.contact) }
+        .alert("Couldn’t save the contact change. Try again.", isPresented: $contactNotice) {
+            Button("OK", role: .cancel) {}
         }
         .refreshable { await relay.refresh() }
     }
@@ -1422,17 +1796,44 @@ private struct ContactsView: View {
                 Avatar(name: contact.name, size: 46)
                 Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if isFavorite(contact) {
+                    Image(systemName: "star.fill").foregroundStyle(.tint).accessibilityLabel("Favorite")
+                }
             }
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu { if !contact.id.hasPrefix("iphone:") { contactActions(contact) } }
+        .modifier(HistoryDeleteSwipe(action: contact.id.hasPrefix("iphone:") ? nil : {
+            relay.deleteContact(contact.favoriteKey)
+        }))
+    }
+
+    @ViewBuilder
+    private func contactActions(_ contact: RelayContact) -> some View {
+        Button {
+            if !relay.favoriteContact(contact) { contactNotice = true }
+        } label: {
+            Label(isFavorite(contact) ? LocalizedStringKey("Remove from Favorites") : LocalizedStringKey("Add to Favorites"),
+                  systemImage: isFavorite(contact) ? "star.slash" : "star")
+        }
+        if relay.canWriteContacts && contact.revision != nil && contact.simulated != true {
+            Button { editing = EditRoute(contact: contact) } label: { Label("Edit Contact on Sender", systemImage: "pencil") }
+        }
+    }
+
+    private func reviewImportSelection() {
+        guard let contacts = importSelection else { return }
+        importSelection = nil
+        if !contacts.isEmpty { importReview = ImportRoute(contacts: contacts) }
     }
 }
 
 @MainActor
 private struct RelaySettings: View {
     @ObservedObject var relay: RelayController
+    @Binding var phoneToolDestination: PhoneToolDestination?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var confirmForget = false
@@ -1441,19 +1842,34 @@ private struct RelaySettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Status") {
+                LabeledContent {
                     HStack(spacing: 8) {
                         if relay.status.inProgress { ProgressView() }
                         Text(LocalizedStringKey(relay.status.title))
                     }
+                } label: {
+                    Label("Status", systemImage: "link")
                 }
-                Button(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection")) { relay.testConnection() }
-                    .disabled(relay.status != .connected || relay.testing)
+                Button {
+                    relay.setConnectionPaused(!relay.connectionPaused)
+                } label: {
+                    if relay.connectionPaused {
+                        Label("Reconnect Android", systemImage: "link")
+                    } else {
+                        Label("Disconnect Android", systemImage: "link.badge.minus")
+                    }
+                }
+                Button { relay.testConnection() } label: {
+                    Label(LocalizedStringKey(relay.testing ? "Testing…" : "Test Connection"), systemImage: "checkmark.circle")
+                }
+                .disabled(relay.status != .connected || relay.testing)
                 if let result = relay.testResult {
                     Text(LocalizedStringKey(result)).font(.footnote).foregroundStyle(.secondary)
                 }
                 if relay.status == .denied {
-                    Button("Allow Bluetooth in Settings", action: openSettings)
+                    Button(action: openSettings) {
+                        Label("Allow Bluetooth in Settings", systemImage: "gearshape")
+                    }
                 }
                 if relay.status != .connected, let feedback = relay.feedback {
                     Text(LocalizedStringKey(feedback)).font(.footnote).foregroundStyle(.secondary)
@@ -1461,80 +1877,70 @@ private struct RelaySettings: View {
             } header: {
                 Text("Android")
             } footer: {
-                Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                if relay.connectionPaused {
+                    Text("Reconnect to resume relaying calls and messages.")
+                } else {
+                    Text("Keep Bluetooth on and ezcall running on your Android. The phones reconnect automatically when they’re nearby.")
+                }
             }
 
             Section {
-                LabeledContent("Battery") {
-                    if let battery = relay.senderStatus?.batteryPercent {
-                        Text(Double(battery) / 100, format: .percent.precision(.fractionLength(0)))
-                            .monospacedDigit()
-                    } else {
-                        Text("Unavailable")
-                    }
-                }
-                Toggle(isOn: Binding(
-                    get: { relay.senderStatus?.internetEnabled == true },
-                    set: relay.setSenderInternet
-                )) {
-                    VStack(alignment: .leading) {
-                        Text("Enable Internet")
-                        if relay.senderStatus?.internetEnabled == nil {
-                            Text("Unavailable").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .disabled(relay.status != .connected || relay.networkPending || relay.senderStatus?.internetEnabled == nil)
                 Button {
-                    if relay.liveStatusActive {
-                        relay.stopLiveStatus()
-                    } else if !relay.startLiveStatus() {
-                        showLiveStatusError = true
-                    }
+                    phoneToolDestination = .overview
                 } label: {
-                    Label(
-                        relay.liveStatusActive ? LocalizedStringKey("Hide Live Status") : LocalizedStringKey("Show Live Status"),
-                        systemImage: "waveform"
-                    )
+                    LabeledContent {
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    } label: {
+                        Label("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                    }
                 }
-                .alert("Live Activities Unavailable", isPresented: $showLiveStatusError) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text("Allow Live Activities for EasyCall in iPhone Settings and try again.")
+                if RelayController.supportsLiveStatus {
+                    Button {
+                        if relay.liveStatusActive {
+                            relay.stopLiveStatus()
+                        } else if !relay.startLiveStatus() {
+                            showLiveStatusError = true
+                        }
+                    } label: {
+                        Label(
+                            relay.liveStatusActive ? LocalizedStringKey("Hide Live Status") : LocalizedStringKey("Show Live Status"),
+                            systemImage: "waveform"
+                        )
+                    }
+                    .alert("Live Activities Unavailable", isPresented: $showLiveStatusError) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("Allow Live Activities for EasyCall in iPhone Settings and try again.")
+                    }
                 }
             } header: {
                 Text("Sending Phone")
-            } footer: {
-                if relay.networkPending {
-                    Text("Changing setting on the sending phone…")
-                } else if relay.networkFailed {
-                    Text("Change unconfirmed. Check the sending phone before retrying.")
-                } else if relay.senderStatus?.network_allowed == false {
-                    Text("Allow remote network control on the sending phone.")
-                } else if let status = relay.senderStatus, status.internetEnabled == nil {
-                    Text("Requires an updated sending app and a running call audio component with network permissions.")
-                }
             }
 
             Section {
-                if relay.syncing {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(relay.importingSMS ? "Importing SMS History…" : "Syncing…")
-                    }
-                    .accessibilityElement(children: .combine)
-                } else {
-                    Button { relay.syncNow() } label: {
+                Button { relay.syncNow() } label: {
+                    if relay.syncing {
+                        Label {
+                            Text(relay.importingSMS ? "Importing SMS History…" : "Syncing…")
+                        } icon: {
+                            ProgressView()
+                        }
+                    } else {
                         Label("Check for Updates", systemImage: "arrow.clockwise")
                     }
-                    .disabled(!relay.canSync)
                 }
-                LabeledContent("Last Synced") {
+                .disabled(relay.syncing || !relay.canSync)
+                LabeledContent {
                     if let date = relay.lastSyncedAt {
                         Text(date, format: .dateTime.month().day().hour().minute())
                     } else {
                         Text("Never")
                     }
+                } label: {
+                    Label("Last Synced", systemImage: "clock")
                 }
                 if let result = relay.syncResult {
                     Text(LocalizedStringKey(result)).font(.footnote).foregroundStyle(.secondary)
@@ -1549,31 +1955,23 @@ private struct RelaySettings: View {
                 }
             }
 
+            ContactCopiesSettings(relay: relay)
+
             Section {
-                LabeledContent("Answer and Decline") { Text(LocalizedStringKey(relay.callControl ? "On" : "Off")) }
-                LabeledContent("Call from iPhone") { Text(LocalizedStringKey(relay.canDial ? "On" : "Off")) }
-                LabeledContent("Call Audio") { Text(LocalizedStringKey(relay.audioMode.title)) }
-                switch relay.microphone {
-                case .granted:
-                    LabeledContent("Microphone") { Text("Allowed") }
-                case .denied:
-                    Button("Allow Microphone in Settings", action: openSettings)
-                default:
-                    Button("Allow Microphone") { relay.requestMicrophone() }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.callControl ? "On" : "Off"))
+                } label: {
+                    Label("Answer and Decline", systemImage: "phone.arrow.down.left")
                 }
-                Button("iPhone Contacts") {
-                    if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
-                        Task { _ = try? await CNContactStore().requestAccess(for: .contacts) }
-                    } else {
-                        openSettings()
-                    }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.canDial ? "On" : "Off"))
+                } label: {
+                    Label("Call from iPhone", systemImage: "phone.arrow.up.right")
                 }
-                Button("Siri Calling") {
-                    if INPreferences.siriAuthorizationStatus() == .notDetermined {
-                        INPreferences.requestSiriAuthorization { _ in }
-                    } else {
-                        openSettings()
-                    }
+                LabeledContent {
+                    Text(LocalizedStringKey(relay.audioMode.title))
+                } label: {
+                    Label("Call Audio", systemImage: "speaker.wave.2")
                 }
             } header: {
                 Text("Calls")
@@ -1581,15 +1979,55 @@ private struct RelaySettings: View {
                 Text("Turn on Call control and set up call audio in ezcall on your Android. Incoming calls use the iPhone call screen.")
             }
 
+            Section("Permissions") {
+                switch relay.microphone {
+                case .granted:
+                    LabeledContent {
+                        Text("Allowed")
+                    } label: {
+                        Label("Microphone", systemImage: "mic")
+                    }
+                case .denied:
+                    Button(action: openSettings) { Label("Allow Microphone in Settings", systemImage: "mic") }
+                default:
+                    Button { relay.requestMicrophone() } label: { Label("Allow Microphone", systemImage: "mic") }
+                }
+                Button {
+                    if CNContactStore.authorizationStatus(for: .contacts) == .notDetermined {
+                        Task { _ = try? await CNContactStore().requestAccess(for: .contacts) }
+                    } else {
+                        openSettings()
+                    }
+                } label: {
+                    Label("iPhone Contacts", systemImage: "person.crop.circle")
+                }
+                Button {
+                    if INPreferences.siriAuthorizationStatus() == .notDetermined {
+                        INPreferences.requestSiriAuthorization { _ in }
+                    } else {
+                        openSettings()
+                    }
+                } label: {
+                    Label("Siri Calling", systemImage: "waveform")
+                }
+            }
+
             Section {
                 switch relay.alerts {
                 case .authorized, .provisional, .ephemeral:
-                    LabeledContent("Notifications") { Text("On") }
-                    Button("Manage Notifications", action: openNotificationSettings)
+                    Button(action: openNotificationSettings) {
+                        LabeledContent { Text("On") } label: {
+                            Label("Manage Notifications", systemImage: "bell")
+                        }
+                    }
                 case .denied:
-                    Button("Turn On Notifications in Settings", action: openNotificationSettings)
+                    Button(action: openNotificationSettings) {
+                        Label("Turn On Notifications in Settings", systemImage: "bell.slash")
+                    }
                 default:
-                    Button("Turn On Notifications") { relay.enableAlerts() }
+                    Button { relay.enableAlerts() } label: {
+                        Label("Turn On Notifications", systemImage: "bell")
+                    }
                 }
             } header: {
                 Text("Notifications")
@@ -1597,30 +2035,41 @@ private struct RelaySettings: View {
                 Text("SMS alerts show the sender and message according to your iPhone’s Show Previews setting.")
             }
 
-            Section {
+            Section("EasyCall") {
                 EzcallLanguagePicker()
                 EzcallAppearancePicker()
+            }
+
+            Section {
                 if let report = relay.lastCallAudioReport {
                     ShareLink(item: report) {
                         Label("Share Last Call Audio Report", systemImage: "square.and.arrow.up")
                     }
                 }
                 AppReviewLink()
-                Link(destination: IOSUpdatePolicy.testFlightURL) {
-                    Label("EasyCall on TestFlight", systemImage: "arrow.down.circle")
-                }
-            } footer: {
-                Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
+            } header: {
+                Text("Support")
             }
+            .tint(Color(uiColor: .systemBlue))
 
             Section {
                 if let saved = relay.retainedData {
-                    NavigationLink("Saved Data") { SavedRelayDataView(data: saved) }
+                    NavigationLink {
+                        SavedRelayDataView(data: saved)
+                    } label: {
+                        Label("Saved Data", systemImage: "archivebox")
+                    }
                 }
-                Button("Forget Android", role: .destructive) { confirmForget = true }
+                Button(role: .destructive) { confirmForget = true } label: {
+                    Label("Forget Android", systemImage: "link.badge.minus")
+                }
             }
         }
+        .tint(Color.primary)
         .navigationTitle("Settings")
+        .ezcallDestination(item: $phoneToolDestination) { destination in
+            PhoneToolsView(relay: relay, focus: destination)
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

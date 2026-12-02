@@ -5,7 +5,7 @@
     <string name="s_ui_welcome_detail">تماس‌ها و پیامک‌های این گوشی اندرویدی را روی گوشی دوم دریافت کنید.</string>
     <string name="s_ui_start_guide">شروع راهنمای راه‌اندازی</string>
     <string name="s_ui_skip_setup">رد کردن راه‌اندازی</string>
-    <string name="s_ui_connection_intro">این گوشی را با گوشی دریافت‌کنندهٔ تماس‌ها و پیامک‌ها جفت کنید.</string>
+    <string name="s_ui_connection_intro">با ایزی‌کال روی گوشی دوم اسکن کنید.</string>
     <string name="s_ui_sharing_intro">انتخاب کنید گوشی گیرنده چه چیزهایی را ببیند یا چه کارهایی انجام دهد. اندروید ممکن است مجوز بخواهد.</string>
     <string name="s_ui_guide_progress">%1$d از %2$d</string>
     <string name="s_ui_guide_paired">گوشی‌ها جفت شدند</string>

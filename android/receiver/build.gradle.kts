@@ -7,6 +7,8 @@ android {
     compileSdk = 36
     sourceSets["main"].kotlin.srcDir("../shared/src/main/java")
     sourceSets["main"].res.srcDir("../shared/src/main/res")
+    sourceSets["test"].resources.directories.add("../../tests")
+    sourceSets["androidTest"].kotlin.directories.add("../shared/src/androidTest/java")
 
     bundle {
         language { enableSplit = false }
@@ -14,10 +16,11 @@ android {
 
     defaultConfig {
         applicationId = "app.ezcall.receiver"
-        minSdk = 31
+        minSdk = 29
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.1.30"
+        versionCode = 36
+        versionName = "0.1.35"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -33,4 +36,9 @@ dependencies {
     implementation("com.google.android.material:material:1.13.0")
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("junit:junit:4.13.2")
 }

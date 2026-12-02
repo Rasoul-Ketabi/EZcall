@@ -108,8 +108,7 @@ struct CallBackMissedCallIntent: AppIntent {
             return .result(dialog: "Finish your current call first.")
         }
         try Task.checkCancellation()
-        relay.dial(number)
-        return .result(dialog: "Call requested through Android.")
+        return .result(dialog: dialThroughSiri(relay, number: number))
     }
 }
 
@@ -241,9 +240,19 @@ struct CallThroughAndroidIntent: AppIntent {
             return .result(dialog: "Finish your current call first.")
         }
         try Task.checkCancellation()
-        relay.dial(number)
-        return .result(dialog: "Call requested through Android.")
+        return .result(dialog: dialThroughSiri(relay, number: number))
     }
+}
+
+@MainActor
+private func dialThroughSiri(_ relay: RelayController, number: String) -> IntentDialog {
+    guard relay.audioMode == .twoWay else {
+        return "Enable Two-way Call Audio in EasyCall on the sending Android to make calls."
+    }
+    let hasMicrophone = RelayMicrophonePermission.current == .granted
+    relay.dial(number)
+    if !hasMicrophone { return "Allow microphone access in iPhone Settings to make calls." }
+    return "Call requested through Android."
 }
 
 struct SendAndroidSMSIntent: AppIntent {

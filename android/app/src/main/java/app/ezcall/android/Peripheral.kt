@@ -33,7 +33,7 @@ internal fun initialLinkMtu(negotiated: Int?, saved: Int?, carried: Boolean) =
 private val unsafePeerNameChars = Regex("[\\p{Cc}\\p{Zl}\\p{Zp}\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]+")
 
 internal fun bluetoothPeerLabel(name: String?): String? =
-    name?.replace(unsafePeerNameChars, " ")?.trim()?.takeIf { it.isNotEmpty() }
+    name?.take(80)?.replace(unsafePeerNameChars, " ")?.trim()?.takeIf { it.isNotEmpty() }
 
 internal fun leLinkDisconnected(transport: Int, gattConnected: () -> Boolean) = when (transport) {
     BluetoothDevice.TRANSPORT_LE -> true
@@ -45,12 +45,11 @@ internal fun leLinkDisconnected(transport: Int, gattConnected: () -> Boolean) = 
 internal class Peripheral(
     context: Context,
     private val handler: Handler,
-    private val key: () -> ByteArray,
-    /** Receives the rotated key when the receiver opted in to key rotation. */
-    private val onReady: (ByteArray?, String?) -> Boolean,
-    private val onRequest: (JSONObject) -> Unit,
+    private val selectKey: (ByteArray) -> ReceiverCredential?,
+    private val onReady: (ReceiverCredential, ReceiverLink, ByteArray?, String?) -> Boolean,
+    private val onRequest: (ReceiverLink, JSONObject) -> Unit,
     private val onAudio: (ByteArray) -> Unit,
-    private val onDisconnect: () -> Unit,
+    private val onDisconnect: (ReceiverLink) -> Unit,
     private val onAdvertising: () -> Unit,
     private val onError: (String) -> Unit,
     private val onAudioDelivery: (String) -> Unit,
@@ -63,15 +62,21 @@ internal class Peripheral(
     private val advertiser = manager.adapter?.bluetoothLeAdvertiser
     private var server: BluetoothGattServer? = null
     private var advertising = false
+    private var clearingBulk = false
     private var openedAt = 0L
-    @Volatile private var peer: Peer? = null
+    private val peers = linkedMapOf<BluetoothDevice, Peer>()
+    private val disconnecting = mutableSetOf<BluetoothDevice>()
+    @Volatile private var outstanding: Peer? = null
+    @Volatile private var audioPeer: Peer? = null
+    private var audioReceiver: String? = null
     @Volatile private var audioActive = false
     private var audioDelivery: AudioDelivery? = null
     private val audioWakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "${context.packageName}:call-audio")
     private val discoveryDeadline = Runnable {
-        if (server != null && peer == null) onError("Retrying Bluetooth discovery.")
+        if (server != null && peers.isEmpty()) onError("Retrying Bluetooth discovery.")
     }
+    private val retryAdvertising = Runnable { advertise() }
     private val transmit = BluetoothGattCharacteristic(Wire.transmit, BluetoothGattCharacteristic.PROPERTY_INDICATE, 0)
     private val receive = BluetoothGattCharacteristic(
         Wire.receive, BluetoothGattCharacteristic.PROPERTY_WRITE, BluetoothGattCharacteristic.PERMISSION_WRITE
@@ -96,6 +101,12 @@ internal class Peripheral(
         var cancelled = 0
         var evicted = 0
         var failed = 0
+        var controlRx = 0
+        var controlTx = 0
+        var controlTxBytes = 0
+        var snapshotTx = 0
+        var smsTx = 0
+        var otherPeerTx = 0
 
         fun offer(bytes: Int) {
             val now = SystemClock.elapsedRealtime()
@@ -104,6 +115,9 @@ internal class Peripheral(
             lastAt = now
             largestPacket = maxOf(largestPacket, bytes)
         }
+
+        fun controlSummary() = "GATT traffic during audio: controlRx=$controlRx controlTx=$controlTx " +
+            "controlTxBytes=$controlTxBytes snapshotTx=$snapshotTx smsTx=$smsTx otherPeerTx=$otherPeerTx"
 
         override fun toString() = "BLE downlink TX: mtu=$mtu offered=$offered submitted=$submitted gattCompleted=$sent " +
             "overflow=$evicted expired=$stale cancelled=$cancelled failed=$failed " +
@@ -118,8 +132,11 @@ internal class Peripheral(
         val input = Wire.Reader()
         var subscribed = false
         var audioSubscribed = false
-        val capacity get() = (mtu - 3).coerceIn(20, 180)
+        val gattPayload get() = Wire.AudioSeal.gattPayload(mtu)
+        val capacity get() = minOf(gattPayload, 180)
         var session: Wire.Session? = null
+        var credential: ReceiverCredential? = null
+        var link: ReceiverLink? = null
         @Volatile var ready = false
         @Volatile var closing = false
         var canForget = false
@@ -127,6 +144,8 @@ internal class Peripheral(
         var audioRouteV2 = false
         var lanAudio = false
         var callProgress = false
+        var callControls = false
+        var callOwnership = false
         val urgent = ArrayDeque<ControlFrame>()
         val normal = ArrayDeque<ControlFrame>()
         val audio = ArrayDeque<PendingAudio>()
@@ -134,6 +153,7 @@ internal class Peripheral(
         var output: ByteArray? = null
         var outputTrace: ControlTrace? = null
         var outputIsSms = false
+        var outputIsSnapshot = false
         var submittedAt = 0L
         var offset = 0
         // Android allows one outstanding notification or indication, so audio and control share this slot.
@@ -150,7 +170,7 @@ internal class Peripheral(
     private val advertiseCallback = object : AdvertiseCallback() {
         override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
             handler.post {
-                if (server == null || !advertising || peer != null) return@post
+                if (server == null || !advertising) return@post
                 handler.removeCallbacks(discoveryDeadline)
                 onAdvertising()
             }
@@ -158,9 +178,10 @@ internal class Peripheral(
 
         override fun onStartFailure(errorCode: Int) {
             handler.post {
-                if (server == null || !advertising || peer != null) return@post
+                if (server == null || !advertising) return@post
                 advertising = false
-                onError("Bluetooth discovery failed ($errorCode).")
+                if (peers.isEmpty()) onError("Bluetooth discovery failed ($errorCode).")
+                else handler.postDelayed(retryAdvertising, 1_000)
             }
         }
     }
@@ -178,12 +199,17 @@ internal class Peripheral(
             handler.post {
                 val active = server ?: return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                    if (peer != null) {
-                        if (peer?.device != device) active.cancelConnection(device)
+                    if (device in peers || device in disconnecting) return@post
+                    val sinceOpen = SystemClock.elapsedRealtime() - openedAt
+                    val carried = device in carriedLinks || (!advertising && sinceOpen < CARRIED_LINK_MS)
+                    // Connectable legacy advertising stops when a central connects.
+                    stopAdvertising()
+                    advertise()
+                    if (peers.size >= MAX_LINKS) {
+                        active.cancelConnection(device)
                         return@post
                     }
-                    val sinceOpen = SystemClock.elapsedRealtime() - openedAt
-                    if (device in carriedLinks || (!advertising && sinceOpen < CARRIED_LINK_MS)) {
+                    if (carried) {
                         // The Bluetooth link outlived the previous server (other services keep it up), so Android
                         // attaches it at once. The iPhone keeps its old session until it talks again over this link
                         // or the link drops; restarting the server would only attach it again.
@@ -192,15 +218,11 @@ internal class Peripheral(
                     }
                     adopt(device, "Gatt connected ${sinceOpen}ms after server open")
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    // A local GATT cancel can leave the underlying BLE link and its MTU intact.
-                    if (peer?.device != device) return@post
+                    disconnecting.remove(device)
+                    val connection = peers[device] ?: return@post
                     trace("Gatt closed by stack, status=$status")
                     testLog()?.add("BLE disconnected: status=$status")
-                    peer?.let { clearAudio(it) }
-                    peer = null
-                    setAudioActive(false)
-                    onDisconnect()
-                    advertise()
+                    remove(connection)
                 }
             }
         }
@@ -209,7 +231,7 @@ internal class Peripheral(
             handler.post {
                 if (server == null || mtu !in 23..517) return@post
                 linkMtu[device] = mtu
-                peer?.takeIf { it.device == device }?.let {
+                peers[device]?.let {
                     it.mtu = mtu
                     if (it.ready) rememberMtu(it)
                     testLog()?.add("BLE MTU changed: mtu=${it.mtu} controlChunk=${it.capacity}")
@@ -219,14 +241,14 @@ internal class Peripheral(
 
         override fun onPhyUpdate(device: BluetoothDevice, txPhy: Int, rxPhy: Int, status: Int) {
             handler.post {
-                if (peer?.device == device) testLog()?.add("BLE PHY update: tx=$txPhy rx=$rxPhy status=$status")
+                if (device in peers) testLog()?.add("BLE PHY update: tx=$txPhy rx=$rxPhy status=$status")
             }
         }
 
         override fun onDescriptorReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
                                              descriptor: BluetoothGattDescriptor) {
             handler.post {
-                val connection = peer
+                val connection = peers[device]
                 val characteristic = descriptor.characteristic?.uuid
                 val audio = characteristic == Wire.audioOut
                 val value = when {
@@ -234,8 +256,7 @@ internal class Peripheral(
                     connection?.device == device && !audio && connection.subscribed -> byteArrayOf(2, 0)
                     else -> byteArrayOf(0, 0)
                 }
-                val valid = (connection == null || connection.device == device) &&
-                    (audio || characteristic == Wire.transmit) && descriptor.uuid == Wire.cccd && offset in 0..value.size
+                val valid = (audio || characteristic == Wire.transmit) && descriptor.uuid == Wire.cccd && offset in 0..value.size
                 server?.sendResponse(device, requestId,
                     if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE,
                     offset, if (valid) value.copyOfRange(offset, value.size) else null)
@@ -251,8 +272,8 @@ internal class Peripheral(
                 val enabled = input.contentEquals(if (audio) byteArrayOf(1, 0) else byteArrayOf(2, 0))
                 val subscription = (audio || characteristic == Wire.transmit) &&
                     !preparedWrite && offset == 0 && descriptor.uuid == Wire.cccd
-                val connection = peer?.takeIf { it.device == device }
-                    ?: if (peer == null && server != null && subscription && enabled) {
+                val connection = peers[device]
+                    ?: if (device !in disconnecting && peers.size < MAX_LINKS && server != null && subscription && enabled) {
                         adopt(device, "Gatt subscription on an existing Bluetooth link")
                     } else null
                 val valid = connection != null && subscription &&
@@ -278,6 +299,15 @@ internal class Peripheral(
             }
         }
 
+        override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
+                                                 characteristic: BluetoothGattCharacteristic) {
+            handler.post {
+                val valid = characteristic.uuid == Wire.receiverKeys && offset == 0
+                server?.sendResponse(device, requestId, if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE,
+                    offset, if (valid) byteArrayOf(1) else null)
+            }
+        }
+
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int,
                 characteristic: BluetoothGattCharacteristic, preparedWrite: Boolean, responseNeeded: Boolean,
                 offset: Int, value: ByteArray) {
@@ -285,14 +315,14 @@ internal class Peripheral(
             val input = value.copyOf()
             if (characteristic.uuid == Wire.audioIn) {
                 // Audio skips the main thread. Packets that arrive before authentication are ignored.
-                val connection = peer
+                val connection = audioPeer
                 if (audioActive && connection?.device == device && connection.ready && !connection.closing &&
                     !preparedWrite && offset == 0) onAudio(input)
                 if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                 return
             }
             handler.post {
-                val connection = peer?.takeIf { it.device == device }
+                val connection = peers[device]
                 val valid = connection?.subscribed == true && !preparedWrite && responseNeeded &&
                     offset == 0 && characteristic.uuid == Wire.receive && input.size in 1..180
                 if (!valid) {
@@ -307,9 +337,10 @@ internal class Peripheral(
                     disconnect(connection, "Gatt write acknowledgement failed")
                     return@post
                 }
+                audioDelivery?.let { it.controlRx++ }
                 try {
                     connection.input.feed(input) { body ->
-                        require(peer === connection)
+                        require(peers[device] === connection)
                         receiveFrame(connection, body, callbackAt)
                     }
                 } catch (error: Exception) {
@@ -324,9 +355,15 @@ internal class Peripheral(
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             val callbackAt = SystemClock.elapsedRealtime()
+            val submitted = outstanding
             handler.post {
-                val connection = peer?.takeIf { it.device == device && it.inFlight } ?: return@post
+                val connection = submitted?.takeIf { it.device == device && it === outstanding } ?: return@post
+                outstanding = null
                 connection.inFlight = false
+                if (peers[device] !== connection) {
+                    pumpAvailable(connection)
+                    return@post
+                }
                 if (connection.audioInFlight) {
                     connection.audioInFlight = false
                     connection.audioDeliveryInFlight?.let {
@@ -341,7 +378,7 @@ internal class Peripheral(
                     if (log?.count(metric) == 1) {
                         log.add("BLE first audio notification callback: status=$status gatt=${callbackAt - connection.submittedAt}ms handler=${SystemClock.elapsedRealtime() - callbackAt}ms")
                     }
-                    pump(connection, afterAudio = true)
+                    pumpAvailable(connection, afterAudio = true)
                     return@post
                 }
                 connection.outputTrace?.let { (log, label) ->
@@ -352,7 +389,7 @@ internal class Peripheral(
                         connection.output = null
                         connection.outputTrace = null
                     }
-                    pump(connection)
+                    pumpAvailable(connection)
                 } else disconnect(connection, "Gatt indication completion failed, status=$status")
             }
         }
@@ -369,6 +406,8 @@ internal class Peripheral(
         service.addCharacteristic(transmit)
         service.addCharacteristic(audioIn)
         service.addCharacteristic(audioOut)
+        service.addCharacteristic(BluetoothGattCharacteristic(Wire.receiverKeys,
+            BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ))
         carriedLinks.addAll(runCatching { manager.getConnectedDevices(BluetoothProfile.GATT) }.getOrDefault(emptyList()))
         openedAt = SystemClock.elapsedRealtime()
         server = manager.openGattServer(context, callback)
@@ -378,11 +417,14 @@ internal class Peripheral(
 
     fun stop() {
         stopAdvertising()
-        val old = peer
-        old?.let { clearAudio(it) }
-        peer = null
-        setAudioActive(false)
-        old?.let { runCatching { server?.cancelConnection(it.device) } }
+        setAudioActive(false, resumeDiscovery = false)
+        val old = peers.keys.toList()
+        peers.values.forEach { it.credential?.key?.fill(0) }
+        peers.clear()
+        disconnecting.clear()
+        outstanding = null
+        audioPeer = null
+        old.forEach { runCatching { server?.cancelConnection(it) } }
         runCatching { server?.close() }
         server = null
     }
@@ -397,31 +439,55 @@ internal class Peripheral(
         linkMtu.remove(device)
     }
 
+    fun links(): List<ReceiverLink> = peers.values.mapNotNull { it.link?.takeIf { _ -> it.ready && !it.closing } }
+
+    fun isCurrent(link: ReceiverLink) = link in links()
+
+    private fun readyPeer(id: String?) = peers.values.firstOrNull { it.ready && !it.closing && it.link?.id == id }
+
     fun send(message: JSONObject, log: AudioTestLog? = testLog()): Boolean =
-        enqueue(listOf(message), highPriority = true, log = log)
+        links().map { sendTo(it.id, message, log) }.any { it }
+
+    fun sendTo(id: String?, message: JSONObject, log: AudioTestLog? = testLog()): Boolean =
+        enqueue(id, listOf(message), highPriority = true, log = log)
+
+    fun sendToAudio(message: JSONObject, log: AudioTestLog? = testLog()) = sendTo(audioReceiver, message, log)
 
     fun describeTestLink(log: AudioTestLog) {
-        val connection = peer ?: run {
+        val connection = audioPeer ?: run {
             log.add("BLE link: no peer")
             return
         }
-        log.add("BLE link: ready=${connection.ready} MTU=${connection.mtu} controlChunk=${connection.capacity} bytes audioSubscribed=${connection.audioSubscribed} queuedHigh=${connection.urgent.size} queuedBulk=${connection.normal.size}")
+        log.add("BLE link: ready=${connection.ready} MTU=${connection.mtu} controlChunk=${connection.capacity} bytes audioSubscribed=${connection.audioSubscribed} media=gatt queuedHigh=${connection.urgent.size} queuedBulk=${connection.normal.size}")
     }
 
-    fun audioReady() = peer?.let { it.ready && it.audioSubscribed } == true
+    fun selectAudioReceiver(id: String?) {
+        if (audioReceiver == id) return
+        setAudioActive(false)
+        audioReceiver = id
+        audioPeer = readyPeer(id)
+    }
 
-    fun supportsAudioPairs() = peer?.audioPairs == true
+    fun audioReady() = audioPeer?.audioSubscribed == true
+    fun audioReady(id: String) = readyPeer(id)?.audioSubscribed == true
+    fun supportsAudioPairs() = audioPeer?.audioPairs == true
+    fun supportsAudioRouteV2() = audioPeer?.audioRouteV2 == true
+    fun supportsLanAudio() = audioPeer?.lanAudio == true
+    fun supportsCallProgress(id: String) = readyPeer(id)?.callProgress == true
+    fun supportsCallOwnership(id: String) = readyPeer(id)?.callOwnership == true
 
-    fun supportsAudioRouteV2() = peer?.audioRouteV2 == true
-    fun supportsLanAudio() = peer?.lanAudio == true
+    fun audioPayloadLimit() = audioPeer?.let { (it.gattPayload - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
 
-    fun supportsCallProgress() = peer?.callProgress == true
+    fun supportsCallControls(id: String) = readyPeer(id)?.callControls == true
 
-    fun audioPayloadLimit() = peer?.mtu?.let { (minOf(it - 3, 512) - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
+    fun disconnectReceiver(id: String) {
+        peers.values.filter { (it.link?.id ?: it.credential?.id) == id }.forEach { disconnect(it, "Receiver disconnected") }
+    }
 
-    fun sendForget(message: JSONObject): Boolean {
-        val connection = peer?.takeIf { it.ready && it.canForget } ?: return false
+    fun sendForget(id: String, message: JSONObject): Boolean {
+        val connection = readyPeer(id)?.takeIf { it.canForget } ?: return false
         connection.closing = true
+        if (connection.output != null) return false
         connection.urgent.clear()
         connection.normal.clear()
         clearAudio(connection)
@@ -429,26 +495,42 @@ internal class Peripheral(
         connection.urgent.add(ControlFrame(encoded, null))
         connection.queuedBytes = encoded.size
         pump(connection)
-        return peer === connection
+        return peers[connection.device] === connection
     }
 
     fun clearBulk() {
-        val connection = peer ?: return
-        connection.queuedBytes -= connection.normal.sumOf { it.bytes.size }
-        connection.normal.clear()
+        // The encrypted stream cannot skip a frame whose first fragment was already sent.
+        clearingBulk = true
+        try {
+            peers.values.toList().forEach { connection ->
+                if (connection.output != null && (connection.outputIsSms || connection.outputIsSnapshot)) {
+                    disconnect(connection, "Sharing changed during a data frame")
+                } else {
+                    connection.queuedBytes -= connection.normal.sumOf { it.bytes.size }
+                    connection.normal.clear()
+                    connection.urgent.removeAll {
+                        if (it.isSms) connection.queuedBytes -= it.bytes.size
+                        it.isSms
+                    }
+                }
+            }
+        } finally {
+            clearingBulk = false
+        }
+        pumpAvailable(null)
     }
 
     /** Queues one sealed audio packet. Stale packets are dropped rather than delayed. */
     fun sendAudio(packet: ByteArray, expires: Long = SystemClock.elapsedRealtime() + AudioBridge.LIVE_QUEUE_MS,
                   readyAt: Long = SystemClock.elapsedRealtime()): Boolean {
         if (!audioActive) return false
-        val connection = peer?.takeIf { it.ready && !it.closing && it.audioSubscribed } ?: return false
+        val connection = audioPeer?.takeIf { it.ready && !it.closing && it.audioSubscribed } ?: return false
         audioDelivery?.offer(packet.size)
         if (SystemClock.elapsedRealtime() >= expires) {
             audioDelivery?.let { it.stale++ }
             return false
         }
-        if (packet.size > connection.mtu - 3) {
+        if (packet.size > connection.gattPayload) {
             audioDelivery?.let { it.failed++ }
             return false
         }
@@ -464,22 +546,29 @@ internal class Peripheral(
 
     /** Holds back bulk sync frames while a call streams audio, since each indication blocks the shared slot. */
     @SuppressLint("WakelockTimeout")
-    fun setAudioActive(active: Boolean) {
+    fun setAudioActive(active: Boolean, resumeDiscovery: Boolean = true) {
         if (active != audioActive) {
-            if (!active) peer?.let { connection -> audioDelivery?.cancelled = connection.audio.size }
+            if (!active) audioPeer?.let { connection -> audioDelivery?.cancelled = connection.audio.size }
             audioDelivery?.takeIf { it.offered > 0 }?.let {
                 trace(it.toString())
                 onAudioDelivery(it.toString())
+                trace(it.controlSummary())
             }
-            audioDelivery = if (active) AudioDelivery(peer?.mtu) else null
+            audioDelivery = if (active) AudioDelivery(audioPeer?.mtu) else null
+            audioActive = active
+            // Match the single-receiver release's radio behavior while audio is live.
+            if (active) {
+                stopAdvertising()
+                trace("GATT discovery paused during call audio")
+            } else if (resumeDiscovery) {
+                advertise()
+                trace("GATT discovery resumed after call audio")
+            }
         }
-        audioActive = active
         if (active && !audioWakeLock.isHeld) audioWakeLock.acquire()
         if (!active && audioWakeLock.isHeld) audioWakeLock.release()
-        peer?.let {
-            if (!active) clearAudio(it)
-            pump(it)
-        }
+        if (!active) audioPeer?.let(::clearAudio)
+        pumpAvailable(null)
     }
 
     private fun clearAudio(connection: Peer) {
@@ -487,12 +576,12 @@ internal class Peripheral(
         connection.audio.clear()
     }
 
-    fun enqueue(messages: List<JSONObject>, highPriority: Boolean = false, log: AudioTestLog? = null): Boolean {
+    fun enqueue(id: String?, messages: List<JSONObject>, highPriority: Boolean = false, log: AudioTestLog? = null): Boolean {
         val encoded = messages.map { message ->
             val trace = log?.controlLabel(message)?.let { ControlTrace(log, it, SystemClock.elapsedRealtime()) }
             ControlFrame(message.toString().toByteArray(), trace, message.optString("type") == "sms")
         }
-        val connection = peer?.takeIf { it.ready && !it.closing }
+        val connection = readyPeer(id)
         if (connection == null) {
             encoded.forEach { it.trace?.let { (traceLog, label) -> traceLog.add("BLE TX $label rejected: no ready peer") } }
             return false
@@ -515,14 +604,16 @@ internal class Peripheral(
         queue.addAll(encoded)
         connection.queuedBytes += bytes
         pump(connection)
-        return peer === connection
+        return peers[connection.device] === connection
     }
 
     private fun receiveFrame(connection: Peer, body: ByteArray, callbackAt: Long) {
         val session = connection.session
         if (session == null) {
             trace("Received encrypted-link setup frame")
-            val (reply, derived) = Wire.makeHello(key(), body)
+            val credential = requireNotNull(selectKey(body))
+            connection.credential = credential
+            val (reply, derived) = Wire.makeHello(credential.key, body.copyOf(66))
             connection.session = derived
             connection.output = Wire.frame(reply)
             connection.offset = 0
@@ -537,11 +628,24 @@ internal class Peripheral(
             connection.audioRouteV2 = message.optString("audio_route_v2") == "1"
             connection.lanAudio = message.optString("lan_audio") == "1"
             connection.callProgress = message.optString("call_progress") == "1"
+            connection.callControls = message.optString("call_controls") == "1"
+            connection.callOwnership = message.optString("call_ownership") == "1"
             val next = session.next.takeIf { message.optString("rekey") == "1" }
             require(message.optString("type") == "ready")
-            val receiverName = bluetoothPeerLabel(runCatching { connection.device.name }.getOrNull())
-            require(onReady(next, receiverName))
+            val receiverName = bluetoothPeerLabel(message.opt("device_name") as? String)
+                ?: bluetoothPeerLabel(runCatching { connection.device.name }.getOrNull())
+            val credential = checkNotNull(connection.credential)
+            require(readyPeer(credential.id) == null)
+            val link = ReceiverLink(credential.id)
+            try {
+                require(onReady(credential, link, next, receiverName))
+            } finally {
+                credential.key.fill(0)
+            }
+            connection.link = link
+            connection.credential = null
             connection.ready = true
+            if (audioReceiver == credential.id) audioPeer = connection
             rememberMtu(connection)
             trace("Secure link authenticated")
             if (manager.adapter?.isLe2MPhySupported == true) {
@@ -551,24 +655,23 @@ internal class Peripheral(
                         BluetoothDevice.PHY_LE_2M_MASK, BluetoothDevice.PHY_OPTION_NO_PREFERRED)
                 }
             }
-            check(send(JSONObject().put("type", "ready")))
+            check(sendTo(credential.id, JSONObject().put("type", "ready")))
             return
         }
         val log = testLog()
         log?.controlLabel(message)?.let {
             log.add("BLE RX $it authenticated: final-fragment handler/parse=${SystemClock.elapsedRealtime() - callbackAt}ms")
         }
-        onRequest(message)
+        onRequest(checkNotNull(connection.link), message)
     }
 
     private fun adopt(device: BluetoothDevice, how: String): Peer {
-        stopAdvertising()
         val connection = Peer(device, initialLinkMtu(linkMtu[device], savedMtu(device), device in carriedLinks))
-        peer = connection
+        peers[device] = connection
         trace("$how, link MTU=${connection.mtu}")
         testLog()?.add("BLE GATT connected")
         handler.postDelayed({
-            if (peer === connection && !connection.ready) handshakeTimedOut(connection)
+            if (peers[device] === connection && !connection.ready) handshakeTimedOut(connection)
         }, HANDSHAKE_TIMEOUT_MS)
         return connection
     }
@@ -582,21 +685,11 @@ internal class Peripheral(
     private fun savedMtu(device: BluetoothDevice) = mtuStore.getInt(device.address, 0).takeIf { it in 23..517 }
 
     private fun handshakeTimedOut(connection: Peer) {
-        if (connection.session != null) {
-            disconnect(connection, "Handshake timed out, subscribed=${connection.subscribed}, hello=${connection.session != null}")
-            return
-        }
-        // A subscription without a hello can be left over from the previous server.
-        trace("Handshake timed out with no activity; keeping the Bluetooth server open")
-        testLog()?.add("BLE idle link released")
-        clearAudio(connection)
-        peer = null
-        runCatching { server?.cancelConnection(connection.device) }
-        advertise()
+        disconnect(connection, "Handshake timed out, subscribed=${connection.subscribed}, hello=${connection.session != null}")
     }
 
     private fun advertise() {
-        if (advertising || server == null || peer != null) return
+        if (advertising || server == null || audioActive) return
         advertising = true
         handler.removeCallbacks(discoveryDeadline)
         handler.postDelayed(discoveryDeadline, DISCOVERY_TIMEOUT_MS)
@@ -616,21 +709,51 @@ internal class Peripheral(
 
     private fun stopAdvertising() {
         handler.removeCallbacks(discoveryDeadline)
+        handler.removeCallbacks(retryAdvertising)
         if (!advertising) return
         advertising = false
         runCatching { advertiser?.stopAdvertising(advertiseCallback) }
     }
 
     private fun disconnect(connection: Peer, reason: String) {
-        if (peer !== connection) return
+        if (peers[connection.device] !== connection) return
         trace(reason)
         (connection.outputTrace?.log ?: testLog())?.add("BLE reconnect: $reason")
-        // A fresh GATT server fences callbacks from the failed connection.
-        onError("Reconnecting Bluetooth.")
+        disconnecting.add(connection.device)
+        runCatching { server?.cancelConnection(connection.device) }
+        remove(connection)
+    }
+
+    private fun remove(connection: Peer) {
+        peers.remove(connection.device)
+        connection.credential?.key?.fill(0)
+        if (audioPeer === connection) {
+            setAudioActive(false)
+            audioPeer = null
+        }
+        clearAudio(connection)
+        connection.link?.let(onDisconnect)
+        pumpAvailable(null)
+        advertise()
+    }
+
+    private fun pumpAvailable(last: Peer?, afterAudio: Boolean = false) {
+        if (outstanding != null) return
+        if (peers.size == 1) {
+            val only = peers.values.first()
+            pump(only, afterAudio = afterAudio && only === last)
+            return
+        }
+        val order = peers.values.toList()
+        val start = order.indexOf(last) + 1
+        for (connection in order.drop(start) + order.take(start)) {
+            pump(connection, afterAudio = afterAudio && connection === last)
+            if (outstanding != null) return
+        }
     }
 
     private fun pump(connection: Peer, retryAudio: Boolean = true, afterAudio: Boolean = false) {
-        if (peer !== connection || connection.inFlight || connection.retryingSend) return
+        if (clearingBulk || peers[connection.device] !== connection || outstanding != null || connection.retryingSend) return
         val controlIsSms = if (connection.output != null) connection.outputIsSms else connection.urgent.peekFirst()?.isSms
         // Audio uses a separate characteristic and can go between SMS fragments.
         if (connection.audioSubscribed && audioBeforeControl(controlIsSms, afterAudio, connection.audio.size)) {
@@ -642,7 +765,7 @@ internal class Peripheral(
                     continue
                 }
                 connection.submittedAt = SystemClock.elapsedRealtime()
-                val status = notify(connection.device, audioOut, audio.packet, confirm = false)
+                val status = submit(connection, audioOut, audio.packet, confirm = false)
                 if (status == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY && retryAudio) {
                     connection.audio.addFirst(audio)
                     connection.retryingSend = true
@@ -660,7 +783,6 @@ internal class Peripheral(
                     }
                     continue
                 }
-                connection.inFlight = true
                 connection.audioInFlight = true
                 connection.audioDeliveryInFlight = audioDelivery
                 audioDelivery?.let {
@@ -683,8 +805,10 @@ internal class Peripheral(
         if (!connection.subscribed) return
         try {
             if (connection.output == null) {
-                val next = connection.urgent.pollFirst() ?:
-                    (if (audioActive) null else connection.normal.pollFirst()) ?: return
+                val urgent = connection.urgent.pollFirst()
+                val next = urgent ?: (if (audioActive && connection === audioPeer) null else connection.normal.pollFirst())
+                    ?: return
+                connection.outputIsSnapshot = urgent == null
                 connection.queuedBytes -= next.bytes.size
                 connection.outputTrace = next.trace
                 connection.outputIsSms = next.isSms
@@ -695,7 +819,7 @@ internal class Peripheral(
             val end = minOf(packet.size, connection.offset + connection.capacity)
             val payload = packet.copyOfRange(connection.offset, end)
             connection.submittedAt = SystemClock.elapsedRealtime()
-            val status = notify(connection.device, transmit, payload, confirm = true)
+            val status = submit(connection, transmit, payload, confirm = true)
             connection.outputTrace?.let { (log, label, queuedAt) ->
                 log.add("BLE TX $label indication submit: offset=${connection.offset}..$end/${packet.size} status=$status queued=${connection.submittedAt - queuedAt}ms")
             }
@@ -712,9 +836,15 @@ internal class Peripheral(
                 disconnect(connection, "Gatt indication submit failed at offset ${connection.offset}")
                 return
             }
+            audioDelivery?.let { delivery ->
+                delivery.controlTx++
+                delivery.controlTxBytes += payload.size
+                if (connection.outputIsSnapshot) delivery.snapshotTx++
+                if (connection.outputIsSms) delivery.smsTx++
+                if (connection !== audioPeer) delivery.otherPeerTx++
+            }
             connection.busyRetries = 0
             connection.offset = end
-            connection.inFlight = true
             watch(connection, "Gatt indication timed out at offset $end")
         } catch (error: Exception) {
             disconnect(connection, "Outgoing frame failed: ${error.javaClass.simpleName}")
@@ -724,8 +854,34 @@ internal class Peripheral(
     private fun watch(connection: Peer, reason: String) {
         val serial = ++connection.serial
         handler.postDelayed({
-            if (peer === connection && connection.inFlight && connection.serial == serial) disconnect(connection, reason)
+            if (outstanding === connection && connection.inFlight && connection.serial == serial) {
+                outstanding = null
+                connection.inFlight = false
+                if (peers[connection.device] !== connection) {
+                    pumpAvailable(connection)
+                } else if (peers.size == 1) {
+                    trace(reason)
+                    // A fresh server fences callbacks from the stalled single link.
+                    onError("Reconnecting Bluetooth.")
+                } else {
+                    disconnect(connection, reason)
+                }
+            }
         }, 5_000)
+    }
+
+    private fun submit(connection: Peer, characteristic: BluetoothGattCharacteristic, value: ByteArray,
+                       confirm: Boolean): Int {
+        outstanding = connection
+        var submitted = false
+        try {
+            val status = notify(connection.device, characteristic, value, confirm)
+            submitted = status == BluetoothStatusCodes.SUCCESS
+            connection.inFlight = submitted
+            return status
+        } finally {
+            if (!submitted) outstanding = null
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -746,6 +902,7 @@ internal class Peripheral(
     }
 
     private companion object {
+        const val MAX_LINKS = PairedReceivers.LIMIT + 2
         const val MAX_QUEUE = 5 * 1024 * 1024
         const val DISCOVERY_TIMEOUT_MS = 10_000L
         const val HANDSHAKE_TIMEOUT_MS = 20_000L

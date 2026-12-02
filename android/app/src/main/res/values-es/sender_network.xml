@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="s_sender_network_group">Red</string>
-    <string name="s_sender_network_allow">Permitir el control remoto de la red</string>
+    <string name="s_sender_network_allow">Internet</string>
     <string name="s_sender_network_help">El teléfono vinculado puede cambiar los datos móviles y el punto de acceso o apagar el Wi-Fi. Requiere audio de llamadas activo.</string>
+    <string name="s_tools_allow">Herramientas del teléfono</string>
+    <string name="s_radios_allow">Red</string>
 </resources>

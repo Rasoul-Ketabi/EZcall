@@ -6,6 +6,7 @@ android {
     compileSdk = 36
     sourceSets["main"].kotlin.srcDir("../shared/src/main/java")
     sourceSets["main"].res.srcDir("../shared/src/main/res")
+    sourceSets["androidTest"].kotlin.directories.add("../shared/src/androidTest/java")
 
     buildFeatures { aidl = true }
 
@@ -15,10 +16,11 @@ android {
 
     defaultConfig {
         applicationId = "app.ezcall.android"
-        minSdk = 30
+        minSdk = 26
         targetSdk = 36
-        versionCode = 45
-        versionName = "0.1.44"
+        versionCode = 53
+        versionName = "0.1.51"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -34,6 +36,10 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("junit:junit:4.13.2")
     constraints {
         implementation("org.bouncycastle:bcprov-jdk15to18:1.87") {
             because("libadb-android pulls 1.81, which has published advisories")

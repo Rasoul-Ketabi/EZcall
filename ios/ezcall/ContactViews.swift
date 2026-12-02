@@ -1,0 +1,300 @@
+import Contacts
+import ContactsUI
+import SwiftUI
+import UIKit
+
+extension ContactWriteStatus {
+    var message: LocalizedStringResource {
+        switch self {
+        case .saved: "Contact saved on Sender."
+        case .duplicate: "A number is already on another contact or appears twice."
+        case .denied: "Connect and allow contact edits on Sender."
+        case .invalid: "Enter valid phone numbers, one per line."
+        case .stale: "This contact changed on Sender. Sync and open it again."
+        case .readOnly: "Edit this linked or read-only contact on Sender."
+        case .unconfirmed: "Sender didn’t confirm the change. Sync before retrying."
+        case .busy, .failed: "Couldn’t save the contact change. Try again."
+        }
+    }
+}
+
+@MainActor
+struct ContactEditor: View {
+    @ObservedObject var relay: RelayController
+    let original: RelayContact?
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var numbers: [Phone]
+    @State private var problem: ContactWriteStatus?
+
+    private struct Phone: Identifiable {
+        let id = UUID()
+        var value: String
+    }
+
+    init(relay: RelayController, original: RelayContact?, initialNumber: String = "") {
+        self.relay = relay
+        self.original = original
+        _name = State(initialValue: original?.name ?? "")
+        _numbers = State(initialValue: (original?.numbers ?? [initialNumber]).map { Phone(value: $0) })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Name", text: $name)
+                        .textContentType(.name)
+                        .textInputAutocapitalization(.words)
+                }
+                Section("Phone Numbers") {
+                    ForEach($numbers) { $phone in
+                        TextField("Phone Number", text: $phone.value)
+                            .textContentType(.telephoneNumber)
+                            .keyboardType(.phonePad)
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    .onDelete { numbers.remove(atOffsets: $0) }
+                    if numbers.count < 24 {
+                        Button { numbers.append(Phone(value: "")) } label: { Label("Add Phone Number", systemImage: "plus") }
+                    }
+                }
+                if let problem {
+                    Text(problem.message).foregroundStyle(.secondary)
+                } else if !relay.canWriteContacts {
+                    Text(ContactWriteStatus.denied.message).foregroundStyle(.secondary)
+                }
+                if relay.contactWritePending { ProgressView() }
+            }
+            .navigationTitle(original == nil ? Text("Add Contact on Sender") : Text("Edit Contact on Sender"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(relay.contactWritePending)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: save)
+                        .disabled(!relay.canWriteContacts || relay.contactWritePending || problem == .stale || problem == .readOnly)
+                }
+            }
+        }
+        .interactiveDismissDisabled(relay.contactWritePending)
+    }
+
+    private func save() {
+        let values = numbers.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard !values.isEmpty else { problem = .invalid; return }
+        problem = nil
+        relay.saveContact(original, name: name, numbers: values) { status in
+            if status == .saved { dismiss() } else { problem = status }
+        }
+    }
+}
+
+@MainActor
+struct PhoneContactActions: UIViewControllerRepresentable {
+    let number: String
+    let finish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let contact = CNMutableContact()
+        contact.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: number))]
+        let editor = CNContactViewController(forUnknownContact: contact)
+        editor.contactStore = CNContactStore()
+        editor.allowsActions = false
+        editor.delegate = context.coordinator
+        editor.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .cancel, target: context.coordinator, action: #selector(Coordinator.cancel)
+        )
+        return UINavigationController(rootViewController: editor)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, CNContactViewControllerDelegate {
+        let finish: () -> Void
+        init(_ finish: @escaping () -> Void) { self.finish = finish }
+
+        @objc func cancel() { finish() }
+
+        func contactViewController(_ viewController: CNContactViewController, didCompleteWith contact: CNContact?) {
+            finish()
+        }
+    }
+}
+
+@MainActor
+struct ContactImportPicker: UIViewControllerRepresentable {
+    let finish: ([RelayContact]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeUIViewController(context: Context) -> CNContactPickerViewController {
+        let picker = CNContactPickerViewController()
+        picker.delegate = context.coordinator
+        picker.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey, CNContactUrlAddressesKey]
+        return picker
+    }
+
+    func updateUIViewController(_ picker: CNContactPickerViewController, context: Context) {}
+
+    @MainActor
+    final class Coordinator: NSObject, CNContactPickerDelegate {
+        let finish: ([RelayContact]) -> Void
+        init(_ finish: @escaping ([RelayContact]) -> Void) { self.finish = finish }
+
+        func contactPickerDidCancel(_ picker: CNContactPickerViewController) { finish([]) }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contacts: [CNContact]) {
+            let selected = contacts.compactMap { contact -> RelayContact? in
+                guard contact.isKeyAvailable(CNContactPhoneNumbersKey), !contact.phoneNumbers.isEmpty else { return nil }
+                if contact.isKeyAvailable(CNContactUrlAddressesKey),
+                   contact.urlAddresses.contains(where: { ($0.value as String).hasPrefix("x-easycall-managed:") }) { return nil }
+                let formatterKeys = CNContactFormatter.descriptorForRequiredKeys(for: .fullName)
+                let name = contact.areKeysAvailable([formatterKeys])
+                    ? CNContactFormatter.string(from: contact, style: .fullName) ?? "" : ""
+                return RelayContact(id: "iphone:" + contact.identifier, name: name,
+                                    numbers: contact.phoneNumbers.map { $0.value.stringValue })
+            }
+            finish(selected)
+        }
+    }
+}
+
+@MainActor
+struct ContactImportReview: View {
+    @ObservedObject var relay: RelayController
+    let selected: [RelayContact]
+    @Environment(\.dismiss) private var dismiss
+    @State private var progress = 0
+    @State private var saved = 0
+    @State private var duplicates = 0
+    @State private var problem: ContactWriteStatus?
+    @State private var started = false
+    @State private var running = false
+    @State private var stopRequested = false
+    @State private var linkLost = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if started {
+                    Section {
+                        ProgressView(value: Double(progress), total: Double(max(1, selected.count)))
+                        Text("Saved on Sender: \(saved)")
+                        if duplicates > 0 { Text("Duplicates skipped: \(duplicates)") }
+                        if let problem { Text(problem.message).foregroundStyle(.secondary) }
+                    }
+                }
+                Section {
+                    ForEach(selected) { contact in
+                        VStack(alignment: .leading) {
+                            Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
+                            Text(contact.numbers.joined(separator: "\n"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("EasyCall sends the names and phone numbers you selected to the linked Sender.")
+                }
+            }
+            .navigationTitle("Import Contacts to Sender")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if running {
+                        Button("Stop") { stopRequested = true }.disabled(stopRequested)
+                    } else {
+                        Button(started ? LocalizedStringKey("Done") : LocalizedStringKey("Cancel")) { dismiss() }
+                    }
+                }
+                if !started {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Import") { Task { await runImport() } }.disabled(!relay.canWriteContacts)
+                    }
+                }
+            }
+        }
+        .interactiveDismissDisabled(running)
+        .onChange(of: relay.canWriteContacts) { allowed in
+            if started && !allowed { linkLost = true }
+        }
+    }
+
+    private func runImport() async {
+        guard !started else { return }
+        started = true
+        running = true
+        defer { running = false }
+        for contact in selected {
+            if stopRequested { break }
+            if linkLost || !relay.canWriteContacts { problem = .denied; break }
+            let status = await withCheckedContinuation { (continuation: CheckedContinuation<ContactWriteStatus, Never>) in
+                relay.saveContact(nil, name: contact.name, numbers: contact.numbers) { continuation.resume(returning: $0) }
+            }
+            progress += 1
+            if status == .saved { saved += 1 }
+            else if status == .duplicate { duplicates += 1 }
+            else if status == .invalid { problem = status }
+            else { problem = status; break }
+        }
+    }
+}
+
+@MainActor
+struct ContactCopiesSettings: View {
+    @ObservedObject var relay: RelayController
+    @ObservedObject private var copies = ContactCopies.shared
+    @Environment(\.openURL) private var openURL
+    @State private var requesting = false
+    @State private var remove = false
+
+    var body: some View {
+        Section {
+            Toggle("Copy to iPhone Contacts", isOn: Binding(get: { copies.enabled }, set: change))
+                .tint(Color(uiColor: .systemGreen))
+                .disabled(requesting || (!copies.enabled && (!relay.sharesContacts || relay.status != .connected)))
+            switch copies.status {
+            case .idle: EmptyView()
+            case .working: ProgressView("Updating EasyCall copies…")
+            case .copied(let count): Text("EasyCall copies: \(count)").foregroundStyle(.secondary)
+            case .permission, .cleanupPermission:
+                Text(copies.status == .permission ? LocalizedStringKey("Allow full Contacts access to create copies.") :
+                    LocalizedStringKey("Allow full Contacts access to remove EasyCall copies."))
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            case .failure:
+                Text("EasyCall couldn’t update its contact copies.")
+                Button("Retry Contact Copies") { relay.syncNow() }.disabled(!relay.canSync)
+            case .cleanupFailure:
+                Text("EasyCall couldn’t verify every copy. Review the EasyCall group in Contacts.")
+                Button("Retry Removing Copies") { copies.resumeCleanup() }
+            }
+        } header: {
+            Text("Contacts")
+        } footer: {
+            Text("Copies go to the EasyCall group in iPhone Contacts. Turning this off removes copies EasyCall still manages. Connect to a Sender that shares contacts to turn this on.")
+        }
+        .confirmationDialog("Remove EasyCall Copies?", isPresented: $remove, titleVisibility: .visible) {
+            Button("Remove EasyCall Copies", role: .destructive) { copies.stop() }
+        }
+    }
+
+    private func change(_ enabled: Bool) {
+        guard enabled else { remove = true; return }
+        requesting = true
+        Task {
+            defer { requesting = false }
+            if await copies.enable() {
+                if relay.status == .connected && relay.sharesContacts { relay.syncNow() }
+                else { copies.stop() }
+            }
+        }
+    }
+}

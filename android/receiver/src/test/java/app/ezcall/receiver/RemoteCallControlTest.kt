@@ -1,0 +1,23 @@
+package app.ezcall.receiver
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class RemoteCallControlTest {
+    private fun call(id: String, state: String, owner: String, take: Boolean = false) =
+        ReceivedCall(id, "", 1, state, false, control = RemoteCallControl(owner, true, take, true), sim = 3)
+
+    @Test fun callWaitingWinsWithoutDiscardingOwnedOrHeldCalls() {
+        val held = call("held", "held", "receiver")
+        val active = call("active", "active", "receiver")
+        val waiting = call("waiting", "ringing", "sender")
+        val handset = call("handset", "active", "sender", take = true)
+        val otherReceiver = call("other", "active", "other")
+        assertEquals(waiting, listOf(held, active, waiting, handset, otherReceiver).foregroundCall())
+        assertEquals(active, listOf(held, active, handset, otherReceiver).foregroundCall())
+        assertEquals(held, listOf(held, handset, otherReceiver).foregroundCall())
+        assertEquals(handset, listOf(otherReceiver, handset).foregroundCall())
+        assertNull(listOf(otherReceiver).foregroundCall())
+    }
+
+}
