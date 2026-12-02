@@ -12,11 +12,10 @@ struct MessageDestination: Hashable {
 struct MessagesView: View {
     @ObservedObject var relay: RelayController
     @Binding var composing: Bool
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var search = ""
     @State private var filter = "inbox"
-    @State private var selecting = false
-    @State private var selected: Set<String> = []
-    @State private var confirmDelete = false
+    @State private var deletingAddress: String?
 
     let composerDismissed: () -> Void
     let showCalls: (() -> Void)?
@@ -26,6 +25,8 @@ struct MessagesView: View {
         let id: String
         let latest: RelaySMS
         let unread: Bool
+        let pinned: Bool
+        let muted: Bool
     }
 
     private var threads: [Thread] {
@@ -37,30 +38,20 @@ struct MessagesView: View {
             let matches = search.isEmpty || relay.name(for: address).localizedCaseInsensitiveContains(search)
                 || address.localizedCaseInsensitiveContains(search)
                 || messages.contains { $0.body.localizedCaseInsensitiveContains(search) }
-            return matches ? Thread(id: address, latest: latest, unread: unread) : nil
-        }.sorted { $0.latest.date > $1.latest.date }
+            guard matches else { return nil }
+            return Thread(id: address, latest: latest, unread: unread,
+                          pinned: relay.data.smsLocal?.pinned?.contains(address) == true,
+                          muted: relay.data.smsLocal?.muted.contains(address) == true)
+        }.sorted { left, right in
+            if left.pinned != right.pinned { return left.pinned }
+            if left.latest.date == right.latest.date { return left.id < right.id }
+            return left.latest.date > right.latest.date
+        }
     }
 
     var body: some View {
         let threads = self.threads
-        List(threads) { thread in
-            if selecting {
-                Button {
-                    if selected.contains(thread.id) { selected.remove(thread.id) }
-                    else { selected.insert(thread.id) }
-                } label: {
-                    HStack {
-                        Image(systemName: selected.contains(thread.id) ? "checkmark.circle.fill" : "circle")
-                            .accessibilityHidden(true)
-                        row(thread)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected.contains(thread.id) ? .isSelected : [])
-            } else {
-                NavigationLink(value: MessageDestination(address: thread.id)) { row(thread) }
-            }
-        }
+        List(threads, rowContent: threadRow)
         .listStyle(.plain)
         .overlay {
             if relay.data.messages.isEmpty {
@@ -112,34 +103,21 @@ struct MessagesView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
-        .confirmationDialog("Delete from This iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete Messages", role: .destructive) {
-                relay.editSMSLocal { $0.delete(selectedIDs) }
-                finishSelection()
-            }
+        .confirmationDialog("Delete from This iPhone?", isPresented: Binding(
+            get: { deletingAddress != nil }, set: { if !$0 { deletingAddress = nil } }
+        ), titleVisibility: .visible, presenting: deletingAddress) { address in
+            Button("Delete", role: .destructive) { relay.deleteSMSConversation(address) }
         } message: { Text("The messages remain on the sending Android.") }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Menu {
-                    if selecting {
-                        Button { relay.markSMS(selectedIDs, read: true); finishSelection() } label: { Label("Mark as Read", systemImage: "envelope.open") }
-                            .disabled(selected.isEmpty)
-                        Button { relay.markSMS(selectedIDs, read: false); finishSelection() } label: { Label("Mark as Unread", systemImage: "envelope.badge") }
-                            .disabled(selected.isEmpty)
-                        Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Messages", systemImage: "trash") }
-                            .disabled(selected.isEmpty)
-                        Button("Done") { finishSelection() }
-                    } else {
-                        Picker("Filter Messages", selection: $filter) {
-                            Text("Inbox").tag("inbox")
-                            Text("Unread").tag("unread")
-                            Text("Blocked").tag("blocked")
-                        }
-                        Button { selecting = true } label: { Label("Select Conversations", systemImage: "checkmark.circle") }
+                    Picker("Filter Messages", selection: $filter) {
+                        Text("Inbox").tag("inbox")
+                        Text("Unread").tag("unread")
+                        Text("Blocked").tag("blocked")
                     }
                 } label: {
-                    Label(selecting ? "Manage Selection" : "Filter Messages",
-                          systemImage: selecting ? "checklist" : "line.3.horizontal.decrease.circle")
+                    Label("Filter Messages", systemImage: "line.3.horizontal.decrease.circle")
                         .labelStyle(.iconOnly)
                 }
             }
@@ -164,13 +142,65 @@ struct MessagesView: View {
         .refreshable { await relay.refresh() }
     }
 
-    private var selectedIDs: Set<String> {
-        Set(relay.data.messages.filter { selected.contains($0.address) }.map(\.id))
+    private func threadRow(_ thread: Thread) -> some View {
+        NavigationLink(value: MessageDestination(address: thread.id)) { row(thread) }
+            .swipeActions(edge: layoutDirection == .leftToRight ? .trailing : .leading) {
+                Button { deletingAddress = thread.id } label: { Label("Delete", systemImage: "trash") }
+                    .tint(.red)
+                alertsButton(thread).tint(.indigo)
+            }
+            .contextMenu {
+                Button {
+                    relay.editSMSLocal { $0.togglePin(thread.id) }
+                } label: {
+                    Label(LocalizedStringKey(thread.pinned ? "Unpin" : "Pin"),
+                          systemImage: thread.pinned ? "pin.slash" : "pin")
+                }
+                Button {
+                    let ids = Set(relay.data.messages.lazy.filter { $0.address == thread.id }.map(\.id))
+                    relay.markSMS(ids, read: thread.unread)
+                } label: {
+                    Label(LocalizedStringKey(thread.unread ? "Mark as Read" : "Mark as Unread"),
+                          systemImage: thread.unread ? "envelope.open" : "envelope.badge")
+                }
+                alertsButton(thread)
+                Button(role: .destructive) { deletingAddress = thread.id } label: { Label("Delete", systemImage: "trash") }
+            } preview: {
+                preview(thread)
+            }
     }
 
-    private func finishSelection() {
-        selecting = false
-        selected = []
+    private func alertsButton(_ thread: Thread) -> some View {
+        Button {
+            relay.editSMSLocal {
+                if $0.muted.remove(thread.id) == nil { $0.muted.insert(thread.id) }
+            }
+        } label: {
+            Label(LocalizedStringKey(thread.muted ? "Show Alerts" : "Hide Alerts"),
+                  systemImage: thread.muted ? "bell" : "bell.slash")
+        }
+    }
+
+    private func preview(_ thread: Thread) -> some View {
+        let recent = Array(relay.data.messages.lazy.filter { $0.address == thread.id }.prefix(4)).reversed()
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(relay.name(for: thread.id)).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+            ForEach(recent) { message in
+                let received = message.direction == "in"
+                Text(verbatim: message.body)
+                    .font(.subheadline)
+                    .lineLimit(3)
+                    .foregroundStyle(received ? Color.primary : .white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(BubbleShape(received: received).fill(
+                        Color(uiColor: received ? .systemGray5 : .systemGreen)))
+                    .frame(maxWidth: .infinity, alignment: received ? .leading : .trailing)
+            }
+        }
+        .padding(16)
+        .frame(width: 290)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func row(_ thread: Thread) -> some View {
@@ -185,6 +215,14 @@ struct MessagesView: View {
                     Text(relay.name(for: thread.id))
                         .font(.headline)
                         .lineLimit(1)
+                    if thread.pinned {
+                        Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel("Pinned")
+                    }
+                    if thread.muted {
+                        Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityLabel("Alerts Hidden")
+                    }
                     Spacer(minLength: 4)
                     Text(RelayDates.list(thread.latest.timestamp))
                         .font(.subheadline)
@@ -322,7 +360,6 @@ struct ConversationView: View {
 
     private var threadIDs: Set<String> { Set(relay.data.messages.filter { $0.address == address }.map(\.id)) }
     private var blocked: Bool { relay.data.smsLocal?.blocked.contains(address) == true }
-    private var muted: Bool { relay.data.smsLocal?.muted.contains(address) == true }
 
     private var contact: RelayContact? { relay.contact(for: address) }
     private var contactName: String? { contact.flatMap { $0.name.isEmpty ? nil : $0.name } }
@@ -347,16 +384,6 @@ struct ConversationView: View {
                 Button { relay.dial(address) } label: { Label("Call", systemImage: "phone") }
                     .tint(Color.primary)
                 Menu {
-                    Button { relay.markSMS(threadIDs, read: true) } label: { Label("Mark as Read", systemImage: "envelope.open") }
-                    Button { relay.markSMS(threadIDs, read: false) } label: { Label("Mark as Unread", systemImage: "envelope.badge") }
-                    Button {
-                        relay.editSMSLocal {
-                            if muted { $0.muted.remove(address) } else { $0.muted.insert(address) }
-                        }
-                    } label: {
-                        Label(muted ? LocalizedStringKey("Unmute Conversation") : LocalizedStringKey("Mute Conversation"),
-                              systemImage: muted ? "bell" : "bell.slash")
-                    }
                     if blocked {
                         Button {
                             relay.editSMSLocal { $0.blocked.remove(address) }

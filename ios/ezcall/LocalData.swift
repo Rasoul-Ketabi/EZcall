@@ -74,6 +74,8 @@ struct RelayData: Codable {
     var smsWorkflow: Bool? = nil
     var smsLocal: SMSLocal? = nil
     var favoriteContacts: Set<String>? = nil
+    private(set) var deletedCallIDs: Set<String>? = nil
+    private(set) var deletedContactKeys: Set<String>? = nil
 
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
 
@@ -113,7 +115,24 @@ struct RelayData: Codable {
         calls.filter { $0.state == .ended && $0.missed == true }.sorted { $0.date > $1.date }
     }
 
+    mutating func deleteCalls(_ ids: Set<String>) -> Bool {
+        let finished = Set(calls.filter { ids.contains($0.id) && $0.state == .ended }.map(\.id))
+        guard !finished.isEmpty else { return false }
+        deletedCallIDs = (deletedCallIDs ?? []).union(finished)
+        calls.removeAll { finished.contains($0.id) }
+        return true
+    }
+
+    mutating func deleteContact(_ key: String) -> Bool {
+        guard contacts.contains(where: { $0.favoriteKey == key }) else { return false }
+        deletedContactKeys = (deletedContactKeys ?? []).union([key])
+        contacts.removeAll { $0.favoriteKey == key }
+        favoriteContacts?.remove(key)
+        return true
+    }
+
     mutating func update(_ incoming: RelayCall) {
+        guard deletedCallIDs?.contains(incoming.id) != true else { return }
         var call = incoming
         let previous = calls.first { $0.id == call.id }
         switch call.state {
@@ -143,7 +162,9 @@ struct RelayData: Codable {
             }
         }
         var byID: [String: RelayContact] = [:]
-        for contact in contacts { byID[contact.id] = contact }
+        for contact in contacts where deletedContactKeys?.contains(contact.favoriteKey) != true {
+            byID[contact.id] = contact
+        }
         self.contacts = byID.values.sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }

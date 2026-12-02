@@ -7,9 +7,17 @@ struct SMSLocal: Codable {
     var muted: Set<String> = []
     var blocked: Set<String> = []
     var mirrorRead = false
+    var pinned: Set<String>? = nil
+
+    mutating func togglePin(_ address: String) {
+        var addresses = pinned ?? []
+        if addresses.remove(address) == nil { addresses.insert(address) }
+        pinned = addresses.isEmpty ? nil : addresses
+    }
 
     func unread(_ sms: RelaySMS) -> Bool {
-        sms.direction == "in" && !(overrides[sms.id] ?? sms.read ?? true)
+        if let read = overrides[sms.id] { return !read }
+        return sms.direction == "in" && sms.read == false
     }
 
     mutating func delete(_ ids: Set<String>) {

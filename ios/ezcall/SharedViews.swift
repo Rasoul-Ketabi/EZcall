@@ -61,6 +61,28 @@ extension View {
 import UIKit
 
 /// Date labels in the style of Phone and Messages.
+struct HistoryDeleteSwipe: ViewModifier {
+    @Environment(\.layoutDirection) private var layoutDirection
+    let action: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        let leftSwipeEdge: HorizontalEdge = layoutDirection == .leftToRight ? .trailing : .leading
+        content
+            .swipeActions(edge: leftSwipeEdge, allowsFullSwipe: true) { deleteButton }
+            .swipeActions(edge: leftSwipeEdge == .trailing ? .leading : .trailing, allowsFullSwipe: false) {
+                deleteButton
+            }
+    }
+
+    @ViewBuilder
+    private var deleteButton: some View {
+        if let action {
+            Button(action: action) { Label("Delete", systemImage: "trash") }
+                .tint(.red)
+        }
+    }
+}
+
 enum RelayDates {
     private static let clock: DateFormatter = {
         let formatter = DateFormatter()

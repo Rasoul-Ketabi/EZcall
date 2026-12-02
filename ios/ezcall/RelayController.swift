@@ -803,26 +803,32 @@ final class RelayController: NSObject, ObservableObject {
     func markSMS(_ ids: Set<String>, read: Bool, manual: Bool = true) {
         var next = data
         var local = next.smsLocal ?? SMSLocal()
+        let outgoingOnly = manual && !read && !next.messages.contains { ids.contains($0.id) && $0.direction == "in" }
+        let outgoingMarker = outgoingOnly ? next.messages.first { ids.contains($0.id) }?.id : nil
         let changed = next.messages.filter { sms in
-            ids.contains(sms.id) && sms.direction == "in" &&
-            (local.unread(sms) == read || (manual && sms.read == nil && local.overrides[sms.id] == nil))
+            guard ids.contains(sms.id) else { return false }
+            if sms.direction != "in" {
+                return read ? local.unread(sms) : sms.id == outgoingMarker && !local.unread(sms)
+            }
+            return local.unread(sms) == read || (manual && sms.read == nil && local.overrides[sms.id] == nil)
         }
         guard !changed.isEmpty else { return }
         for sms in changed {
-            local.overrides[sms.id] = read
-            if local.mirrorRead { local.pending.insert(sms.id) }
+            local.overrides[sms.id] = read && sms.direction != "in" ? nil : read
+            if local.mirrorRead && sms.direction == "in" { local.pending.insert(sms.id) }
         }
         next.smsLocal = local
-        if saveSMSData(next) {
+        if saveLocalData(next) {
             if read { removeSMSNotifications(for: changed) }
-            if manual, !local.mirrorRead {
+            if manual, !local.mirrorRead, changed.contains(where: { $0.direction == "in" }) {
                 notice = ezText("Read changes apply on this iPhone. Android only allows the default SMS app to update its inbox.")
             }
             flushSMSRead()
         }
     }
 
-    func editSMSLocal(_ edit: (inout SMSLocal) -> Void) {
+    @discardableResult
+    func editSMSLocal(_ edit: (inout SMSLocal) -> Void) -> Bool {
         var next = data
         var local = next.smsLocal ?? SMSLocal()
         let visible = local.muted.union(local.blocked)
@@ -831,17 +837,39 @@ final class RelayController: NSObject, ObservableObject {
         let affected = next.messages.filter { local.deleted.contains($0.id) || suppressed.contains($0.address) }
         next.messages.removeAll { local.deleted.contains($0.id) }
         next.smsLocal = local
-        if saveSMSData(next) { removeSMSNotifications(for: affected) }
+        guard saveLocalData(next) else { return false }
+        removeSMSNotifications(for: affected)
+        return true
     }
 
-    private func saveSMSData(_ next: RelayData) -> Bool {
+    func deleteSMSConversation(_ address: String) {
+        let ids = Set(data.messages.lazy.filter { $0.address == address }.map(\.id))
+        guard !ids.isEmpty, editSMSLocal({ local in
+            local.delete(ids)
+            local.pinned?.remove(address)
+            local.muted.remove(address)
+        }) else { return }
+        if let outgoingSMS, outgoingSMS.address == address { discardOutgoingSMS(outgoingSMS.id) }
+    }
+
+    func deleteCalls(_ ids: Set<String>) {
+        var next = data
+        if next.deleteCalls(ids) { _ = saveLocalData(next) }
+    }
+
+    func deleteContact(_ key: String) {
+        var next = data
+        if next.deleteContact(key), saveLocalData(next) { indexContacts() }
+    }
+
+    private func saveLocalData(_ next: RelayData) -> Bool {
         guard let pairing else { return false }
         do {
             try LocalVault.saveData(next, using: pairing.cacheKey)
             data = next
             return true
         } catch {
-            feedback = "Couldn’t save recent activity on this iPhone."
+            notice = ezText("Couldn’t save recent activity on this iPhone.")
             return false
         }
     }
@@ -904,7 +932,7 @@ final class RelayController: NSObject, ObservableObject {
         local.pending.subtract(acknowledged)
         for id in accepted { local.overrides.removeValue(forKey: id) }
         next.smsLocal = local
-        if saveSMSData(next) { flushSMSRead() }
+        if saveLocalData(next) { flushSMSRead() }
         if needsSync { checkForUpdates() }
     }
 
@@ -1870,7 +1898,8 @@ final class RelayController: NSObject, ObservableObject {
                outgoing != nil || id.map({ outgoingCallIDs.contains($0) }) == true { return }
             if matchesOutgoing, outgoing?.connectedAt != nil, call.state == .ringing { return }
             let controlRestored = activeCall?.id == call.id && activeCall?.call_control == false && call.call_control == true
-            let isNew = controlRestored || (simulated ? activeCall?.id != call.id : !data.calls.contains { $0.id == call.id })
+            let isNew = controlRestored || (simulated ? activeCall?.id != call.id :
+                data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id })
             if !simulated { data.update(call) }
             let wasRingingDuringRecovery = outgoing == nil && callReconnecting &&
                 activeCall?.id == call.id && activeCall?.state == .ringing
@@ -2107,7 +2136,7 @@ final class RelayController: NSObject, ObservableObject {
     private func receiveManagedCall(_ call: RelayCall, id: UUID) {
         let previous = managedCalls[id]
         if previous == nil && call.state != .ended && managedCalls.count >= 8 { return }
-        let isNew = !data.calls.contains { $0.id == call.id }
+        let isNew = data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id }
         data.update(call)
         persist()
         if call.state == .ended {

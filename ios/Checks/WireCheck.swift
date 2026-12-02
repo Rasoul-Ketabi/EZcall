@@ -149,6 +149,34 @@ struct WireCheck {
                   "Only an observed unanswered call is offered for callback after restoring the history")
 
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)
+        var activity = try JSONDecoder().decode(RelayData.self, from: oldCache)
+        activity.replaceContacts([contact])
+        activity.favoriteContacts = [contact.favoriteKey]
+        activity.update(stale.ended)
+        activity.update(current)
+        try check(activity.deleteContact(contact.favoriteKey) && activity.deleteCalls([stale.id, current.id]),
+                  "Delete removes the contact and the finished call")
+        activity = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(activity))
+        activity.replaceContacts([contact])
+        activity.update(stale.ended)
+        try check(activity.contacts.isEmpty && activity.favoriteContacts?.isEmpty == true && activity.calls == [current],
+                  "Deleted records stay gone after restore and replay while the active call stays")
+        let oldSMSLocal = Data(#"{"overrides":{},"pending":[],"deleted":[],"muted":[],"blocked":[],"mirrorRead":false}"#.utf8)
+        var settings = try JSONDecoder().decode(SMSLocal.self, from: oldSMSLocal)
+        settings.togglePin(message.address)
+        settings.muted.insert(message.address)
+        settings = try JSONDecoder().decode(SMSLocal.self, from: JSONEncoder().encode(settings))
+        try check(settings.pinned == [message.address] && settings.muted == [message.address],
+                  "Pin and mute settings survive a cold restore")
+        settings.togglePin(message.address)
+        let outgoing = RelaySMS(id: "outgoing", address: message.address, body: "sent", date: 2, direction: "out")
+        settings.overrides[outgoing.id] = false
+        try check(settings.pinned == nil && settings.unread(outgoing), "An outgoing-only thread can be marked unread")
+        settings.delete([message.id, outgoing.id])
+        activity.smsLocal = settings
+        activity.mergeSMS([message, outgoing], cursor: "2:2", more: false)
+        try check(activity.messages.isEmpty && !activity.receiveSMS(message) && settings.overrides.isEmpty,
+                  "A deleted conversation stays gone across sync and live replay")
         var inbox = try JSONDecoder().decode(RelayData.self, from: oldCache)
         let multipart = RelaySMS(id: "multipart", address: "synthetic", body: ["Test ", "message"].joined(),
                                  date: 101, direction: "in")

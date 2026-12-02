@@ -1028,6 +1028,9 @@ private struct RecentsView: View {
             .disabled(call.address.isEmpty)
         }
         .padding(.vertical, 7)
+        .modifier(HistoryDeleteSwipe(action: call.state == .ended ? {
+            relay.deleteCalls(Set(group.calls.map(\.id)))
+        } : nil))
     }
 
     private func subtitle(_ call: RelayCall, named: Bool) -> String {
@@ -1719,6 +1722,9 @@ private struct ContactsView: View {
                                         Text(RelayDates.list(call.timestamp)).foregroundStyle(.secondary)
                                     }
                                 }
+                                .modifier(HistoryDeleteSwipe(action: call.state == .ended ? {
+                                    relay.deleteCalls([call.id])
+                                } : nil))
                             }
                         }
                     }
@@ -1799,6 +1805,9 @@ private struct ContactsView: View {
         }
         .buttonStyle(.plain)
         .contextMenu { if !contact.id.hasPrefix("iphone:") { contactActions(contact) } }
+        .modifier(HistoryDeleteSwipe(action: contact.id.hasPrefix("iphone:") ? nil : {
+            relay.deleteContact(contact.favoriteKey)
+        }))
     }
 
     @ViewBuilder
