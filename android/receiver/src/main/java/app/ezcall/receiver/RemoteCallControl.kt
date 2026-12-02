@@ -5,6 +5,9 @@ internal data class RemoteCallControl(val owner: String, val hold: Boolean, val 
     val owned get() = owner == "receiver"
 }
 
+internal fun ReceivedCall.acceptsAudio() = state in setOf("active", "dialing") &&
+    controlOffered != false && control?.owned != false
+
 internal fun Iterable<ReceivedCall>.foregroundCall(): ReceivedCall? = minByOrNull {
     when {
         it.state == "ringing" -> 0

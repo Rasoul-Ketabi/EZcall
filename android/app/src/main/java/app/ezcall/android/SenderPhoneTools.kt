@@ -184,7 +184,7 @@ internal class SenderPhoneTools(private val context: Context) {
         }.getOrDefault("unknown"))
     }
 
-    fun ussd(packet: JSONObject, authorized: () -> Boolean): JSONObject = runCatching {
+    fun ussd(packet: JSONObject, ownedSession: String?, authorized: () -> Boolean): JSONObject = runCatching {
         val action = packet.optString("action")
         val existing = session
         if (action == "ussd_cancel" || action == "ussd_reply") {
@@ -204,7 +204,9 @@ internal class SenderPhoneTools(private val context: Context) {
             tap(typed.send)
             return awaitMenu(packet.getString("id"), existing.sim, typed, authorized)
         }
-        if (existing != null && existing.deadline > SystemClock.elapsedRealtime()) return result("busy")
+        if (existing != null && existing.deadline > SystemClock.elapsedRealtime()) {
+            return if (existing.token == ownedSession) existing.packet("busy") else result("busy")
+        }
         val id = SimRoutes.subscriptionID(packet.opt("sim")) ?: return result("invalid")
         val code = (packet.opt("text") as? String)?.takeIf(UssdMenu::validCode) ?: return result("invalid")
         if (!canUssd()) return result("unsupported")

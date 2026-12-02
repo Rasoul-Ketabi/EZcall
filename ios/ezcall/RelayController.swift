@@ -146,6 +146,7 @@ final class RelayController: NSObject, ObservableObject {
         let call_controls: Bool?
         let audio_route: Bool?
         let audio_route_v2: Bool?
+        let audio_retry: Bool?
         let active_call_id: String?
         let texts: Bool?
         let contacts: Bool?
@@ -381,6 +382,7 @@ final class RelayController: NSObject, ObservableObject {
     private var audioActivation = UUID()
     private var callAudioEngineRunning = false
     private var audioSession: Int?
+    private var latestAudioSession = 0
     private var lastReadyID = 0
     private var pendingReadyID: Int?
     private var callAudio: CallAudio?
@@ -1451,6 +1453,7 @@ final class RelayController: NSObject, ObservableObject {
         resumeRequested = false
         supportsAudioRedirect = false
         supportsAudioRouteV2 = false
+        latestAudioSession = 0
         if !allowCallRecovery || !beginCallRecovery() {
             queuedAnswer = nil
             finishCallRecovery()
@@ -2006,6 +2009,7 @@ final class RelayController: NSObject, ObservableObject {
             if call.call_control == false, call.state != .ended, let id {
                 if wasRingingDuringRecovery || callReconnecting && phoneCall?.id == id { finishCallRecovery() }
                 if queuedAnswer == id { queuedAnswer = nil }
+                if audioCallID == id { stopAudio() }
                 calls.ended(id, reason: .answeredElsewhere)
                 UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID("call", call.id)])
                 return
@@ -2034,6 +2038,9 @@ final class RelayController: NSObject, ObservableObject {
             canResumeCall = capabilities.resume_call == true
             supportsAudioRedirect = capabilities.audio_route == true
             supportsAudioRouteV2 = capabilities.audio_route_v2 == true
+            if !receivedCapabilities, capabilities.audio_retry == true {
+                send(type: "audio_retry_support", id: UUID().uuidString.lowercased())
+            }
             if !enhancedCalls, managedCalls.isEmpty, let currentID = capabilities.active_call_id {
                 if let outgoing = sentOutgoingCall {
                     if callReconnecting, outgoing.connectedAt != nil, UUID(uuidString: currentID) != outgoing.id {
@@ -2109,8 +2116,10 @@ final class RelayController: NSObject, ObservableObject {
             audioReport?.add("Sender call audio active in \(route.mode) mode")
         case "audio_retry", "audio_stop":
             let notice = try decoder.decode(Notice.self, from: payload)
-            guard let id = UUID(uuidString: notice.id), id == audioCallID || (audioCallID == nil && calls.has(id)),
+            guard let id = UUID(uuidString: notice.id),
+                  id == audioCallID || (audioCallID == nil && acceptsCallAudio(id)),
                   audioSession == nil || notice.audio_session == audioSession else { return }
+            if audioSession == nil, let session = notice.audio_session, session < latestAudioSession { return }
             stopAudio()
             if header.type == "audio_retry" { feedback = "Connecting…" }
             else if let message = notice.message { feedback = String(message.prefix(200)) }
@@ -2248,6 +2257,9 @@ final class RelayController: NSObject, ObservableObject {
                     calls.connected(id)
                 } else if call.state == .dialing {
                     dialDeadlines.removeValue(forKey: id)?.invalidate()
+                } else if call.state == .held, audioCallID == id {
+                    notifyPhoneAudio(ready: false)
+                    stopAudio()
                 }
                 calls.updateManaged(id, address: call.address, name: name(for: call.address), hold: call.hold == true)
                 calls.finishHold(id, with: call.state == .held)
@@ -2318,12 +2330,26 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    private func acceptsCallAudio(_ id: UUID) -> Bool {
+        guard calls.has(id), pendingHangUp?.id != id else { return false }
+        if let call = managedCalls[id] {
+            return call.owned && (call.state == .active || call.state == .dialing)
+        }
+        if let call = activeCall, UUID(uuidString: call.id) == id {
+            return call.call_control != false && (call.state == .active || call.state == .dialing)
+        }
+        return sentOutgoingCall?.id == id || queuedAnswer == id
+    }
+
     private func startAudio(_ start: AudioStart) {
-        guard let id = UUID(uuidString: start.id), calls.has(id),
+        guard !callReconnecting, let id = UUID(uuidString: start.id), acceptsCallAudio(id),
               let key = Data(base64Encoded: start.key), key.count == 32 else { return }
+        let session = supportsAudioRouteV2 ? start.audio_session : nil
+        if let session, session <= latestAudioSession { return }
         stopAudio()
         audioCallID = id
-        audioSession = supportsAudioRouteV2 ? start.audio_session : nil
+        audioSession = session
+        if let session { latestAudioSession = session }
         let streamID = audioStreamID
         armSyncDeadline()
         let maxWrite = peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 0

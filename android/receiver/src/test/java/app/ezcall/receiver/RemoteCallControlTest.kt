@@ -20,4 +20,16 @@ class RemoteCallControlTest {
         assertNull(listOf(otherReceiver).foregroundCall())
     }
 
+    @Test fun audioOffersOnlyBelongToAnActiveOrDialingControlledCall() {
+        val active = call("call", "active", "receiver")
+        assertTrue(active.acceptsAudio())
+        assertTrue(active.copy(state = "dialing").acceptsAudio())
+        assertFalse(active.copy(state = "held").acceptsAudio())
+        assertFalse(active.copy(state = "ended").acceptsAudio())
+        assertFalse(active.copy(state = "ringing").acceptsAudio())
+        assertFalse(call("call", "active", "sender", take = true).acceptsAudio())
+        assertFalse(call("call", "active", "other").acceptsAudio())
+        assertTrue(active.copy(control = null).acceptsAudio())
+        assertFalse(active.copy(control = null, controlOffered = false).acceptsAudio())
+    }
 }
