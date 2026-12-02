@@ -7,6 +7,7 @@ import android.telephony.PhoneNumberUtils
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
@@ -115,6 +116,18 @@ internal data class ReceiverData(
         (remaining + importedCalls).sortedByDescending { it.date }
     }
 
+    fun retainSharedData(texts: Boolean?, contacts: Boolean?): ReceiverData {
+        var retained = this
+        if (texts == false) {
+            retained = retained.copy(messages = emptyList(), smsCursor = null, smsWorkflow = false, smsLocal = SmsLocal(),
+                smsImportComplete = false)
+        }
+        if (contacts == false) {
+            retained = retained.copy(contacts = emptyList(), contactsVersion = null, favoriteContacts = emptySet())
+        }
+        return retained
+    }
+
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
         messages = mergeSms(messages.filterNot { it.id in smsLocal.deleted }, this.messages,
             keepHistory = cursor != null || smsWorkflow), smsCursor = cursor
@@ -178,6 +191,7 @@ internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> 
 
 internal class ReceiverVault(context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
+    private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
 
     private var unreadable = false
 
@@ -239,5 +253,20 @@ internal class ReceiverVault(context: Context) {
         }
     }
 
-    fun clear() { file.delete(); unreadable = false }
+    fun pendingSms(): String? = requests.getString("pendingSms", null)?.takeIf {
+        runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
+    }
+
+    fun savePendingSms(id: String?) {
+        check(requests.edit().putString("pendingSms", id).commit())
+    }
+
+    fun clear() {
+        file.delete()
+        val base = file.baseFile
+        check(listOf(base, base.resolveSibling("${base.name}.new"), base.resolveSibling("${base.name}.bak"))
+            .none { it.exists() })
+        savePendingSms(null)
+        unreadable = false
+    }
 }
