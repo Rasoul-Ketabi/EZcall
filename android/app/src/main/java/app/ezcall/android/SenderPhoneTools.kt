@@ -55,7 +55,9 @@ internal class SenderPhoneTools(private val context: Context) {
     private var finder: MediaPlayer? = null
     @Volatile private var finderActive = false
     private val stopFinder = Runnable { stopFinding() }
-    private data class Session(val token: String, val sim: Int, val menu: UssdMenu, val deadline: Long)
+    private data class Session(val token: String, val sim: Int, val menu: UssdMenu, val deadline: Long) {
+        fun packet(outcome: String) = result(outcome).put("text", menu.message).put("session", token)
+    }
     private var session: Session? = null
 
     private fun telephony() = context.getSystemService(TelephonyManager::class.java)
@@ -182,15 +184,15 @@ internal class SenderPhoneTools(private val context: Context) {
         }.getOrDefault("unknown"))
     }
 
-    fun ussd(packet: JSONObject, authorized: () -> Boolean): JSONObject = runCatching {
+    fun ussd(packet: JSONObject, ownedSession: String?, authorized: () -> Boolean): JSONObject = runCatching {
         val action = packet.optString("action")
         val existing = session
         if (action == "ussd_cancel" || action == "ussd_reply") {
             if (existing == null || existing.token != packet.opt("session") ||
                 existing.deadline <= SystemClock.elapsedRealtime()) return result("expired")
             if (action == "ussd_cancel") return result(if (closeMenu(existing)) "ok" else "unknown")
-            val reply = packet.opt("text") as? String ?: return result("invalid")
-            if (!UssdMenu.validReply(reply)) return result("invalid")
+            val reply = (packet.opt("text") as? String)?.takeIf(UssdMenu::validReply)
+                ?: return existing.packet("invalid")
             val menu = readMenu() ?: return result("different_screen")
             val field = menu.field ?: return result("expired")
             if (!samePrompt(menu, existing.menu) || !menu.input.isNullOrEmpty() || !authorized()) return result("different_screen")
@@ -202,7 +204,9 @@ internal class SenderPhoneTools(private val context: Context) {
             tap(typed.send)
             return awaitMenu(packet.getString("id"), existing.sim, typed, authorized)
         }
-        if (existing != null && existing.deadline > SystemClock.elapsedRealtime()) return result("busy")
+        if (existing != null && existing.deadline > SystemClock.elapsedRealtime()) {
+            return if (existing.token == ownedSession) existing.packet("busy") else result("busy")
+        }
         val id = SimRoutes.subscriptionID(packet.opt("sim")) ?: return result("invalid")
         val code = (packet.opt("text") as? String)?.takeIf(UssdMenu::validCode) ?: return result("invalid")
         if (!canUssd()) return result("unsupported")
@@ -269,14 +273,16 @@ internal class SenderPhoneTools(private val context: Context) {
         val deadline = SystemClock.elapsedRealtime() + 24_000
         while (authorized() && SystemClock.elapsedRealtime() < deadline) {
             val menu = runCatching(::readMenu).getOrNull()
+            if (!authorized()) break
             if (menu != null && (previous == null || !samePrompt(menu, previous))) {
                 if (menu.field == null) {
                     session = null
                     runCatching { tap(menu.send) }
                     return result("ok").put("text", menu.message)
                 }
-                session = Session(token, sim, menu, SystemClock.elapsedRealtime() + 60_000)
-                return result("ok").put("text", menu.message).put("session", token)
+                val next = Session(token, sim, menu, SystemClock.elapsedRealtime() + 60_000)
+                session = next
+                return next.packet("ok")
             }
             Thread.sleep(250)
         }

@@ -1,13 +1,14 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.Opus
+import app.ezcall.android.PcmCaptureClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
 
 /** An Opus frame's number counts 20 ms audio frames, including the two frames in one BLE notification. */
 internal sealed interface SpeechTick {
-    data class Frame(val bytes: ByteArray, val number: Long) : SpeechTick
+    data class Frame(val bytes: ByteArray, val number: Long, val receivedAt: Long) : SpeechTick
     data object Missing : SpeechTick
     data object Waiting : SpeechTick
 }
@@ -26,9 +27,10 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
     private var concealed = 0
     private var late = 0
     private var trimmed = 0
+    private var expired = 0
 
     @Synchronized
-    fun offer(bytes: ByteArray, number: Long?): Boolean {
+    fun offer(bytes: ByteArray, number: Long?, receivedAt: Long = 0): Boolean {
         val frame = number ?: (lastOffered + 1)
         if (frame <= lastOffered || (primed && frame < nextNumber)) {
             late++
@@ -42,12 +44,18 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
             // Move the playout clock past frames deliberately dropped to keep latency bounded.
             if (primed) nextNumber = maxOf(nextNumber, frames.first.number)
         }
-        frames.addLast(SpeechTick.Frame(bytes, frame))
+        frames.addLast(SpeechTick.Frame(bytes, frame, receivedAt))
         return overflow
     }
 
     @Synchronized
-    fun next(atDeadline: Boolean = true): SpeechTick? {
+    fun next(atDeadline: Boolean = true, now: Long = 0): SpeechTick? {
+        while (frames.peekFirst()?.let { now - it.receivedAt >= PcmCaptureClock.MAX_DELAY_MS } == true) {
+            frames.removeFirst()
+            expired++
+            primed = false
+            steady = 0
+        }
         val head = frames.peekFirst()
         if (!primed) {
             if (head == null || frames.size < target) return null
@@ -87,7 +95,7 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
     }
 
     @Synchronized
-    fun report() = "BLE playout: target=${target * 20}ms shortGaps=$concealed refills=$rebuffered late=$late trimmed=$trimmed"
+    fun report() = "Call playout: target=${target * 20}ms shortGaps=$concealed refills=$rebuffered late=$late trimmed=$trimmed expired=$expired"
 
     companion object {
         const val MAX_GAP = 2

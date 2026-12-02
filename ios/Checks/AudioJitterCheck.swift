@@ -15,6 +15,8 @@ struct AudioJitterCheck {
     }
 
     static func main() {
+        precondition(CallAudio.captureAge(now: 2, firstSample: 1.99, duration: 0.02) == .zero)
+        precondition(CallAudio.captureAge(now: 2, firstSample: 1.5, duration: 0.02) >= CallAudio.microphoneBudget)
         precondition(CallAudio.frequencies("5")?.0 == 770 && CallAudio.frequencies("5")?.1 == 1336)
         precondition(CallAudio.toneSamples("A") == nil)
         for digit in "123456789*0#" {
@@ -56,6 +58,20 @@ struct AudioJitterCheck {
         precondition(burst.trims == 1 && trimmed[0] > 0.49 && trimmed.last == -0.5)
         _ = pull(&burst)
         precondition(burst.underruns == 1)
+
+        var longCall = Jitter()
+        push(&longCall, frames: 3)
+        _ = pull(&longCall, frames: 3)
+        _ = pull(&longCall)
+        push(&longCall, frames: 4)
+        for _ in 0..<(12 * 60 * 50) {
+            precondition(pull(&longCall).last == 0.5)
+            push(&longCall, frames: 1)
+        }
+        precondition(longCall.underruns == 1)
+        _ = pull(&longCall, frames: 5)
+        push(&longCall, frames: 4)
+        precondition(pull(&longCall).last == 0.5)
 
         let start = ContinuousClock.now
         var report = CallAudioReport(device: "test iPhone", timestamp: Date(timeIntervalSince1970: 0), started: start)

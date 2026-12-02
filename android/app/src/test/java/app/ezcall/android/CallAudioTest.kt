@@ -21,14 +21,42 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun captureClockKeepsTheAgeOfQueuedSamplesInALongCall() {
+        val timestamp = 12L * 60 * 1_000_000_000
+        val captured = 12L * 60 * Opus.SAMPLE_RATE
+        val queued = PcmCaptureClock.frameEndNanos(captured - 9_600, captured, timestamp, timestamp)
+        assertEquals(200_000_000L, timestamp - queued)
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, timestamp, timestamp))
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, 0, timestamp))
+        assertEquals(timestamp, PcmCaptureClock.frameEndNanos(captured, captured, timestamp - 2_000_000_000L, timestamp))
+        val clock = PcmCaptureClock()
+        assertTrue(clock.isStale(720_000L, 720_200L))
+        assertFalse(clock.isStalled(720_699L))
+        assertTrue(clock.isStale(720_300L, 720_700L))
+        assertTrue(clock.isStalled(720_700L))
+        assertFalse(clock.isStale(720_700L, 720_720L))
+        assertFalse(clock.isStalled(720_720L))
+    }
+
     @Test fun cellularAudioRelayRequiresAtLeastAndroid13OnTheSender() {
         assertFalse(supportsPstnCallAudio(31))
         assertFalse(supportsPstnCallAudio(32))
         assertTrue(supportsPstnCallAudio(33))
     }
 
+    @Test fun galaxyA05AutomaticKeepsNormalOnTheReportedFirmwareButAllowsTheRedirectTrial() {
+        val automatic = CallAudioRoute.initial("call", false, null, "SM-A055F", "A055FXXUJDZJ1")
+        assertTrue(automatic.normal)
+        assertNull(automatic.alternate())
+        assertTrue(CallAudioRoute.initial("call", false, null, "SM-A055F", "other").canSwitch)
+        assertTrue(CallAudioRoute.initial("call", false, null, "SM-A175F", "A055FXXUJDZJ1").canSwitch)
+        val trial = CallAudioRoute.initial("call", false, RealCallAudioTest.Mode.REDIRECT, "SM-A055F", "A055FXXUJDZJ1")
+        assertFalse(trial.normal)
+        assertNull(trial.alternate())
+    }
+
     @Test fun automaticStartsInNormalAndCanTryRedirectOnce() {
-        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null)
+        val automatic = CallAudioRoute.initial("call", normalOnly = false, trial = null, "other", "other")
         assertTrue(automatic.normal)
         val alternate = checkNotNull(automatic.alternate())
         assertEquals(automatic.callId, alternate.callId)
@@ -37,10 +65,11 @@ class CallAudioTest {
     }
 
     @Test fun manualNormalAndGuidedTrialsNeverSwitchModes() {
-        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null)
+        val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null, "other", "other")
         assertTrue(pinned.normal)
         assertNull(pinned.alternate())
-        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT)
+        val redirectTrial = CallAudioRoute.initial("call", normalOnly = true, trial = RealCallAudioTest.Mode.REDIRECT,
+            "other", "other")
         assertFalse(redirectTrial.normal)
         assertNull(redirectTrial.alternate())
     }
@@ -91,6 +120,19 @@ class CallAudioTest {
         assertNull(AudioBridge.readTrial(byteArrayOf(AudioBridge.MODE_IN_CALL.toByte())))
     }
 
+    @Test fun nativeTrialEndsWhenItsCallDisappearsEvenWithASecondCallPresent() {
+        val test = RealCallAudioTest()
+        val mode = RealCallAudioTest.Mode.NORMAL
+        test.arm(mode)
+        assertFalse(test.endMissing(emptyList()))
+        val trial = checkNotNull(test.bind("call"))
+        assertTrue(test.observe(trial.id, mode.wire))
+        assertFalse(test.endMissing(listOf("call", "other")))
+        assertTrue(test.endMissing(listOf("other")))
+        assertFalse(test.endMissing(listOf("other")))
+        assertEquals(mode, test.record(trial.id, RealCallAudioTest.Result.BOTH))
+    }
+
     @Test fun onlyCarriedLinksCanReuseSavedMtu() {
         assertEquals(23, initialLinkMtu(negotiated = null, saved = 517, carried = false))
         assertEquals(517, initialLinkMtu(negotiated = null, saved = 517, carried = true))
@@ -105,14 +147,14 @@ class CallAudioTest {
         assertTrue(leLinkDisconnected(BluetoothDevice.TRANSPORT_AUTO) { false })
     }
 
-    @Test fun failedSetupCanRetryOnceOnlyForTheActiveRelayedCall() {
+    @Test fun failedOrTimedOutSetupCanKeepRetryingOnlyForTheActiveRelayedCall() {
         val call = RelayService.Call("first", "", 0, "active")
-        assertTrue(call.canRetryAudio("first", "first", null, null))
-        assertFalse(call.canRetryAudio("first", "first", null, "first"))
-        assertFalse(call.canRetryAudio("first", "first", "first", null))
-        assertFalse(call.canRetryAudio("first", null, null, null))
-        assertFalse(call.canRetryAudio("previous", "first", null, null))
-        assertFalse(call.copy(state = "ended").canRetryAudio("first", "first", null, null))
+        repeat(3) { assertTrue(call.canRetryAudio("first", "first", null)) }
+        assertFalse(call.canRetryAudio("first", "first", "first"))
+        assertFalse(call.canRetryAudio("first", null, null))
+        assertFalse(call.canRetryAudio("previous", "first", null))
+        assertFalse(call.copy(state = "held").canRetryAudio("first", "first", null))
+        assertFalse(call.copy(state = "ended").canRetryAudio("first", "first", null))
     }
 
     private val key = hex("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")
@@ -129,6 +171,27 @@ class CallAudioTest {
         assertArrayEquals(first, sender.seal(payload))
         assertArrayEquals(second, sender.seal(payload))
         assertArrayEquals(payload, android().open(fromIphone))
+    }
+
+    @Test fun realCallDownlinkPairsFramesOnlyWhenNegotiatedAndResetsBetweenRoutes() {
+        val downlink = CallAudio.DownlinkPackets(payloadLimit = 96, supportsPairs = true)
+        assertTrue(downlink.paired)
+        assertEquals(47, downlink.frameLimit)
+        val firstFrame = ByteArray(downlink.frameLimit) { 1 }
+        val secondFrame = ByteArray(downlink.frameLimit) { 2 }
+        assertTrue(downlink.pack(listOf(secondFrame)).isEmpty())
+        downlink.reset()
+        assertTrue(downlink.pack(listOf(firstFrame)).isEmpty())
+        val packet = downlink.pack(listOf(secondFrame)).single()
+        assertEquals(96, packet.size)
+        val (first, second) = checkNotNull(Wire.AudioSeal.splitPair(packet))
+        assertArrayEquals(firstFrame, first)
+        assertArrayEquals(secondFrame, second)
+
+        for (fallback in listOf(CallAudio.DownlinkPackets(95, true), CallAudio.DownlinkPackets(96, false))) {
+            assertFalse(fallback.paired)
+            assertArrayEquals(firstFrame, fallback.pack(listOf(firstFrame)).single())
+        }
     }
 
     @Test fun dtmfSixHasTheExpectedFrequenciesLevelAndInterDigitPause() {
@@ -251,6 +314,25 @@ class CallAudioTest {
         assertArrayEquals(byteArrayOf(2), uplink.poll(queue, now))
         assertArrayEquals(byteArrayOf(3), uplink.poll(queue, now))
         assertArrayEquals(byteArrayOf(4), uplink.poll(queue, now))
+    }
+
+    @Test fun largerUplinkReservePlaysThroughA100MsArrivalGapAndStillExpiresStaleAudio() {
+        val uplink = AudioBridge.UplinkPcm(extraBufferFrames = 3)
+        val queue = ArrayDeque<AudioBridge.QueuedPcm>()
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(0), 840))
+        repeat(5) { index ->
+            queue.add(AudioBridge.QueuedPcm(byteArrayOf((index + 1).toByte()), 900L + index * 20))
+        }
+        assertNull(uplink.poll(queue, 1_000))
+        assertEquals(1, uplink.expiredFrames)
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(6), 1_000))
+        repeat(5) { index ->
+            assertArrayEquals(byteArrayOf((index + 1).toByte()), uplink.poll(queue, 1_000L + index * 20))
+        }
+        queue.add(AudioBridge.QueuedPcm(byteArrayOf(7), 1_100))
+        assertArrayEquals(byteArrayOf(6), uplink.poll(queue, 1_100))
+        assertArrayEquals(byteArrayOf(7), uplink.poll(queue, 1_120))
+        assertEquals(1, uplink.expiredFrames)
     }
 
     @Test fun uplinkBoostsQuietVoiceWithHeadroomForPeaks() {

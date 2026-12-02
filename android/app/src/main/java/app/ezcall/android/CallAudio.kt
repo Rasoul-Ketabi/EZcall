@@ -30,7 +30,7 @@ internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Bu
 internal class CallAudio(private val context: Context, private val events: Events) {
     interface Events {
         fun onAudioStatus(status: Status)
-        fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean)
+        fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean, pairedDownlink: Boolean)
         fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
         fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
         fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray)
@@ -48,7 +48,26 @@ internal class CallAudio(private val context: Context, private val events: Event
     @Volatile var status = Status.NONE
         private set
 
-    private class Stream(val callId: String, val attempt: Int, val payloadLimit: Int) {
+    internal class DownlinkPackets(payloadLimit: Int, supportsPairs: Boolean) {
+        val paired = supportsPairs && payloadLimit >= 96
+        val frameLimit = if (paired) minOf(96, (payloadLimit - 2) / 2) else payloadLimit
+        private var pending: ByteArray? = null
+
+        fun pack(frames: List<ByteArray>): List<ByteArray> {
+            if (!paired) return frames
+            return frames.mapNotNull { frame ->
+                val first = pending
+                pending = if (first == null) frame else null
+                first?.let { Wire.AudioSeal.pair(it, frame) }
+            }
+        }
+
+        fun reset() {
+            pending = null
+        }
+    }
+
+    private class Stream(val callId: String, val attempt: Int, val downlink: DownlinkPackets) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
         val uplink = BleAudioReception()
@@ -62,7 +81,7 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun connect(launch: Boolean) = post { ensureLink(launch) }
 
-    fun begin(callId: String, attempt: Int, payloadLimit: Int, normal: Boolean,
+    fun begin(callId: String, attempt: Int, payloadLimit: Int, supportsPairs: Boolean, normal: Boolean,
               trial: RealCallAudioTest.Trial?) = post {
         endStream(null)
         val current = ensureLink(launch = true)
@@ -70,7 +89,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
-        stream = Stream(callId, attempt, payloadLimit)
+        stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs))
         try {
             val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
             val payload = if (trial == null) byteArrayOf(mode.toByte()) else AudioBridge.trialPayload(trial.id, mode)
@@ -89,6 +108,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         synchronized(audio) {
             audio.readiness = readiness
             audio.activeReadiness = 0
+            audio.downlink.reset()
         }
         try {
             AudioBridge.write(current.output, AudioBridge.RECEIVER_READY, AudioBridge.tagged(readiness))
@@ -107,10 +127,10 @@ internal class CallAudio(private val context: Context, private val events: Event
         }
     }
 
-    fun receive(packet: ByteArray) {
-        val receivedAt = SystemClock.elapsedRealtime()
+    fun receive(packet: ByteArray, receivedAt: Long = SystemClock.elapsedRealtime()) {
         val current = stream ?: return
         val readiness = current.activeReadiness.takeIf { it > 0 && current.decoder != null } ?: return
+        if (current.uplinkExpired(receivedAt)) return
         synchronized(current.seal) {
             val payload = current.seal.open(packet) ?: return
             current.uplink.record(Wire.AudioSeal.sequence(packet))
@@ -187,7 +207,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         val injectionOpened = active and AudioBridge.UPLINK != 0
         synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
-                current.encoder = runCatching { Opus.Encoder(current.payloadLimit) }.getOrNull()
+                current.encoder = runCatching { Opus.Encoder(current.downlink.frameLimit) }.getOrNull()
             }
             if (injectionOpened) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
         }
@@ -195,13 +215,15 @@ internal class CallAudio(private val context: Context, private val events: Event
             endStream("Android couldn't start the Opus codec.")
             return
         }
-        events.onAudioStarted(current.attempt, current.key.copyOf(), uplink = injectionOpened)
+        events.onAudioStarted(current.attempt, current.key.copyOf(), uplink = injectionOpened,
+            pairedDownlink = current.downlink.paired)
     }
 
     private fun encode(current: Stream, readiness: Int, pcm: ByteArray) {
         val packets = synchronized(current) {
             if (!current.open || readiness == 0 || current.readiness != readiness) return
-            runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
+            val frames = runCatching { current.encoder?.encode(pcm) }.getOrNull() ?: return
+            current.downlink.pack(frames)
         }
         for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet))
     }
@@ -354,10 +376,9 @@ internal class CallAudio(private val context: Context, private val events: Event
         /** Starts the component using the selected method and waits for its authenticated response. */
         @Synchronized
         fun launch(context: Context): Link {
-            val selected = method(context)
-            if (selected == Method.USB) open(context)?.let { return it }
-            val restartMethod = selected?.takeUnless { it == Method.USB } ?: Method.WIRELESS
-            return launch(context, null, restartMethod)
+            val selected = method(context) ?: Method.WIRELESS
+            if (selected == Method.USB) return open(context) ?: throw ComponentNotReady()
+            return launch(context, null, selected)
         }
 
         private fun launch(context: Context, connectPort: Int?, method: Method, interactive: Boolean = false,

@@ -1,11 +1,22 @@
 package app.ezcall.android
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverCallOwnerTest {
+    @Test fun onlyAnOptedInConnectionGetsAudioRetryNotices() {
+        val oldReceiver = ReceiverLink("iphone")
+        val upgradedReceiver = ReceiverLink("android").apply { supportsAudioRetry = true }
+        assertNull(oldReceiver.audioStateType(retrying = true))
+        assertEquals("audio_stop", oldReceiver.audioStateType(retrying = false))
+        assertEquals("audio_retry", upgradedReceiver.audioStateType(retrying = true))
+        assertEquals("audio_stop", upgradedReceiver.audioStateType(retrying = false))
+        assertNull(ReceiverLink(upgradedReceiver.id).audioStateType(retrying = true))
+    }
+
     @Test fun firstEligibleActionWinsInEitherArrivalOrder() {
         for ((first, second) in listOf("iphone" to "android", "android" to "iphone")) {
             val owner = ReceiverCallOwner()

@@ -25,6 +25,7 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     "Bluetooth disconnected. Reconnecting…" -> getString(R.string.r_reconnecting)
     "Bluetooth scan failed. Trying again." -> getString(R.string.r_scan_failed)
     "Call audio is on the sending phone." -> getString(R.string.r_audio_sender)
+    "Connecting…" -> getString(R.string.r_pair_connecting)
     "Call audio is on this phone." -> getString(R.string.r_audio_receiver)
     "Call audio returned to the sending phone." -> getString(R.string.r_audio_returned)
     "Call connected." -> getString(R.string.r_call_connected)

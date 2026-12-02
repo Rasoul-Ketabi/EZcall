@@ -14,12 +14,13 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 29
+    const val VERSION = 33
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
     const val FRAME_BYTES = Opus.FRAME_BYTES
     const val LIVE_QUEUE_FRAMES = 5
-    const val LIVE_QUEUE_MS = LIVE_QUEUE_FRAMES * FRAME_SAMPLES * 1000L / SAMPLE_RATE
+    const val FRAME_MS = FRAME_SAMPLES * 1000L / SAMPLE_RATE
+    const val LIVE_QUEUE_MS = LIVE_QUEUE_FRAMES * FRAME_MS
 
     const val HELLO = 0x01
     const val SERVER_HELLO = 0x02
@@ -120,7 +121,9 @@ internal object AudioBridge {
 
     class QueuedPcm(val bytes: ByteArray, val queuedAt: Long)
 
-    class UplinkPcm {
+    class UplinkPcm(extraBufferFrames: Int = 0) {
+        private val reserveFrames = BUFFER_FRAMES + extraBufferFrames
+        private val maxAgeMs = LIVE_QUEUE_MS + extraBufferFrames * FRAME_MS
         private val gap = ByteArray(FRAME_BYTES)
         private val fade = SAMPLE_RATE / 250
         private var lastSample = 0
@@ -135,11 +138,11 @@ internal object AudioBridge {
             // Only fresh speech can count toward the startup reserve after a stall.
             while (true) {
                 val head = queue.peek() ?: break
-                if (now - head.queuedAt < LIVE_QUEUE_MS) break
+                if (now - head.queuedAt < maxAgeMs) break
                 if (queue.remove(head)) expiredFrames++
             }
-            // Keep two frames in reserve so an uneven arrival does not immediately become silence.
-            if (buffering && queue.size < BUFFER_FRAMES) return null
+            // Refill before playing so brief uneven arrivals do not immediately become silence.
+            if (buffering && queue.size < reserveFrames) return null
             val pcm = queue.poll()
             if (pcm != null) {
                 consecutiveMissing = 0

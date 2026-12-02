@@ -33,10 +33,10 @@ class ReceiverAudioTestChecksTest {
         val live = ReceiverAudio(routing, {}, {})
         val frame = byteArrayOf(1)
         try {
-            repeat(16) { assertFalse(test.offer(frame, it.toLong())) }
-            assertTrue(test.offer(frame, 16))
-            repeat(5) { assertFalse(live.offer(frame, null)) }
-            assertTrue(live.offer(frame, null))
+            repeat(16) { assertFalse(test.offer(frame, it.toLong(), receivedAt = 0)) }
+            assertTrue(test.offer(frame, 16, receivedAt = 0))
+            repeat(5) { assertFalse(live.offer(frame, null, receivedAt = 0)) }
+            assertTrue(live.offer(frame, null, receivedAt = 0))
         } finally {
             test.close()
             live.close()

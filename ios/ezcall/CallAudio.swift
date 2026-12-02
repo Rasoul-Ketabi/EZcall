@@ -1,4 +1,5 @@
 import AVFoundation
+import Darwin
 import Foundation
 import os
 
@@ -41,6 +42,7 @@ enum CallAudioError: Error {
 final class CallAudio: @unchecked Sendable {
     static let sampleRate = 48_000.0
     static let frameLength = 960
+    static let microphoneBudget: Duration = .milliseconds(160)
     private static let logger = Logger(subsystem: "app.xcall.relay", category: "CallAudio")
 
     let uplink: Bool
@@ -59,7 +61,7 @@ final class CallAudio: @unchecked Sendable {
     private let source: AVAudioSourceNode
     private let routeChanged: @Sendable () -> Void
     private let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
-    private let send: @Sendable (Data, UUID) -> Void
+    private let send: @Sendable (Data, UUID, ContinuousClock.Instant) -> Void
     private var receiver: AudioSeal
     // Used only on the microphone tap thread.
     private var sender: AudioSeal
@@ -80,7 +82,7 @@ final class CallAudio: @unchecked Sendable {
 
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, senderDtmf: Bool, routeChanged: @escaping @Sendable () -> Void,
          microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)? = nil,
-         send: @escaping @Sendable (Data, UUID) -> Void) throws {
+         send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
                                       channels: 1, interleaved: false) else { throw CallAudioError.format }
         var description = AudioStreamBasicDescription(
@@ -141,7 +143,7 @@ final class CallAudio: @unchecked Sendable {
                 resampler = converter
             }
             let firstTap = OSAllocatedUnfairLock(initialState: true)
-            input.installTap(onBus: 0, bufferSize: 480, format: format) { [weak self] buffer, _ in
+            input.installTap(onBus: 0, bufferSize: 480, format: format) { [weak self] buffer, time in
                 guard let self, buffer.frameLength > 0 else { return }
                 let first = firstTap.withLock {
                     let wasFirst = $0
@@ -149,7 +151,7 @@ final class CallAudio: @unchecked Sendable {
                     return wasFirst
                 }
                 if first { onMicrophoneReady() }
-                self.capture(buffer, activation: activation)
+                self.capture(buffer, time: time, activation: activation)
             }
         }
         if !attached {
@@ -231,12 +233,20 @@ final class CallAudio: @unchecked Sendable {
         playback.withLockUnchecked { $0.push(frames) }
     }
 
-    private func capture(_ buffer: AVAudioPCMBuffer, activation: UUID) {
+    private func capture(_ buffer: AVAudioPCMBuffer, time: AVAudioTime, activation: UUID) {
+        let now = ContinuousClock.now
+        let samplesDuration = Double(buffer.frameLength) / buffer.format.sampleRate
+        let age = time.isHostTimeValid && time.hostTime != 0
+            ? Self.captureAge(now: AVAudioTime.seconds(forHostTime: mach_absolute_time()),
+                              firstSample: AVAudioTime.seconds(forHostTime: time.hostTime), duration: samplesDuration)
+            : .zero
+        guard age < Self.microphoneBudget else {
+            pending.removeAll(keepingCapacity: true)
+            return
+        }
         if let microphoneEvent {
-            let now = ContinuousClock.now
             if let lastMicrophoneTap {
-                let samples = Double(buffer.frameLength) / buffer.format.sampleRate
-                let gap = lastMicrophoneTap.duration(to: now) - .seconds(samples)
+                let gap = lastMicrophoneTap.duration(to: now) - .seconds(samplesDuration)
                 if gap >= .milliseconds(60) {
                     microphoneEvent("Microphone tap late by \(CallAudioReport.milliseconds(gap))ms", now)
                 }
@@ -264,11 +274,15 @@ final class CallAudio: @unchecked Sendable {
         while !muted && pending.count - offset >= Self.frameLength {
             if let packet = encode(pending[offset..<(offset + Self.frameLength)]),
                let sealed = try? sender.seal(packet) {
-                send(sealed, activation)
+                send(sealed, activation, now.advanced(by: .zero - age))
             }
             offset += Self.frameLength
         }
         pending.removeFirst(offset)
+    }
+
+    static func captureAge(now: Double, firstSample: Double, duration: Double) -> Duration {
+        .seconds(max(0, now - firstSample - duration))
     }
 
     func enqueueTone(_ digit: Character) -> Bool {
@@ -432,11 +446,13 @@ struct Jitter {
     private static let maximum = CallAudio.frameLength * 6
     private static let limit = CallAudio.frameLength * 9
     private static let fadeLength = 240
+    private static let stableLength = CallAudio.frameLength * 150
 
     private var samples = [Float]()
     private var head = 0
     private var start = Jitter.minimum
     private var primed = false
+    private var stable = 0
     private var needsFade = false
     private var lastSample: Float = 0
     private var fadeFrom: Float = 0
@@ -482,10 +498,22 @@ struct Jitter {
             tail.update(repeating: 0, count: remaining)
             if playing {
                 start = min(start + CallAudio.frameLength, Self.maximum)
+                stable = 0
                 underruns += 1
                 beginFade()
             }
             applyFade(to: tail, count: remaining)
+        } else {
+            stable += written
+            if stable >= Self.stableLength {
+                stable = 0
+                start = max(Self.minimum, start - CallAudio.frameLength)
+                if count > start + CallAudio.frameLength {
+                    head = samples.count - start
+                    needsFade = true
+                    trims += 1
+                }
+            }
         }
         primed = playing && written == frames
     }
