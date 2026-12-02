@@ -381,6 +381,7 @@ final class RelayController: NSObject, ObservableObject {
     private var discoveredRelayService: CBService?
     private var controlOutput: CBCharacteristic?
     private var audioOutput: CBCharacteristic?
+    private var audioSubscriptionFailed = false
     private var writeChannel: CBCharacteristic?
     private var handshake = Handshake.idle
     private var clientKey: P256.KeyAgreement.PrivateKey?
@@ -1621,6 +1622,7 @@ final class RelayController: NSObject, ObservableObject {
         discoveredRelayService = nil
         controlOutput = nil
         audioOutput = nil
+        audioSubscriptionFailed = false
         pendingAudioWrites.removeAll(keepingCapacity: true)
         resettingSubscriptions.removeAll()
         reader = FrameReader()
@@ -2095,6 +2097,9 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline = nil
         handshake = .authenticated
         status = .connected
+        if audioSubscriptionFailed, let peripheral, let audioOutput {
+            subscribe(to: audioOutput, on: peripheral)
+        }
         logger.info("Relay authenticated")
         feedback = nil
         needsSync = true
@@ -3214,6 +3219,8 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         usesReceiverKeys = found.characteristics?.contains(where: { $0.uuid == receiverKeys }) == true
         controlOutput = output
         audioOutput = found.characteristics?.first { $0.uuid == audioTx && $0.properties.contains(.notify) }
+        // The Sender can offer audio as soon as it accepts the downlink CCCD, before our callback.
+        audioChannel = found.characteristics?.first { $0.uuid == audioRx && $0.properties.contains(.writeWithoutResponse) }
         subscribe(to: output, on: candidate)
     }
 
@@ -3231,11 +3238,10 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
             return
         }
         if characteristic === audioOutput {
-            audioChannel = if error == nil && characteristic.isNotifying {
-                discoveredRelayService?.characteristics?.first {
-                    $0.uuid == audioRx && $0.properties.contains(.writeWithoutResponse)
-                }
-            } else { nil }
+            if (error != nil || !characteristic.isNotifying) && !audioSubscriptionFailed {
+                audioSubscriptionFailed = true
+                if handshake == .authenticated { subscribe(to: characteristic, on: candidate) }
+            }
             return
         }
         guard error == nil, characteristic.isNotifying else {
