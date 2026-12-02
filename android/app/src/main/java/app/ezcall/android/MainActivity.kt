@@ -1890,9 +1890,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun addAudioReport(panel: LinearLayout, display: AudioDisplay) {
         val methods = detail == Detail.AUDIO_SETUP
-        val icon = if (methods) R.drawable.ic_support else R.drawable.ic_sender_help
         val description = if (methods) R.string.s_redesign_report_privacy else R.string.s_audio_report_detail
-        panel.addView(settingsGroup(settingsRow(icon, getString(R.string.s_audio_report), getString(description),
+        panel.addView(settingsGroup(settingsRow(R.drawable.ic_sender_audio_report, getString(R.string.s_audio_report),
+            getString(description),
             enabled = !display.busy && !display.reporting, action = ::sendAudioReport)),
             space(top = if (panel.childCount == 0) 0 else 12))
     }
