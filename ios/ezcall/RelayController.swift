@@ -2386,9 +2386,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(false)
                     self.callAudioSession(true)
                 }
-            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation in
-                let readyAt = ContinuousClock.now
-                let deadline = readyAt.advanced(by: .milliseconds(160))
+            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
+                let deadline = capturedAt.advanced(by: CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted else { return }
@@ -2398,7 +2397,7 @@ final class RelayController: NSObject, ObservableObject {
                         return
                     }
                     if self.lanAudio?.send(packet, expires: deadline) != true {
-                        self.queueBluetoothAudio(packet, readyAt: readyAt, expires: deadline)
+                        self.queueBluetoothAudio(packet, readyAt: capturedAt, expires: deadline)
                     }
                 }
             }
@@ -2410,7 +2409,7 @@ final class RelayController: NSObject, ObservableObject {
                     self.receiveCallAudio(packet)
                 }, onFallback: { [weak self] packet, expires in
                     guard let self, self.audioStreamID == streamID else { return }
-                    self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .milliseconds(-160)), expires: expires)
+                    self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .zero - CallAudio.microphoneBudget), expires: expires)
                 })
             }
             if calls.audioActive { callAudioSession(true) }
