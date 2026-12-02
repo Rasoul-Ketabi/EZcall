@@ -430,7 +430,7 @@ struct CarrierToolSection: View {
             }
         }
         .sheet(item: $entry) { entry in
-            CarrierCodeSheet(entry: entry, send: relay.usePhoneTool)
+            CarrierCodeSheet(entry: entry) { relay.usePhoneTool($0) }
         }
     }
 
