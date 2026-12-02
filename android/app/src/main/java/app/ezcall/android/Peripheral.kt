@@ -31,6 +31,9 @@ import java.util.ArrayDeque
 internal fun audioBeforeControl(controlIsSms: Boolean?, afterAudio: Boolean, queuedAudio: Int) =
     controlIsSms == null || (controlIsSms && (!afterAudio || queuedAudio > 1))
 
+internal fun canOfferBluetoothMedia(callBusy: Boolean, audioActive: Boolean, ownsAudio: Boolean) =
+    if (audioActive) ownsAudio else !callBusy
+
 internal fun initialLinkMtu(negotiated: Int?, saved: Int?, carried: Boolean) =
     negotiated ?: saved?.takeIf { carried } ?: 23
 
@@ -762,8 +765,9 @@ internal class Peripheral(
         val retry = Runnable {
             connection.mediaRetry = null
             if (peers[connection.device] !== connection || connection.closing || forceGatt?.exists() == true) return@Runnable
-            if (mediaBusy() || audioActive) scheduleMedia(connection, MEDIA_RETRY_MS)
-            else offerMedia(connection)
+            // A reconnected receiver can recover CoC while its call continues over GATT.
+            if (canOfferBluetoothMedia(mediaBusy(), audioActive, audioPeer === connection)) offerMedia(connection)
+            else scheduleMedia(connection, MEDIA_RETRY_MS)
         }
         connection.mediaRetry = retry
         handler.postDelayed(retry, delay)

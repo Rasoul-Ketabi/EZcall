@@ -2,13 +2,22 @@ package app.ezcall.android
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.EOFException
 
 class BluetoothMediaWireTest {
+    @Test fun activeCallAllowsOnlyItsAudioReceiverToRecoverCoC() {
+        assertTrue(canOfferBluetoothMedia(callBusy = true, audioActive = true, ownsAudio = true))
+        assertFalse(canOfferBluetoothMedia(callBusy = true, audioActive = true, ownsAudio = false))
+        assertFalse(canOfferBluetoothMedia(callBusy = true, audioActive = false, ownsAudio = true))
+        assertTrue(canOfferBluetoothMedia(callBusy = false, audioActive = false, ownsAudio = false))
+    }
+
     @Test fun offerTokenHasDistinctInteroperableProofs() {
         val token = ByteArray(32) { it.toByte() }
         assertEquals("4d2ba612bc8996937e7fbe1b3f3b75e42d17b655e51a789d895a335f27825d00", BluetoothMediaWire.proof(token, sender = true).hex())
