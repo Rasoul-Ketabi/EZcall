@@ -193,4 +193,6 @@
     <string name="s_audio_requires_android_13">El audio bidireccional requiere Android 13 o posterior y un teléfono emisor compatible. En este teléfono puedes controlar las llamadas desde el receptor mientras el audio permanece aquí.</string>
     <string name="s_call_history">Historial de llamadas</string>
     <string name="s_share_call_history">Comparte las últimas 100 llamadas de Android con los receptores vinculados.</string>
+    <string name="s_relay_open_call_audio">Controles de audio de la llamada</string>
+    <string name="s_android_setting_unchanged">El ajuste de Android no ha cambiado.</string>
 </resources>

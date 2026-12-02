@@ -193,4 +193,6 @@
     <string name="s_audio_requires_android_13">Il trasferimento audio bidirezionale richiede Android 13 o versioni successive e un telefono trasmittente compatibile. Puoi controllare le chiamate dal ricevitore mentre l’audio resta su questo telefono.</string>
     <string name="s_call_history">Cronologia chiamate</string>
     <string name="s_share_call_history">Condividi le ultime 100 chiamate Android con i ricevitori collegati.</string>
+    <string name="s_relay_open_call_audio">Controlli audio della chiamata</string>
+    <string name="s_android_setting_unchanged">L’impostazione di Android non è cambiata.</string>
 </resources>

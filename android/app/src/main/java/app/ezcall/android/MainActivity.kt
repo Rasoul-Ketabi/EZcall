@@ -128,9 +128,12 @@ class MainActivity : AppCompatActivity() {
     private var setupAudioError: Int? = null
     private val selectedSharing = linkedSetOf<Feature>()
     private val setupChanges = linkedMapOf<SetupPermission, Boolean>()
+    private var setupSettingInFlight: SetupPermission? = null
+    private var setupNotApplied = false
     private var sharingRequestFromGuide: Boolean? = null
     private var sharingDenied = false
     private var lastState: RelayState? = null
+    private val callAudioNavigation = { renderLink(RelayState.current) }
     private var addingReceiver = false
     private var qrImage: Bitmap? = null
     private var qrValue: String? = null
@@ -184,6 +187,8 @@ class MainActivity : AppCompatActivity() {
                 setupChanges[it] = changes.getBoolean(it.name)
             }
         }
+        setupSettingInFlight = savedInstanceState?.getString("setupSettingInFlight")?.let(SetupPermission::valueOf)
+        setupNotApplied = savedInstanceState?.getBoolean("setupNotApplied") == true
         sharingRequestFromGuide = savedInstanceState?.takeIf { it.containsKey("sharingRequestFromGuide") }
             ?.getBoolean("sharingRequestFromGuide")
         sharingDenied = savedInstanceState?.getBoolean("sharingDenied") == true
@@ -492,6 +497,8 @@ class MainActivity : AppCompatActivity() {
         outState.putBundle("setupChanges", Bundle().apply {
             setupChanges.forEach { (setting, enabled) -> putBoolean(setting.name, enabled) }
         })
+        setupSettingInFlight?.let { outState.putString("setupSettingInFlight", it.name) }
+        outState.putBoolean("setupNotApplied", setupNotApplied)
         sharingRequestFromGuide?.let { outState.putBoolean("sharingRequestFromGuide", it) }
         outState.putBoolean("sharingDenied", sharingDenied)
         setupAudioReady?.let { outState.putString("setupAudioReady", it.name) }
@@ -513,6 +520,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         runCatching { SenderSmsOutbox(this).arm() }
         RelayState.listener = ::render
+        RelayState.callAudioListeners.add(callAudioNavigation)
         val state = RelayState.current
         render(state)
         if (!addingReceiver && !state.running && state.detail == null && PairedReceivers.exists(this) &&
@@ -534,6 +542,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         if (RelayState.listener == ::render) RelayState.listener = null
+        RelayState.callAudioListeners.remove(callAudioNavigation)
         super.onStop()
     }
 
@@ -619,6 +628,13 @@ class MainActivity : AppCompatActivity() {
         }
         if (state.connected) {
             panel.addView(connectedCard(state), space())
+            if (!inGuide && RelayState.handsetAudioCallId != null) {
+                panel.addView(outlineButton(getString(R.string.s_relay_open_call_audio)) {
+                    if (RelayState.handsetAudioCallId != null) {
+                        startActivity(Intent(this, SenderDialerActivity::class.java).setAction(SenderDialerActivity.SHOW_RELAY_CALL))
+                    }
+                }, space(top = 12))
+            }
         } else if (!inGuide || paired || state.running || relayStarting || issue != null) {
             val heading = getString(title)
             val description = when {
@@ -1040,7 +1056,7 @@ class MainActivity : AppCompatActivity() {
                 if (smsOnly) addView(body(getString(R.string.s_default_call_sim_system)), space())
             }), space(top = 8))
         }
-        if (setupChanges.isNotEmpty()) addSharingActions(panel, inGuide = false)
+        if (setupChanges.isNotEmpty() || setupNotApplied) addSharingActions(panel, inGuide = false)
     }
 
     private fun addPhoneToolsPermission(group: LinearLayout, applying: Boolean) {
@@ -1056,10 +1072,13 @@ class MainActivity : AppCompatActivity() {
         if (sharingDenied) panel.addView(textButton(getString(R.string.ez_settings)) {
             appSettings(getString(R.string.s_permission_denied))
         }, space(top = 8))
+        if (setupNotApplied) panel.addView(body(getString(R.string.s_android_setting_unchanged)).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, space(top = 8))
         if (inGuide) {
             val label = if (needsPermission) R.string.s_sharing_permissions else R.string.ez_continue
             setGuideAction(label, canContinue = sharingRequestFromGuide == null) { applySharing(fromGuide = true) }
-            if (sharingDenied && sharingRequestFromGuide == null) {
+            if (sharingDenied && needsPermission && sharingRequestFromGuide == null) {
                 guideAction.addView(textButton(getString(R.string.ez_continue)) {
                     selectedSharing.clear()
                     sharingDenied = false
@@ -2033,6 +2052,7 @@ class MainActivity : AppCompatActivity() {
     private fun applySharing(fromGuide: Boolean) {
         if (sharingRequestFromGuide != null) return
         val missing = sharingPermissions()
+        setupNotApplied = false
         if (missing.isEmpty() && setupChanges.isEmpty() && selectedSharing.isEmpty()) {
             if (fromGuide) continueAfterSharing()
             return
@@ -2043,7 +2063,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (permission.POST_NOTIFICATIONS in missing) {
-            setupChanges.remove(SetupPermission.NOTIFICATIONS)
+            setupSettingInFlight = SetupPermission.NOTIFICATIONS
             getPreferences(MODE_PRIVATE).edit().putBoolean("askedNotification", true).apply()
         }
         requestPermissions(missing, SHARE)
@@ -2056,28 +2076,40 @@ class MainActivity : AppCompatActivity() {
         granted.forEach { it.allow(this, true) }
         selectedSharing.removeAll(granted)
         sharingDenied = selectedSharing.isNotEmpty()
+        finishSetupSetting()
         applyNextSetupPermission()
+    }
+
+    private fun finishSetupSetting() {
+        val setting = setupSettingInFlight ?: return
+        setupSettingInFlight = null
+        val requested = setupChanges.remove(setting) ?: return
+        if (requested != setupPermissionEnabled(setting)) setupNotApplied = true
     }
 
     @Suppress("DEPRECATION")
     private fun applyNextSetupPermission() {
         val app = Uri.parse("package:$packageName")
         for (setting in SetupPermission.entries) {
-            val enabled = setupChanges.remove(setting) ?: continue
-            if (enabled == setupPermissionEnabled(setting)) continue
+            val enabled = setupChanges[setting] ?: continue
+            if (enabled == setupPermissionEnabled(setting)) {
+                setupChanges.remove(setting)
+                continue
+            }
             val intent = when (setting) {
                 SetupPermission.NOTIFICATIONS -> relayNotificationSettings(enable = enabled)
                 SetupPermission.SCREEN_OFF -> if (enabled) {
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app)
                 } else Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             }
+            setupSettingInFlight = setting
             renderSharing()
             if (runCatching { startActivityForResult(intent, SHARING_SETTINGS) }.isSuccess) return
             val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
             if (runCatching { startActivityForResult(fallback, SHARING_SETTINGS) }.isSuccess) return
-            sharingDenied = true
+            finishSetupSetting()
         }
-        val continueGuide = sharingRequestFromGuide == true && !sharingDenied &&
+        val continueGuide = sharingRequestFromGuide == true && !sharingDenied && !setupNotApplied &&
             detail == Detail.GUIDE && step == Step.SHARING
         sharingRequestFromGuide = null
         refreshSharing()
@@ -2330,7 +2362,10 @@ class MainActivity : AppCompatActivity() {
                 showLinkIssue(R.string.s_ui_bluetooth_off)
             }
         }
-        if (requestCode == SHARING_SETTINGS && sharingRequestFromGuide != null) applyNextSetupPermission()
+        if (requestCode == SHARING_SETTINGS && sharingRequestFromGuide != null) {
+            finishSetupSetting()
+            applyNextSetupPermission()
+        }
     }
 
     private fun chooseDefaultSim() {

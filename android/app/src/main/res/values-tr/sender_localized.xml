@@ -192,4 +192,6 @@
     <string name="s_audio_requires_android_13">İki yönlü arama sesi aktarımı için Android 13 veya üzeri ve uyumlu bir gönderen telefon gerekir. Aramaları alıcı telefondan yönetebilirsiniz ve ses bu telefonda kalır.</string>
     <string name="s_call_history">Arama geçmişi</string>
     <string name="s_share_call_history">Son 100 Android aramasını bağlı alıcılarla paylaşın.</string>
+    <string name="s_relay_open_call_audio">Arama sesi denetimleri</string>
+    <string name="s_android_setting_unchanged">Android ayarı değişmedi.</string>
 </resources>
