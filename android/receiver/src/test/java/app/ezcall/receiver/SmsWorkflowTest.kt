@@ -7,6 +7,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmsWorkflowTest {
+    @Test fun inboxSearchFindsOlderTextAndLocalizedPhoneNumbers() {
+        val latest = ReceivedSms("latest", "+1 (202) 555-0101", "See you soon", 200, "in")
+        val older = latest.copy(id = "older", body = "Bring the project deck", date = 100)
+        val thread = listOf(latest, older)
+        assertEquals(older, matchingSms(thread, "Layla Rahimi", "PROJECT DECK"))
+        assertEquals(latest, matchingSms(thread, "Layla Rahimi", "۲۰۲۵۵۵"))
+        assertEquals(latest, matchingSms(thread, "Layla Rahimi", "rahimi"))
+        assertNull(matchingSms(thread, "Layla Rahimi", "call 202"))
+    }
+
+    @Test fun archiveAndPinRoundTripAndDefaultToEmptyForOldData() {
+        val updated = SmsLocal(pinned = setOf("+12025550101"), archived = setOf("+12025550102"))
+        assertEquals(updated, SmsLocal.decode(updated.encode()))
+        assertEquals(SmsLocal(), SmsLocal.decode(org.json.JSONObject()))
+    }
+
     @Test fun codesRequireContextAndOneUnambiguousNumber() {
         assertEquals("482013", smsCode("Verification code: 482013"))
         assertEquals("482013", smsCode("کد ورود: ۴۸۲۰۱۳"))

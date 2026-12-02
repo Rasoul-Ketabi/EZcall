@@ -9,9 +9,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SenderGuideTest {
-    @Test fun onlyUnpairedPhonesNeedQrEnrollment() {
-        assertEquals(Step.LINK, Step.afterSharing(paired = false))
-        assertEquals(Step.AUDIO, Step.afterSharing(paired = true))
+    @Test fun startsWithQrOrSharingDependingOnPairing() {
+        assertEquals(Step.LINK, Step.resume(null, paired = false))
+        assertEquals(Step.SHARING, Step.resume(null, paired = true))
     }
 
     @Test fun freshInstallAndUnpairedUpgradeHaveNoSavedSteps() {
@@ -23,15 +23,18 @@ class SenderGuideTest {
         assertEquals(Step.LINK, Step.restore(null, "LINK", false))
         assertEquals(Step.AUDIO, Step.restore(null, "WIRELESS", false))
         assertEquals(Step.AUDIO, Step.restore(null, "AUDIO", false))
-        assertEquals(Step.AUDIO, Step.restore(null, "LINK", true))
+        assertEquals(Step.SHARING, Step.restore(null, "LINK", true))
         assertEquals(Step.AUDIO, Step.restore(null, "done", true))
         assertEquals(Step.AUDIO, Step.restore(null, null, true))
     }
 
     @Test fun savedProgressAndExplicitDismissalSurviveRestart() {
-        for (step in Step.entries) {
+        for (step in listOf(Step.SHARING, Step.AUDIO, Step.CALL_TEST)) {
             assertEquals(step, Step.restore(step.name, "done", true))
         }
+        assertEquals(Step.LINK, Step.restore("LINK", null, false))
+        assertEquals(Step.SHARING, Step.restore("LINK", null, true))
+        assertEquals(Step.LINK, Step.restore("SHARING", null, false))
         assertNull(Step.restore("done", "SHARING", false))
         assertNull(Step.restore("done", "WIRELESS", true))
     }

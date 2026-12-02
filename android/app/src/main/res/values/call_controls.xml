@@ -24,8 +24,8 @@
     <string name="s_native_recent">Recent calls</string>
     <string name="s_native_no_recent">No recent calls.</string>
     <string name="s_native_unknown">Unknown caller</string>
-    <string name="s_native_role_on">ezcall is your default Phone app. Tap to change it in Android Settings.</string>
-    <string name="s_native_role_off">Optional. Make ezcall your default Phone app to share hold, call waiting and call transfer.</string>
+    <string name="s_native_role_on">Default</string>
+    <string name="s_native_role_off">Optional · Hold, waiting &amp; transfer</string>
     <string name="s_native_open">Open dial pad</string>
     <string name="s_native_swap">Swap calls</string>
 </resources>

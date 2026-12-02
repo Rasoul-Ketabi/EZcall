@@ -31,4 +31,19 @@
     <string name="s_ui_guide_image_pairing">دکمهٔ اسکن کد QR در گیرنده</string>
     <string name="s_ui_guide_image_audio">گزینه‌های اشکال‌زدایی بی‌سیم و USB برای صدای تماس</string>
     <string name="s_ui_audio_test">آزمایش صدا</string>
+    <string name="s_audio_connect_receiver">گیرنده را وصل کنید.</string>
+    <string name="s_audio_enable_call_sharing">اشتراک تماس را فعال کنید.</string>
+    <string name="s_audio_calls_ready">گیرنده آمادهٔ تماس است.</string>
+    <string name="s_audio_two_way_required">تماس به صدای دوطرفه نیاز دارد.</string>
+    <string name="s_audio_restart">راه‌اندازی دوبارهٔ صدا</string>
+    <string name="s_audio_handset_only">صدا فقط روی این گوشی</string>
+    <string name="s_sharing_advanced">پیشرفته</string>
+    <string name="s_permission_needed_short">مجوز لازم است</string>
+    <string name="s_phone_app_optional">نگه‌داشتن، انتظار و انتقال تماس</string>
+    <string name="s_call_alerts_required">اعلان تماس لازم است</string>
+    <string name="s_open_on_receiver">ezcall را روی گیرنده باز کنید.</string>
+    <string name="s_reconnect_receiver">اتصال دوباره به %1$s</string>
+    <string name="s_guide_choose_access">موارد اشتراک را انتخاب کنید.</string>
+    <string name="s_guide_skip_audio">رد کردن صدای تماس</string>
+    <string name="s_audio_unsupported_short">صدای دوطرفه به اندروید ۱۳ به‌بالا نیاز دارد.</string>
 </resources>

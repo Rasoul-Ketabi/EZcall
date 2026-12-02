@@ -2,23 +2,29 @@ package app.ezcall.receiver
 
 import android.graphics.drawable.GradientDrawable
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.text.InputType
+import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ArrayAdapter
-import android.widget.AutoCompleteTextView
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import app.ezcall.android.PairKey
 import app.ezcall.android.Wire
@@ -28,7 +34,6 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -41,9 +46,21 @@ internal class ConversationActivity : AppCompatActivity() {
     private var seenThreadMessages = emptySet<String>()
     private var contactName: String? = null
     private var requestedMessage: String? = null
+    private var searchQuery = ""
+    private var searchIndex = 0
+    private var highlightedMessage: String? = null
+    private lateinit var searchBack: OnBackPressedCallback
+    private lateinit var searchPanel: LinearLayout
+    private lateinit var searchField: TextInputLayout
+    private lateinit var searchPosition: TextView
+    private lateinit var searchPrevious: ImageButton
+    private lateinit var searchNext: ImageButton
+    private lateinit var searchAction: MenuItem
+    private lateinit var threadMenu: MenuItem
     private lateinit var toolbar: MaterialToolbar
-    private lateinit var recipient: AutoCompleteTextView
+    private lateinit var recipient: TextInputEditText
     private lateinit var recipientField: TextInputLayout
+    private lateinit var recipientChoices: LinearLayout
     private lateinit var composer: TextInputEditText
     private lateinit var messageField: TextInputLayout
     private lateinit var send: MaterialButton
@@ -56,6 +73,7 @@ internal class ConversationActivity : AppCompatActivity() {
     private var historyPage = 0
     private var lastRange: Pair<Int, Int>? = null
     private var lastContacts: List<ReceivedContact>? = null
+    private var lastRecipientQuery: String? = null
     private var lastClock24Hour: Boolean? = null
     private var lastStars = emptySet<String>()
 
@@ -74,6 +92,8 @@ internal class ConversationActivity : AppCompatActivity() {
         contactName = savedInstanceState?.getString("contactName") ?: intent.getStringExtra("name")
         requestedMessage = if (savedInstanceState == null) intent.getStringExtra("messageID")
             else savedInstanceState.getString("messageID")
+        searchQuery = savedInstanceState?.getString("searchQuery").orEmpty()
+        searchIndex = savedInstanceState?.getInt("searchIndex") ?: 0
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isNavigationBarContrastEnforced = false
         val root = column().apply { setBackgroundColor(tone(M.attr.colorSurface)) }
@@ -86,37 +106,72 @@ internal class ConversationActivity : AppCompatActivity() {
         toolbar = MaterialToolbar(this).apply {
             setNavigationIcon(R.drawable.receiver_back)
             setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
-            setNavigationOnClickListener { finish() }
+            setNavigationOnClickListener { if (searchPanel.isVisible) closeSearch() else finish() }
         }
-        toolbar.menu.add(R.string.sms_options).setOnMenuItemClickListener { showThreadActions(); true }
+        searchAction = toolbar.menu.add(R.string.sms_search_thread).setIcon(R.drawable.receiver_search).apply {
+            iconTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurface))
+            setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setOnMenuItemClickListener { openSearch(); true }
+        }
+        threadMenu = toolbar.menu.add(R.string.sms_options).setOnMenuItemClickListener { showThreadActions(); true }
         root.addView(toolbar)
-        recipientField = TextInputLayout(this, null, M.attr.textInputOutlinedStyle).apply {
-            hint = getString(R.string.r_recipient)
-            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+        searchPanel = column().apply {
+            setPaddingRelative(dp(16), 0, dp(16), 0)
+            searchField = directorySearch(R.string.sms_search_thread, searchQuery) {
+                searchQuery = it
+                searchIndex = 0
+                render()
+            }
+            addView(searchField, LinearLayout.LayoutParams(-1, -2))
+            addView(LinearLayout(this@ConversationActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                searchPosition = TextView(this@ConversationActivity).apply {
+                    setTextAppearance(R.style.TextAppearance_ezcall_BodyMedium)
+                    setTextColor(tone(M.attr.colorOnSurfaceVariant))
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                    setPaddingRelative(dp(8), 0, 0, 0)
+                }
+                addView(searchPosition, LinearLayout.LayoutParams(0, -2, 1f))
+                searchPrevious = searchStep(R.string.sms_search_previous, -1)
+                searchNext = searchStep(R.string.sms_search_next, 1)
+                addView(searchPrevious, LinearLayout.LayoutParams(dp(48), dp(48)))
+                addView(searchNext, LinearLayout.LayoutParams(dp(48), dp(48)))
+            }, LinearLayout.LayoutParams(-1, -2))
+            isVisible = savedInstanceState?.getBoolean("searchOpen") == true
         }
-        recipient = MaterialAutoCompleteTextView(recipientField.context).apply {
-            threshold = 1
+        root.addView(searchPanel, LinearLayout.LayoutParams(-1, -2))
+        searchBack = object : OnBackPressedCallback(searchPanel.isVisible) {
+            override fun handleOnBackPressed() = closeSearch()
+        }
+        onBackPressedDispatcher.addCallback(this, searchBack)
+        recipientField = TextInputLayout(this).apply {
+            isHintEnabled = false
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
+            boxBackgroundColor = tone(M.attr.colorSurfaceContainerHigh)
+            boxStrokeWidth = 0
+            boxStrokeWidthFocused = 0
+            val corner = dp(26).toFloat()
+            setBoxCornerRadii(corner, corner, corner, corner)
+            setStartIconDrawable(R.drawable.ic_contacts)
+            setStartIconTintList(ColorStateList.valueOf(tone(M.attr.colorOnSurfaceVariant)))
+            endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
+        }
+        recipient = TextInputEditText(recipientField.context).apply {
+            hint = getString(R.string.r_recipient)
+            setHintTextColor(tone(M.attr.colorOnSurfaceVariant))
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
             imeOptions = EditorInfo.IME_ACTION_NEXT
-            minHeight = dp(48)
+            minHeight = dp(56)
             background = null
             setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
             setText(savedInstanceState?.getString("recipient"))
-            setOnItemClickListener { adapterView, _, position, _ ->
-                val contact = adapterView.getItemAtPosition(position) as ContactNumber
-                address = contact.number
-                contactName = contact.name.takeIf(String::isNotBlank)
-                setText(contact.number, false)
-                render()
-                composer.requestFocus()
-                getSystemService(InputMethodManager::class.java).showSoftInput(composer, InputMethodManager.SHOW_IMPLICIT)
-            }
             setOnEditorActionListener { _, action, _ ->
                 if (action != EditorInfo.IME_ACTION_NEXT) false
                 else {
-                    dismissDropDown()
-                    composer.requestFocus()
+                    val number = smsRecipient(text?.toString().orEmpty())
+                    if (number == null) recipientField.error = getString(R.string.r_enter_number)
+                    else selectRecipient(number)
                     true
                 }
             }
@@ -145,10 +200,14 @@ internal class ConversationActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
+        recipientChoices = column().apply {
+            setPaddingRelative(dp(20), dp(20), dp(20), dp(12))
+        }
         scroll = ScrollView(this).apply {
             isFillViewport = true
             addView(column().apply {
                 gravity = Gravity.BOTTOM
+                addView(recipientChoices, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
                 addView(bubbles, LinearLayout.LayoutParams(-1, -2))
             })
@@ -164,6 +223,8 @@ internal class ConversationActivity : AppCompatActivity() {
         root.addView(availability, margins(-1, -2))
         simPicker = SimPicker(this, calls = false, changed = ::updateSend).apply {
             selected = savedInstanceState?.getInt("sim", -1)?.takeIf { it >= 0 }
+            setIconResource(R.drawable.tools_sim)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
         }
         root.addView(simPicker, margins(-1, -2))
         val stacked = resources.configuration.fontScale >= 1.3f || resources.configuration.screenWidthDp < 360
@@ -181,7 +242,8 @@ internal class ConversationActivity : AppCompatActivity() {
             minHeight = dp(48)
             background = bubble(M.attr.colorSurfaceContainer)
             hint = getString(R.string.r_text_message)
-            setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
+            setHintTextColor(tone(M.attr.colorOnSurfaceVariant))
+            setPaddingRelative(dp(16), dp(14), dp(16), dp(14))
             setText(savedInstanceState?.getString("draft") ?: intent.getStringExtra("draft").orEmpty())
             setSelection(length())
         }
@@ -197,18 +259,23 @@ internal class ConversationActivity : AppCompatActivity() {
             insetTop = 0
             insetBottom = 0
             cornerRadius = dp(24)
-            iconTint = ColorStateList.valueOf(tone(M.attr.colorOnPrimary))
+            iconTint = ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(tone(M.attr.colorOnSurfaceVariant), tone(M.attr.colorOnPrimary)))
             minHeight = dp(48)
             isAllCaps = false
             setOnClickListener { submit() }
         }
-        bar.addView(send, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+        bar.addView(send, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
             if (stacked) topMargin = dp(4) else marginStart = dp(8)
         })
         root.addView(bar)
         setContentView(root)
         composer.doAfterTextChanged { messageField.error = null; updateSend() }
-        recipient.doAfterTextChanged { recipientField.error = null; updateSend() }
+        recipient.doAfterTextChanged {
+            recipientField.error = null
+            if (address == null) renderRecipientChoices()
+            updateSend()
+        }
         val savedScroll = savedInstanceState?.getInt("historyScroll")?.takeIf { requestedMessage == null }
         render()
         if (savedScroll != null) scroll.post { scroll.scrollTo(0, savedScroll) }
@@ -247,15 +314,152 @@ internal class ConversationActivity : AppCompatActivity() {
         outState.putString("recipient", recipient.text.toString())
         outState.putString("draft", composer.text?.toString().orEmpty())
         outState.putString("messageID", requestedMessage)
+        outState.putBoolean("searchOpen", searchPanel.isVisible)
+        outState.putString("searchQuery", searchQuery)
+        outState.putInt("searchIndex", searchIndex)
         outState.putInt("historyScroll", scroll.scrollY)
         outState.putInt("historyPage", historyPage)
         simPicker.selected?.let { outState.putInt("sim", it) }
     }
 
-    private inner class ContactNumber(val name: String, val number: String) {
-        override fun toString() = if (name.isBlank()) number else "$name  ${receiverNumberDisplay(number)}"
+    private fun searchStep(title: Int, step: Int) = ImageButton(this).apply {
+        setImageResource(R.drawable.receiver_search_up)
+        imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurface))
+        if (step > 0) rotation = 180f
+        setBackgroundResource(android.R.drawable.list_selector_background)
+        contentDescription = getString(title)
+        tooltipText = contentDescription
+        setOnClickListener { searchIndex += step; render() }
     }
 
+    private fun openSearch() {
+        searchPanel.isVisible = true
+        searchBack.isEnabled = true
+        searchField.editText?.let { input ->
+            input.requestFocus()
+            getSystemService(InputMethodManager::class.java).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+        render()
+    }
+
+    private fun closeSearch() {
+        searchPanel.isVisible = false
+        searchBack.isEnabled = false
+        searchField.editText?.let { input ->
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(input.windowToken, 0)
+            input.clearFocus()
+            input.text?.clear()
+        }
+        render()
+    }
+
+    private fun selectRecipient(number: String, name: String? = null) {
+        address = number
+        contactName = name?.takeIf(String::isNotBlank)
+        recipient.setText(number)
+        recipientField.error = null
+        render()
+        composer.requestFocus()
+        getSystemService(InputMethodManager::class.java).showSoftInput(composer, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun renderRecipientChoices() {
+        val query = recipient.text?.toString().orEmpty().trim()
+        val contacts = state.data.contacts
+        if (lastContacts === contacts && lastRecipientQuery == query) return
+        lastContacts = contacts
+        lastRecipientQuery = query
+        val candidates = contacts.asSequence().flatMap { contact ->
+            val matchesName = contact.name.contains(query, ignoreCase = true)
+            contact.numbers.asSequence().filter { smsRecipient(it) != null && (matchesName || it.matchesReceiverNumber(query)) }
+                .map { contact.name to it }
+        }.take(12).toList()
+        val number = smsRecipient(query)
+        val manual = number?.takeUnless { value -> candidates.any { smsRecipient(it.second) == value } }
+        recipientChoices.removeAllViews()
+        if (manual != null) recipientChoices.addView(recipientRow(getString(R.string.r_use_recipient_number), manual, manual = true) {
+            selectRecipient(manual)
+        })
+        if (candidates.isNotEmpty()) {
+            recipientChoices.addView(TextView(this).apply {
+                text = getString(R.string.ez_contacts)
+                setTextAppearance(R.style.TextAppearance_ezcall_TitleSmall)
+                setTextColor(tone(M.attr.colorOnSurfaceVariant))
+                setPaddingRelative(dp(8), dp(if (manual == null) 0 else 12), dp(8), dp(6))
+                isAccessibilityHeading = true
+            })
+            recipientChoices.addView(column().apply {
+                background = bubble(M.attr.colorSurfaceContainerLow)
+                clipToOutline = true
+                candidates.forEach { (name, value) ->
+                    addView(recipientRow(name, value) { selectRecipient(value, name) })
+                }
+            })
+        } else if (manual == null) {
+            recipientChoices.addView(column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPaddingRelative(dp(12), dp(32), dp(12), dp(16))
+                addView(ImageView(this@ConversationActivity).apply {
+                    setImageResource(R.drawable.receiver_compose)
+                    imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnPrimaryContainer))
+                    background = bubble(M.attr.colorPrimaryContainer)
+                    setPadding(dp(16), dp(16), dp(16), dp(16))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(dp(56), dp(56)))
+                addView(TextView(this@ConversationActivity).apply {
+                    setText(if (query.isBlank()) R.string.r_compose_empty else R.string.r_contact_no_matches)
+                    setTextAppearance(R.style.TextAppearance_ezcall_TitleLarge)
+                    setTextColor(tone(M.attr.colorOnSurface))
+                    gravity = Gravity.CENTER
+                    setPaddingRelative(0, dp(12), 0, 0)
+                    isAccessibilityHeading = true
+                })
+                addView(TextView(this@ConversationActivity).apply {
+                    setText(R.string.r_compose_empty_detail)
+                    setTextAppearance(R.style.TextAppearance_ezcall_BodyMedium)
+                    setTextColor(tone(M.attr.colorOnSurfaceVariant))
+                    gravity = Gravity.CENTER
+                    setPaddingRelative(0, dp(6), 0, 0)
+                })
+            })
+        }
+        scroll.scrollTo(0, 0)
+    }
+
+    private fun recipientRow(name: String, number: String, manual: Boolean = false, action: () -> Unit) =
+        LinearLayout(this).apply {
+            minimumHeight = dp(62)
+            gravity = Gravity.CENTER_VERTICAL
+            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+            val mask = bubble(M.attr.colorSurface).apply { setColor(Color.WHITE) }
+            background = RippleDrawable(ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(tone(M.attr.colorOnSurface), 30)
+            ), if (manual) bubble(M.attr.colorSurfaceContainerLow) else null, mask)
+            setOnClickListener { action() }
+            isFocusable = true
+            isScreenReaderFocusable = true
+            addView(ImageView(this@ConversationActivity).apply {
+                setImageResource(if (manual) R.drawable.ic_sms else R.drawable.ic_contacts)
+                imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnPrimaryContainer))
+                background = bubble(M.attr.colorPrimaryContainer)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+            addView(column().apply {
+                if (name.isNotBlank()) addView(TextView(this@ConversationActivity).apply {
+                    text = name
+                    setTextAppearance(R.style.TextAppearance_ezcall_TitleSmall)
+                    setTextColor(tone(M.attr.colorOnSurface))
+                    ellipsize = TextUtils.TruncateAt.END
+                    maxLines = 1
+                })
+                addView(TextView(this@ConversationActivity).apply {
+                    text = receiverNumberDisplay(number)
+                    setTextAppearance(R.style.TextAppearance_ezcall_BodyMedium)
+                    setTextColor(tone(M.attr.colorOnSurfaceVariant))
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
     private fun chooseSmsAction(title: Int, actions: List<Pair<Int, () -> Unit>>) {
         if (actions.isEmpty()) return
         MaterialAlertDialogBuilder(this).setTitle(title)
@@ -379,10 +583,9 @@ internal class ConversationActivity : AppCompatActivity() {
 
     private fun updateSend() {
         simPicker.render(state.connected && state.canSendSms && !state.pendingSms)
+        val number = smsRecipient(address ?: recipient.text.toString())
         send.isEnabled = state.connected && state.canSendSms && !state.pendingSms && !composer.text.isNullOrBlank() &&
-            simPicker.canUse && (address ?: recipient.text.toString()).isNotBlank() &&
-            (address == null || smsRecipient(address.orEmpty()) != null &&
-                conversationKey(address.orEmpty(), state.data.country) !in state.data.smsLocal.blocked)
+            simPicker.canUse && number != null && conversationKey(number, state.data.country) !in state.data.smsLocal.blocked
     }
 
     private fun render() {
@@ -397,7 +600,20 @@ internal class ConversationActivity : AppCompatActivity() {
         }
         presentRingingCall()
         val target = address
+        searchAction.isVisible = target != null && !searchPanel.isVisible
+        threadMenu.isVisible = target != null || state.canScheduleSms
         recipientField.visibility = if (target == null) View.VISIBLE else View.GONE
+        recipientChoices.isVisible = target == null
+        if (target == null) renderRecipientChoices()
+        val sendLabel = if (target == null && resources.configuration.screenWidthDp >= 360 &&
+            resources.configuration.fontScale < 1.3f) getString(R.string.r_send) else ""
+        if (send.text.toString() != sendLabel) {
+            send.text = sendLabel
+            val labelled = sendLabel.isNotEmpty()
+            send.setPaddingRelative(dp(if (labelled) 16 else 0), 0, dp(if (labelled) 16 else 0), 0)
+            send.iconPadding = dp(if (labelled) 8 else 0)
+            send.layoutParams = send.layoutParams.apply { width = if (labelled) -2 else dp(52) }
+        }
         val name = target?.let { contactName ?: state.data.name(it, getString(R.string.r_unknown)) }
         toolbar.title = when {
             name == null -> getString(R.string.r_new_sms)
@@ -407,11 +623,6 @@ internal class ConversationActivity : AppCompatActivity() {
         toolbar.subtitle = target?.let {
             if (it == name || it.isBlank()) getString(R.string.r_sms_via_sender)
             else "${receiverNumberDisplay(it)} · ${getString(R.string.r_sms_via_sender)}"
-        }
-        if (target == null && lastContacts !== state.data.contacts) {
-            lastContacts = state.data.contacts
-            val numbers = state.data.contacts.flatMap { contact -> contact.numbers.map { ContactNumber(contact.name, it) } }
-            recipient.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, numbers))
         }
         val reason = when {
             target != null && conversationKey(target, state.data.country) in state.data.smsLocal.blocked -> R.string.sms_blocked
@@ -438,20 +649,35 @@ internal class ConversationActivity : AppCompatActivity() {
             if (arrived.isNotEmpty()) composer.post { markSmsLocal(arrived, read = true, manual = false) }
         }
         val messages = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
+        val hits = if (searchPanel.isVisible && searchQuery.isNotBlank())
+            messages.filter { it.body.contains(searchQuery, ignoreCase = true) } else emptyList()
+        searchIndex = searchIndex.coerceIn(0, hits.lastIndex.coerceAtLeast(0))
+        val hit = hits.getOrNull(searchIndex)?.id
+        val changedHighlight = hit != highlightedMessage
+        highlightedMessage = hit
+        if (changedHighlight && hit != null) requestedMessage = hit
+        searchPosition.text = when {
+            searchQuery.isBlank() -> ""
+            hits.isEmpty() -> getString(R.string.sms_search_empty)
+            else -> getString(R.string.sms_search_position, searchIndex + 1, hits.size)
+        }
+        searchPrevious.isEnabled = searchIndex > 0
+        searchNext.isEnabled = searchIndex < hits.lastIndex
+        searchPrevious.alpha = if (searchPrevious.isEnabled) 1f else .38f
+        searchNext.alpha = if (searchNext.isEnabled) 1f else .38f
         val lastPage = (messages.size - 1).coerceAtLeast(0) / 100
         val linkedRow = requestedMessage?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
         historyPage = if (linkedRow >= 0) linkedRow / 100 else historyPage.coerceIn(0, lastPage)
         val range = historyPage to lastPage
         val rows = messages.drop(historyPage * 100).take(100).asReversed()
             .map { sms -> sms to state.attempts.find { it.sms.id == sms.id || it.syncedID == sms.id }?.detail }
-        empty.findViewById<TextView>(android.R.id.title).setText(
-            if (target == null) R.string.r_compose_empty else R.string.r_conversation_empty)
-        empty.findViewById<TextView>(android.R.id.summary).setText(
-            if (target == null) R.string.r_compose_empty_detail else R.string.r_conversation_empty_detail)
-        empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        empty.findViewById<TextView>(android.R.id.title).setText(R.string.r_conversation_empty)
+        empty.findViewById<TextView>(android.R.id.summary).setText(R.string.r_conversation_empty_detail)
+        empty.isVisible = target != null && rows.isEmpty()
         val clockContext = phoneClockContext()
         val use24HourClock = DateFormat.is24HourFormat(clockContext)
-        if (lastRows == rows && lastClock24Hour == use24HourClock && lastRange == range && lastStars == state.data.smsLocal.starred) return
+        if (linkedRow < 0 && !changedHighlight && lastRows == rows && lastClock24Hour == use24HourClock &&
+            lastRange == range && lastStars == state.data.smsLocal.starred) return
         lastStars = state.data.smsLocal.starred
         lastClock24Hour = use24HourClock
         lastRange = range
@@ -481,8 +707,17 @@ internal class ConversationActivity : AppCompatActivity() {
             }
             val textBubble = TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_ezcall_BodyLarge)
-                setTextColor(tone(if (outgoing) M.attr.colorOnPrimaryContainer else M.attr.colorOnSurface))
-                background = bubble(if (outgoing) M.attr.colorPrimaryContainer else M.attr.colorSurfaceContainerHigh)
+                val highlighted = sms.id == highlightedMessage
+                setTextColor(tone(when {
+                    highlighted -> M.attr.colorOnPrimary
+                    outgoing -> M.attr.colorOnPrimaryContainer
+                    else -> M.attr.colorOnSurface
+                }))
+                background = bubble(when {
+                    highlighted -> androidx.appcompat.R.attr.colorPrimary
+                    outgoing -> M.attr.colorPrimaryContainer
+                    else -> M.attr.colorSurfaceContainerHigh
+                })
                 setPadding(dp(14), dp(9), dp(14), dp(9))
                 text = sms.body
                 setTextIsSelectable(true)
@@ -528,7 +763,7 @@ internal class ConversationActivity : AppCompatActivity() {
         if (requestedRow != null) {
             requestedMessage = null
             scroll.post { scroll.scrollTo(0, bubbles.top + requestedRow.top) }
-        } else if (atBottom) scroll.post { scroll.scrollTo(0, bubbles.height) }
+        } else if (atBottom && target != null) scroll.post { scroll.scrollTo(0, bubbles.height) }
     }
 
     private fun addHistoryButton(title: Int, step: Int) {

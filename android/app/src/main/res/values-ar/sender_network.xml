@@ -3,6 +3,6 @@
     <string name="s_sender_network_group">الشبكة</string>
     <string name="s_sender_network_allow">الإنترنت</string>
     <string name="s_sender_network_help">يمكن للهاتف المقترن تبديل بيانات الهاتف ونقطة الاتصال وإيقاف Wi-Fi. يلزم تشغيل صوت المكالمات.</string>
-    <string name="s_tools_allow">الأدوات</string>
+    <string name="s_tools_allow">أدوات الهاتف</string>
     <string name="s_radios_allow">الشبكة</string>
 </resources>

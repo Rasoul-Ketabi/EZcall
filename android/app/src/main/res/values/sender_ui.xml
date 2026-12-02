@@ -31,4 +31,19 @@
     <string name="s_ui_guide_image_pairing">Scan QR button in Receiver</string>
     <string name="s_ui_guide_image_audio">Wireless debugging and USB options for call audio</string>
     <string name="s_ui_audio_test">Audio test</string>
+    <string name="s_audio_connect_receiver">Connect a receiver.</string>
+    <string name="s_audio_enable_call_sharing">Enable call sharing.</string>
+    <string name="s_audio_calls_ready">Receiver can make calls.</string>
+    <string name="s_audio_two_way_required">Calls need two-way audio.</string>
+    <string name="s_audio_restart">Restart audio</string>
+    <string name="s_audio_handset_only">Phone audio only</string>
+    <string name="s_sharing_advanced">Advanced</string>
+    <string name="s_permission_needed_short">Permission needed</string>
+    <string name="s_phone_app_optional">Hold, waiting &amp; transfer</string>
+    <string name="s_call_alerts_required">Call alerts required</string>
+    <string name="s_open_on_receiver">Open ezcall on the receiver.</string>
+    <string name="s_reconnect_receiver">Reconnect to %1$s</string>
+    <string name="s_guide_choose_access">Choose what to share.</string>
+    <string name="s_guide_skip_audio">Skip call audio</string>
+    <string name="s_audio_unsupported_short">Two-way audio needs Android 13+.</string>
 </resources>

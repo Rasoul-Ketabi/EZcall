@@ -32,6 +32,7 @@ import android.widget.ArrayAdapter
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -43,6 +44,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
@@ -71,6 +73,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDragHandleView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
@@ -78,6 +81,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.zxing.RGBLuminanceSource
 import java.text.NumberFormat
+import java.text.Collator
 import java.util.Date
 import kotlin.concurrent.thread
 
@@ -117,6 +121,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var dashboardScreen: LinearLayout
     private lateinit var toolbar: MaterialToolbar
     private lateinit var toolbarSettings: ImageButton
+    private lateinit var toolbarBrand: View
     private lateinit var settingsScreen: ScrollView
     private lateinit var settingsContent: LinearLayout
     private lateinit var alertsContent: LinearLayout
@@ -161,11 +166,19 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var pairingTitle: TextView
     private lateinit var callPanel: MaterialCardView
     private lateinit var sectionTitle: TextView
-    private lateinit var smsOptions: MaterialButton
     private var smsFilter = ""
+    private var smsQuery = ""
     private var selectingSms = false
     private val selectedSmsThreads = mutableSetOf<String>()
     private lateinit var contactTools: View
+    private lateinit var messageTools: View
+    private lateinit var contactAll: Chip
+    private lateinit var contactFavorites: Chip
+    private lateinit var messageInbox: Chip
+    private lateinit var messageUnread: Chip
+    private lateinit var messageStarred: Chip
+    private lateinit var messageScope: Chip
+    private lateinit var selectionBack: OnBackPressedCallback
     private var contactQuery = ""
     private var favoriteContactsOnly = false
     private lateinit var createAction: ExtendedFloatingActionButton
@@ -194,7 +207,11 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
     private var micAction: ((Boolean) -> Unit)? = null
-    private var dialDialog: BottomSheetDialog? = null
+    private lateinit var screenContent: FrameLayout
+    private lateinit var dialBack: OnBackPressedCallback
+    private var dialPage: View? = null
+    private var dialUpdate: (() -> Unit)? = null
+    private var dialDraft: (() -> Bundle)? = null
     private var activeTab = Destination.CALLS
     private val scrollPositions = IntArray(Destination.entries.size)
     private val scrollOffsets = IntArray(Destination.entries.size)
@@ -242,6 +259,8 @@ open class ReceiverActivity : AppCompatActivity() {
         pairKey = PairKey(this)
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
         contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
+        smsQuery = savedInstanceState?.getString("smsQuery").orEmpty()
+        smsFilter = savedInstanceState?.getString("smsFilter").orEmpty()
         favoriteContactsOnly = savedInstanceState?.getBoolean("favoriteContactsOnly") == true
         awaitingPair = savedInstanceState?.getBoolean("awaitingPair") == true
         setupAlerts = savedInstanceState?.getBoolean("setupAlerts") == true
@@ -260,6 +279,7 @@ open class ReceiverActivity : AppCompatActivity() {
         root.addView(toolbar)
 
         val content = FrameLayout(this)
+        screenContent = content
         pairingScreen = buildPairingScreen()
         dashboard = buildDashboard(savedInstanceState)
         alertsOpen = savedInstanceState?.getBoolean("alerts") == true
@@ -278,6 +298,14 @@ open class ReceiverActivity : AppCompatActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, settingsBack)
+        selectionBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = endSmsSelection()
+        }
+        onBackPressedDispatcher.addCallback(this, selectionBack)
+        dialBack = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() = closeDial()
+        }
+        onBackPressedDispatcher.addCallback(this, dialBack)
         settingsBack.isEnabled = savedInstanceState?.getBoolean("settings") ?: intent.getBooleanExtra("audioTestReturn", false)
         content.addView(pairingScreen, FrameLayout.LayoutParams(-1, -1))
         content.addView(dashboard, FrameLayout.LayoutParams(-1, -1))
@@ -285,6 +313,9 @@ open class ReceiverActivity : AppCompatActivity() {
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         render()
+        savedInstanceState?.getBundle("dialDraft")?.takeIf { state.paired || pairKey.exists() }?.let {
+            dial(it.getString("initial").orEmpty(), it.getString("contact"), it)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -298,7 +329,7 @@ open class ReceiverActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isNavigationBarContrastEnforced = false
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             val side = dp(((resources.configuration.screenWidthDp - 600) / 2).coerceAtLeast(0))
             view.setPadding(bars.left + side, bars.top, bars.right + side, bars.bottom)
             WindowInsetsCompat.CONSUMED
@@ -326,6 +357,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 setPaddingRelative(dp(14), dp(4), dp(14), dp(4))
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
         }
+        toolbarBrand = brand
         addView(brand, Toolbar.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         if (this@ReceiverActivity !is IncomingCallActivity) {
             toolbarSettings = iconButton(R.drawable.ic_settings, getString(R.string.ez_settings)) { showSettings(true) }.apply {
@@ -335,6 +367,33 @@ open class ReceiverActivity : AppCompatActivity() {
                 actionView = toolbarSettings
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
+            menu.add(DIRECTORY_MENU, DIRECTORY_SYNC, 0, R.string.r_sync).setOnMenuItemClickListener {
+                ReceiverService.current?.sync()
+                true
+            }
+            menu.add(DIRECTORY_MENU, DIRECTORY_SMS, 1, R.string.sms_options).setOnMenuItemClickListener {
+                smsOptions()
+                true
+            }
+            menu.add(DIRECTORY_MENU, DIRECTORY_READ, 2, R.string.sms_mark_all_read).setOnMenuItemClickListener {
+                val data = state.data
+                markSmsLocal(data.messages.filter { data.smsLocal.unread(it) &&
+                    conversationKey(it.address, data.country) !in data.smsLocal.blocked }.mapTo(mutableSetOf()) { it.id }, true)
+                true
+            }
+            menu.add(DIRECTORY_MENU, DIRECTORY_ARCHIVED, 3, R.string.sms_archived).setOnMenuItemClickListener {
+                setSmsFilter("archived")
+                true
+            }
+            menu.add(DIRECTORY_MENU, DIRECTORY_BLOCKED, 4, R.string.sms_blocked).setOnMenuItemClickListener {
+                setSmsFilter("blocked")
+                true
+            }
+            menu.add(DIRECTORY_MENU, DIRECTORY_SETTINGS, 5, R.string.ez_settings).setOnMenuItemClickListener {
+                showSettings(true)
+                true
+            }
+            menu.setGroupVisible(DIRECTORY_MENU, false)
         }
     }
 
@@ -343,6 +402,7 @@ open class ReceiverActivity : AppCompatActivity() {
         alertsOpen = false
         audioTestOpen = false
         if (show) {
+            closeDial()
             settingsScreen.scrollTo(0, 0)
         }
         settingsBack.isEnabled = show
@@ -412,12 +472,6 @@ open class ReceiverActivity : AppCompatActivity() {
         val header = column().apply { setPaddingRelative(dp(24), dp(8), dp(24), 0) }
         sectionTitle = heading("", R.style.TextAppearance_ezcall_HeadlineLarge)
         header.addView(sectionTitle, fullWidth(bottom = 12))
-        smsOptions = MaterialButton(this@ReceiverActivity, null, MaterialR.attr.materialButtonOutlinedStyle).apply {
-            isAllCaps = false
-            minimumHeight = dp(48)
-            setOnClickListener { smsOptions() }
-        }
-        header.addView(smsOptions, fullWidth(bottom = 8))
         callPanel = card(24)
         header.addView(callPanel, fullWidth(bottom = 12))
 
@@ -447,28 +501,24 @@ open class ReceiverActivity : AppCompatActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         header.addView(featureStatus, fullWidth(bottom = 8))
-        contactTools = column().apply {
-            addView(contactField(getString(R.string.r_contact_search), InputType.TYPE_CLASS_TEXT).apply {
-                editText?.apply {
-                    setSingleLine()
-                    setText(contactQuery)
-                    doAfterTextChanged {
-                        contactQuery = it.toString().trim()
-                        renderRows()
-                    }
-                }
-            }, fullWidth())
-            addView(MaterialSwitch(this@ReceiverActivity).apply {
-                setText(R.string.r_contact_favorites)
-                isChecked = favoriteContactsOnly
-                minimumHeight = dp(48)
-                setOnCheckedChangeListener { _, checked ->
-                    favoriteContactsOnly = checked
-                    renderRows()
-                }
-            }, fullWidth(bottom = 8))
+        contactTools = directoryTools(R.string.r_contact_search, contactQuery, { contactQuery = it }) {
+            contactAll = directoryChip(R.string.r_contact_all) { favoriteContactsOnly = false; updateDirectoryFilters() }
+            contactFavorites = directoryChip(R.string.r_contact_favorites) { favoriteContactsOnly = true; updateDirectoryFilters() }
+            addView(contactAll)
+            addView(contactFavorites, chipSpacing())
         }
-        header.addView(contactTools, fullWidth())
+        messageTools = directoryTools(R.string.sms_search, smsQuery, { smsQuery = it }) {
+            messageInbox = directoryChip(R.string.sms_inbox) { setSmsFilter("") }
+            messageUnread = directoryChip(R.string.sms_unread) { setSmsFilter("unread") }
+            messageStarred = directoryChip(R.string.sms_starred) { setSmsFilter("starred") }
+            messageScope = directoryChip(R.string.sms_options) { smsOptions() }
+            addView(messageInbox)
+            addView(messageUnread, chipSpacing())
+            addView(messageStarred, chipSpacing())
+            addView(messageScope, chipSpacing())
+        }
+        addView(contactTools, fullWidth())
+        addView(messageTools, fullWidth())
         emptyPanel = buildEmptyPanel()
         adapter = Rows()
         list = ListView(this@ReceiverActivity).apply {
@@ -480,6 +530,11 @@ open class ReceiverActivity : AppCompatActivity() {
             addFooterView(emptyPanel, null, false)
             adapter = this@ReceiverActivity.adapter
             setOnItemClickListener { parent, _, position, _ -> (parent.getItemAtPosition(position) as? Row)?.open?.invoke() }
+            setOnItemLongClickListener { parent, _, position, _ ->
+                val activate = (parent.getItemAtPosition(position) as? Row)?.longPress
+                activate?.invoke()
+                activate != null
+            }
         }
         content.addView(list, FrameLayout.LayoutParams(-1, -1))
 
@@ -524,6 +579,12 @@ open class ReceiverActivity : AppCompatActivity() {
             selectedItemId = activeTab.ordinal + 1
             setOnItemSelectedListener { target ->
                 storeScrollPosition()
+                currentFocus?.let { focused ->
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java).hideSoftInputFromWindow(focused.windowToken, 0)
+                    focused.clearFocus()
+                }
+                selectingSms = false
+                selectedSmsThreads.clear()
                 activeTab = Destination.entries[target.itemId - 1]
                 render()
                 list.adapter = this@ReceiverActivity.adapter
@@ -551,6 +612,99 @@ open class ReceiverActivity : AppCompatActivity() {
         emptyDetail = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant)
             .apply { gravity = Gravity.CENTER }
         addView(emptyDetail, fullWidth(top = 10))
+    }
+
+    private fun directoryTools(hint: Int, query: String, changed: (String) -> Unit, filters: LinearLayout.() -> Unit) =
+        column().apply {
+            setPaddingRelative(dp(20), 0, dp(20), dp(6))
+            addView(directorySearch(hint, query) {
+                changed(it)
+                renderRows()
+                list.setSelection(0)
+            }, fullWidth())
+            addView(HorizontalScrollView(this@ReceiverActivity).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row().apply(filters), FrameLayout.LayoutParams(-2, -2))
+            }, fullWidth(top = 4))
+        }
+
+    private fun directoryChip(title: Int, click: () -> Unit) =
+        Chip(this, null, MaterialR.attr.chipStyle).apply {
+            setText(title)
+            isCheckable = true
+            isCheckedIconVisible = false
+            setEnsureMinTouchTargetSize(true)
+            val checked = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            chipBackgroundColor = ColorStateList(checked, intArrayOf(
+                color(MaterialR.attr.colorSecondaryContainer), color(MaterialR.attr.colorSurface)
+            ))
+            setTextColor(ColorStateList(checked, intArrayOf(
+                color(MaterialR.attr.colorOnSecondaryContainer), color(MaterialR.attr.colorOnSurfaceVariant)
+            )))
+            chipStrokeColor = ColorStateList(checked, intArrayOf(Color.TRANSPARENT, color(MaterialR.attr.colorOutlineVariant)))
+            chipStrokeWidth = dp(1).toFloat()
+            shapeAppearanceModel = shapeAppearanceModel.toBuilder().setAllCornerSizes(dp(18).toFloat()).build()
+            setOnClickListener { click() }
+        }
+
+    private fun chipSpacing() = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) }
+
+    private fun setSmsFilter(value: String) {
+        smsFilter = value
+        updateDirectoryFilters()
+    }
+
+    private fun updateDirectoryFilters() {
+        renderRows()
+        list.setSelection(0)
+    }
+
+    private fun renderDirectoryTools() {
+        val contacts = activeTab == Destination.CONTACTS
+        val messages = activeTab == Destination.MESSAGES
+        val open = !settingsBack.isEnabled && (contacts || messages)
+        val selected = open && messages && selectingSms
+        toolbarBrand.isVisible = !open
+        toolbar.title = when {
+            selected -> resources.getQuantityString(R.plurals.sms_selection_count, selectedSmsThreads.size, selectedSmsThreads.size)
+            open -> getString(activeTab.title)
+            else -> null
+        }
+        toolbar.menu.setGroupVisible(0, !open && !settingsBack.isEnabled)
+        toolbar.menu.setGroupVisible(DIRECTORY_MENU, open)
+        toolbar.menu.findItem(DIRECTORY_SYNC).apply {
+            isVisible = open && state.connected && !selected
+            isEnabled = !state.syncing
+        }
+        toolbar.menu.findItem(DIRECTORY_SMS).apply {
+            isVisible = open && messages
+            setTitle(if (selected) R.string.sms_manage_selected else R.string.sms_options)
+        }
+        toolbar.menu.findItem(DIRECTORY_READ).isVisible = open && messages && !selected
+        toolbar.menu.findItem(DIRECTORY_ARCHIVED).isVisible = open && messages && !selected
+        toolbar.menu.findItem(DIRECTORY_BLOCKED).isVisible = open && messages && !selected
+        toolbar.menu.findItem(DIRECTORY_SETTINGS).isVisible = open && !selected
+        selectionBack.isEnabled = selected
+        if (selected) {
+            toolbar.setNavigationIcon(R.drawable.ic_close)
+            toolbar.setNavigationContentDescription(R.string.sms_done)
+            toolbar.setNavigationOnClickListener { endSmsSelection() }
+        } else if (!settingsBack.isEnabled) toolbar.navigationIcon = null
+        sectionTitle.isVisible = !contacts && !messages
+        contactTools.isVisible = contacts
+        messageTools.isVisible = messages && !selectingSms
+        contactAll.isChecked = !favoriteContactsOnly
+        contactFavorites.isChecked = favoriteContactsOnly
+        messageInbox.isChecked = smsFilter.isEmpty()
+        messageUnread.isChecked = smsFilter == "unread"
+        messageStarred.isChecked = smsFilter == "starred"
+        messageScope.isVisible = !messageInbox.isChecked && !messageUnread.isChecked && !messageStarred.isChecked
+        messageScope.isChecked = messageScope.isVisible
+        messageScope.text = when (smsFilter) {
+            "blocked" -> getString(R.string.sms_blocked)
+            "archived" -> getString(R.string.sms_archived)
+            else -> smsFilter.removePrefix("folder:")
+        }
     }
 
     override fun onStart() {
@@ -606,6 +760,9 @@ open class ReceiverActivity : AppCompatActivity() {
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
         outState.putString("contactQuery", contactQuery)
+        outState.putString("smsQuery", smsQuery)
+        outState.putString("smsFilter", smsFilter)
+        dialDraft?.let { outState.putBundle("dialDraft", it()) }
         outState.putBoolean("favoriteContactsOnly", favoriteContactsOnly)
         outState.putIntArray("scrollPositions", scrollPositions)
         outState.putIntArray("scrollOffsets", scrollOffsets)
@@ -648,11 +805,12 @@ open class ReceiverActivity : AppCompatActivity() {
             return
         }
         val paired = state.paired || pairKey.exists()
+        if (!paired) closeDial()
         val settingsOpen = settingsBack.isEnabled
         if (state.inCall != null || state.pendingCall) support.dismissReminder()
         settingsScreen.visibility = visible(settingsOpen)
         pairingScreen.visibility = visible(!settingsOpen && !paired)
-        dashboard.visibility = visible(!settingsOpen && paired)
+        dashboard.visibility = visible(!settingsOpen && paired && dialPage == null)
         val pairScreenVisible = !settingsOpen && !paired
         dashboardScreen.setBackgroundColor(if (pairScreenVisible) getColor(R.color.ezcall_pairing_hero)
             else color(android.R.attr.colorBackground))
@@ -669,8 +827,7 @@ open class ReceiverActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = lightBars
             isAppearanceLightNavigationBars = lightBars
         }
-        toolbar.menu.setGroupVisible(0, !settingsOpen)
-        if (settingsOpen && toolbar.navigationIcon == null) {
+        if (settingsOpen) {
             toolbar.setNavigationIcon(R.drawable.receiver_back)
             toolbar.setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
             toolbar.setNavigationOnClickListener { settingsBack.handleOnBackPressed() }
@@ -687,13 +844,19 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         if (settingsOpen) renderSettings(paired)
         if (!paired) {
+            toolbarBrand.isVisible = true
+            toolbar.title = null
+            toolbar.menu.setGroupVisible(0, !settingsOpen)
+            toolbar.menu.setGroupVisible(DIRECTORY_MENU, false)
+            selectionBack.isEnabled = false
             renderPairing()
             return
         }
         renderConnection()
         renderCall()
+        dialUpdate?.invoke()
 
-        smsOptions.isVisible = activeTab == Destination.MESSAGES
+        renderDirectoryTools()
         val action = when (activeTab) {
             Destination.MESSAGES -> R.string.r_new_sms
             Destination.CALLS -> R.string.r_new_call
@@ -708,12 +871,22 @@ open class ReceiverActivity : AppCompatActivity() {
             activeTab == Destination.MESSAGES && !state.canSendSms -> R.string.r_sms_needs_permission
             else -> 0
         }
-        createAction.visibility = visible(action != 0 && state.connected && (activeTab != Destination.CALLS || state.inCall == null))
+        createAction.visibility = visible(action != 0 && state.connected && (activeTab != Destination.CALLS || state.inCall == null) &&
+            (activeTab != Destination.MESSAGES || !selectingSms))
         createAction.isEnabled = action != 0 && (activeTab != Destination.CONTACTS || !state.contactPending)
-        contactTools.isVisible = activeTab == Destination.CONTACTS
-        if (action != 0 && createAction.text != getString(action)) {
-            createAction.setText(action)
-            createAction.setIconResource(activeTab.icon)
+        if (action != 0) {
+            val iconOnly = activeTab == Destination.CONTACTS && floatDashboardAction
+            createAction.contentDescription = getString(action)
+            val label = getString(action)
+            if (createAction.text != label || createAction.icon == null) {
+                createAction.updateText(label)
+                createAction.setIconResource(when (activeTab) {
+                    Destination.CONTACTS -> R.drawable.receiver_plus
+                    Destination.MESSAGES -> R.drawable.receiver_compose
+                    Destination.CALLS -> activeTab.icon
+                })
+                if (iconOnly) createAction.shrink() else createAction.extend()
+            }
         }
         updateListPadding()
         featureStatus.isVisible = createAction.isVisible && reason != 0
@@ -721,6 +894,7 @@ open class ReceiverActivity : AppCompatActivity() {
         emptyDetail.updateText(getString(when {
             activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly) ->
                 R.string.r_contact_no_matches_detail
+            activeTab == Destination.MESSAGES && (smsFilter.isNotEmpty() || smsQuery.isNotEmpty()) -> R.string.sms_search_empty_detail
             state.syncing && activeTab != Destination.CALLS -> R.string.r_sync_progress
             else -> activeTab.emptyDetail
         }))
@@ -874,7 +1048,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val callContents = listOf(call, name, state.pendingCall, state.canControlCurrentCall, callDetail,
             state.microphoneOffered, state.microphoneAvailable, state.microphoneLive, checklist, locked,
             state.callControls, state.managedCalls)
-        if (this !is IncomingCallActivity) presentRingingCall { dialDialog?.dismiss() }
+        if (this !is IncomingCallActivity) presentRingingCall { closeDial() }
         if (callPanelContents == callContents) return
         callPanelContents = callContents
         callPanel.removeAllViews()
@@ -1204,12 +1378,23 @@ open class ReceiverActivity : AppCompatActivity() {
         if (selectingSms) {
             val ids = state.data.messages.filter { conversationKey(it.address, state.data.country) in selectedSmsThreads }
                 .mapTo(mutableSetOf()) { it.id }
+            val keys = selectedSmsThreads.toSet()
+            val unarchive = keys.isNotEmpty() && keys.all { it in local.archived }
+            val unpin = keys.isNotEmpty() && keys.all { it in local.pinned }
             val actions = if (ids.isEmpty()) listOf(R.string.sms_done) else listOf(
+                if (unpin) R.string.sms_unpin else R.string.sms_pin,
+                if (unarchive) R.string.sms_unarchive else R.string.sms_archive,
                 R.string.sms_mark_read, R.string.sms_mark_unread, R.string.sms_delete, R.string.sms_done
             )
             MaterialAlertDialogBuilder(this).setTitle(R.string.sms_manage_selected)
                 .setItems(actions.map(::getString).toTypedArray()) { _, index ->
                     when (actions[index]) {
+                        R.string.sms_pin, R.string.sms_unpin -> {
+                            saveSmsSelection { it.copy(pinned = if (unpin) it.pinned - keys else it.pinned + keys) }
+                        }
+                        R.string.sms_archive, R.string.sms_unarchive -> {
+                            saveSmsSelection { it.copy(archived = if (unarchive) it.archived - keys else it.archived + keys) }
+                        }
                         R.string.sms_mark_read -> { markSmsLocal(ids, true); endSmsSelection() }
                         R.string.sms_mark_unread -> { markSmsLocal(ids, false); endSmsSelection() }
                         R.string.sms_delete -> MaterialAlertDialogBuilder(this).setMessage(R.string.sms_delete_local)
@@ -1222,16 +1407,17 @@ open class ReceiverActivity : AppCompatActivity() {
             return
         }
         val choices = mutableListOf("" to getString(R.string.sms_inbox), "unread" to getString(R.string.sms_unread),
-            "starred" to getString(R.string.sms_starred), "blocked" to getString(R.string.sms_blocked))
+            "starred" to getString(R.string.sms_starred), "archived" to getString(R.string.sms_archived),
+            "blocked" to getString(R.string.sms_blocked))
         choices += local.folders.values.distinct().sorted().map { ("folder:" + it) to it }
         choices += "#select" to getString(R.string.sms_select_conversations)
         if (state.canScheduleSms || state.schedules != null) choices += "#scheduled" to getString(R.string.sms_scheduled)
         MaterialAlertDialogBuilder(this).setTitle(R.string.sms_options)
             .setItems(choices.map { it.second }.toTypedArray()) { _, index ->
                 when (val choice = choices[index].first) {
-                    "#select" -> { selectingSms = true; renderRows() }
+                    "#select" -> { selectingSms = true; render(); renderRows() }
                     "#scheduled" -> showSmsSchedules()
-                    else -> { smsFilter = choice; renderRows() }
+                    else -> setSmsFilter(choice)
                 }
             }.show()
     }
@@ -1239,7 +1425,13 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun endSmsSelection() {
         selectingSms = false
         selectedSmsThreads.clear()
+        render()
         renderRows()
+    }
+
+    private fun saveSmsSelection(update: (SmsLocal) -> SmsLocal) {
+        if (changeSmsLocal(update)) endSmsSelection()
+        else android.widget.Toast.makeText(this, R.string.sms_changes_failed, android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun scheduleDate(value: Long) = DateUtils.formatDateTime(phoneClockContext(), value,
@@ -1284,50 +1476,10 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private fun renderRows() {
         sectionTitle.text = getString(activeTab.title)
+        renderDirectoryTools()
         val rows = when (activeTab) {
-            Destination.MESSAGES -> {
-                smsOptions.text = getString(if (selectingSms) R.string.sms_manage_selected
-                    else if (smsFilter.isEmpty()) R.string.sms_options else R.string.sms_filter_active)
-                val local = state.data.smsLocal
-                val threads = state.visibleMessages().groupBy { conversationKey(it.address, state.data.country) }
-                threads.mapNotNull { (key, messages) ->
-                    val unread = messages.any(local::unread)
-                    val matches = when (smsFilter) {
-                        "unread" -> unread && key !in local.blocked
-                        "starred" -> messages.any { it.id in local.starred } && key !in local.blocked
-                        "blocked" -> key in local.blocked
-                        "" -> key !in local.blocked && key !in local.folders
-                        else -> local.folders[key] == smsFilter.removePrefix("folder:") && key !in local.blocked
-                    }
-                    if (!matches) return@mapNotNull null
-                    val sms = messages.firstOrNull { smsFilter != "starred" || it.id in local.starred } ?: return@mapNotNull null
-                    val title = state.data.name(sms.address, getString(R.string.r_unknown))
-                    val preview = sms.body.trim().replace('\n', ' ')
-                    val status = when {
-                        key in selectedSmsThreads -> getString(R.string.sms_selected)
-                        unread -> getString(R.string.sms_unread)
-                        else -> date(sms.date)
-                    }
-                    Row(if (title == sms.address) receiverNumberDisplay(title) else title,
-                        if (sms.direction == "out") getString(R.string.r_you_message, preview) else preview,
-                        status, R.drawable.ic_sms) {
-                        if (selectingSms) {
-                            if (!selectedSmsThreads.add(key)) selectedSmsThreads.remove(key)
-                            renderRows()
-                        } else compose(sms.address, title.takeUnless { it == sms.address },
-                            messageID = sms.id.takeIf { smsFilter == "starred" })
-                    }
-                }
-            }
-            Destination.CONTACTS -> state.data.contacts.asSequence().filter { contact ->
-                (!favoriteContactsOnly || contact.favoriteKey in state.data.favoriteContacts) &&
-                    contact.matches(contactQuery)
-            }.sortedByDescending { it.favoriteKey in state.data.favoriteContacts }.map { contact ->
-                val title = contact.name.ifBlank { receiverNumberDisplay(contact.numbers.firstOrNull().orEmpty()) }
-                Row(title, contact.numbers.joinToString(" · ", transform = ::receiverNumberDisplay), "", R.drawable.ic_contacts) {
-                    contactActions(contact)
-                }
-            }.toList()
+            Destination.MESSAGES -> messageRows()
+            Destination.CONTACTS -> contactRows()
             Destination.CALLS -> state.data.calls.map { call ->
                 val title = state.data.name(call.address, getString(R.string.r_unknown))
                 val detail = call.address.takeUnless { it == title || it.isBlank() }?.let(::receiverNumberDisplay).orEmpty()
@@ -1345,13 +1497,13 @@ open class ReceiverActivity : AppCompatActivity() {
             }
         }
         val filtersActive = activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly)
-        val smsFilterActive = activeTab == Destination.MESSAGES && smsFilter.isNotEmpty()
+        val smsFilterActive = activeTab == Destination.MESSAGES && (smsFilter.isNotEmpty() || smsQuery.isNotEmpty())
         emptyTitle.setText(when {
             filtersActive -> R.string.r_contact_no_matches
-            smsFilterActive -> R.string.sms_no_match
+            smsFilterActive -> if (smsQuery.isEmpty()) R.string.sms_no_match else R.string.sms_search_empty
             else -> activeTab.emptyTitle
         })
-        if (smsFilterActive) emptyDetail.text = ""
+        if (smsFilterActive) emptyDetail.setText(R.string.sms_search_empty_detail)
         else emptyDetail.setText(when {
             filtersActive -> R.string.r_contact_no_matches_detail
             activeTab == Destination.CONTACTS && state.syncing -> R.string.r_sync_progress
@@ -1362,6 +1514,65 @@ open class ReceiverActivity : AppCompatActivity() {
         adapter.update(rows)
     }
 
+    private fun contactRows(): List<Row> {
+        val favorites = state.data.favoriteContacts
+        val locale = resources.configuration.locales[0]
+        val collator = Collator.getInstance(locale)
+        return state.data.contacts.asSequence().filter {
+            (!favoriteContactsOnly || it.favoriteKey in favorites) && it.matches(contactQuery)
+        }.sortedWith(compareByDescending<ReceivedContact> { it.favoriteKey in favorites }
+            .thenBy(collator) { it.name.ifBlank { it.numbers.firstOrNull().orEmpty() } })
+            .map { contact ->
+                val favorite = contact.favoriteKey in favorites
+                val letter = contact.name.trim().firstOrNull()?.takeIf(Char::isLetter)?.toString()?.uppercase(locale) ?: "#"
+                Row(contactTitle(contact), contact.numbers.firstOrNull()?.let(::receiverNumberDisplay).orEmpty(), "",
+                    R.drawable.ic_contacts, day = if (favorite) getString(R.string.r_contact_favorites) else letter,
+                    avatar = contact.name) { contactActions(contact) }
+            }.toList()
+    }
+
+    private fun messageRows(): List<Row> {
+        val data = state.data
+        val local = data.smsLocal
+        val threads = state.visibleMessages().groupBy { conversationKey(it.address, data.country) }
+        return threads.entries.sortedByDescending { it.key in local.pinned }.mapNotNull { (key, messages) ->
+            val unread = messages.any(local::unread)
+            val allowed = when {
+                smsFilter == "blocked" -> key in local.blocked
+                key in local.blocked -> false
+                smsFilter == "archived" -> key in local.archived
+                smsFilter == "starred" -> true
+                key in local.archived -> smsQuery.isNotEmpty() && smsFilter.isEmpty()
+                smsFilter == "unread" -> unread
+                smsFilter.isEmpty() -> smsQuery.isNotEmpty() || key !in local.folders
+                else -> local.folders[key] == smsFilter.removePrefix("folder:")
+            }
+            if (!allowed) return@mapNotNull null
+            val candidates = if (smsFilter == "starred") messages.filter { it.id in local.starred } else messages
+            val newest = candidates.firstOrNull() ?: return@mapNotNull null
+            val title = data.name(newest.address, getString(R.string.r_unknown))
+            val sms = if (smsQuery.isEmpty()) newest else matchingSms(candidates, title, smsQuery) ?: return@mapNotNull null
+            val preview = sms.body.trim().replace('\n', ' ')
+            val selected = key in selectedSmsThreads
+            Row(if (title == sms.address) receiverNumberDisplay(title) else title,
+                if (sms.direction == "out") getString(R.string.r_you_message, preview) else preview,
+                date(sms.date), R.drawable.ic_sms, avatar = title.takeUnless { it == sms.address }.orEmpty(),
+                unread = unread, pinned = key in local.pinned, selected = selected,
+                longPress = {
+                    if (!selectingSms) { selectingSms = true; render() }
+                    toggleSmsSelection(key)
+                }) {
+                if (selectingSms) toggleSmsSelection(key)
+                else compose(sms.address, title.takeUnless { it == sms.address },
+                    messageID = sms.id.takeIf { smsFilter == "starred" || smsQuery.isNotEmpty() })
+            }
+        }
+    }
+
+    private fun toggleSmsSelection(key: String) {
+        if (!selectedSmsThreads.add(key)) selectedSmsThreads.remove(key)
+        renderRows()
+    }
 
     private fun buildSettings() = ScrollView(this).apply {
         ViewCompat.setAccessibilityPaneTitle(this, getString(R.string.ez_settings))
@@ -1795,22 +2006,92 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
+    private fun contactTitle(contact: ReceivedContact) =
+        contact.name.ifBlank { contact.numbers.firstOrNull()?.let(::receiverNumberDisplay) ?: getString(R.string.r_unknown) }
+
     private fun contactActions(contact: ReceivedContact) {
-        val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
-            R.string.r_contact_unfavorite else R.string.r_contact_favorite
-        val numbers = contact.numbers.map { number ->
-            receiverNumberDisplay(number) to { numberActions(number, contact.name) }
-        }
-        val actions = numbers + listOf(getString(favorite) to {
-            if (ReceiverService.current?.favoriteContact(contact) != true) {
-                MaterialAlertDialogBuilder(this).setMessage(R.string.r_contact_failed)
-                    .setPositiveButton(android.R.string.ok, null).show()
+        val dialog = BottomSheetDialog(this)
+        val phoneNumbers = contact.numbers.filter { receiverDialNumber(it) != null }
+        val textNumbers = contact.numbers.filter { smsRecipient(it) != null }
+        val name = contact.name.takeIf(String::isNotBlank)
+        fun withNumber(title: Int, numbers: List<String>, action: (String) -> Unit) {
+            if (numbers.size == 1) {
+                dialog.dismiss()
+                action(numbers.single())
+            } else if (numbers.isNotEmpty()) {
+                MaterialAlertDialogBuilder(this).setTitle(title).setItems(numbers.map(::receiverNumberDisplay).toTypedArray()) { _, index ->
+                    dialog.dismiss()
+                    action(numbers[index])
+                }.setNegativeButton(android.R.string.cancel, null).show()
             }
-            Unit
-        }) + listOfNotNull((getString(R.string.r_contact_edit) to { editReceiverContact(contact) })
-            .takeIf { state.canWriteContacts && contact.revision != null && !state.contactPending })
-        MaterialAlertDialogBuilder(this).setTitle(contact.name.ifBlank { getString(R.string.ez_contacts) })
-            .setItems(actions.map { it.first }.toTypedArray()) { _, index -> actions[index].second() }.show()
+        }
+        val content = column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPaddingRelative(dp(24), 0, dp(24), dp(24))
+            addView(BottomSheetDragHandleView(this@ReceiverActivity), fullWidth())
+            addView(iconButton(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material, getString(R.string.r_contact_options)) {}.apply {
+                setOnClickListener {
+                    PopupMenu(this@ReceiverActivity, this).apply {
+                        val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
+                            R.string.r_contact_unfavorite else R.string.r_contact_favorite
+                        menu.add(favorite).setOnMenuItemClickListener {
+                            if (ReceiverService.current?.favoriteContact(contact) != true) {
+                                MaterialAlertDialogBuilder(this@ReceiverActivity).setMessage(R.string.r_contact_failed)
+                                    .setPositiveButton(android.R.string.ok, null).show()
+                            }
+                            true
+                        }
+                        if (state.canWriteContacts && contact.revision != null && !state.contactPending) {
+                            menu.add(R.string.r_contact_edit).setOnMenuItemClickListener {
+                                dialog.dismiss()
+                                editReceiverContact(contact)
+                                true
+                            }
+                        }
+                    }.show()
+                }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.END })
+            addView(FrameLayout(this@ReceiverActivity).apply {
+                background = rounded(color(MaterialR.attr.colorPrimaryContainer), 48)
+                val letters = initials(contact.name)
+                if (letters.isEmpty()) addView(smallIcon(R.drawable.ic_contacts, color(MaterialR.attr.colorOnPrimaryContainer)),
+                    FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+                else addView(label(letters, R.style.TextAppearance_ezcall_HeadlineMedium, MaterialR.attr.colorOnPrimaryContainer)
+                    .apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                    FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(dp(88), dp(88)))
+            addView(heading(contactTitle(contact), R.style.TextAppearance_ezcall_HeadlineSmall)
+                .apply { gravity = Gravity.CENTER }, fullWidth(top = 12))
+            if (phoneNumbers.isNotEmpty() || textNumbers.isNotEmpty()) addView(row().apply {
+                addView(button(getString(R.string.r_call), R.drawable.ic_call) {
+                    withNumber(R.string.r_call, phoneNumbers) { dial(it, name) }
+                }.apply { isEnabled = phoneNumbers.isNotEmpty() }, actionWidth(true))
+                addView(button(getString(R.string.r_messages), R.drawable.ic_sms, secondary = true) {
+                    withNumber(R.string.r_messages, textNumbers) { compose(it, name) }
+                }.apply { isEnabled = textNumbers.isNotEmpty() }, actionWidth())
+            }, fullWidth(top = 16))
+            if (contact.numbers.isNotEmpty()) addView(card(20).apply {
+                setCardBackgroundColor(color(MaterialR.attr.colorSurfaceContainerLow))
+                addView(column().apply {
+                    setPaddingRelative(dp(16), dp(14), dp(8), dp(8))
+                    addView(heading(getString(R.string.r_contact_numbers), R.style.TextAppearance_ezcall_TitleSmall), fullWidth())
+                    contact.numbers.forEach { number ->
+                        addView(row().apply {
+                            minimumHeight = dp(52)
+                            background = ripple(12)
+                            setOnClickListener { dialog.dismiss(); numberActions(number, name) }
+                            addView(label(receiverNumberDisplay(number), R.style.TextAppearance_ezcall_BodyLarge),
+                                LinearLayout.LayoutParams(0, -2, 1f))
+                            addView(smallIcon(R.drawable.receiver_forward, color(MaterialR.attr.colorOnSurfaceVariant)),
+                                LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(8) })
+                        }, fullWidth())
+                    }
+                })
+            }, fullWidth(top = 16))
+        }
+        dialog.setContentView(ScrollView(this).apply { addView(content) })
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.show()
     }
 
     private fun numberActions(number: String, name: String?) {
@@ -1845,20 +2126,39 @@ open class ReceiverActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun dial(initial: String = "", contact: String? = null) {
-        if (dialDialog?.isShowing == true) return
-        val dialog = BottomSheetDialog(this)
-        dialDialog = dialog
-        val pad = column().apply { setPaddingRelative(dp(24), 0, dp(24), dp(16)) }
-        pad.addView(BottomSheetDragHandleView(this), fullWidth())
+    private fun closeDial() {
+        val page = dialPage ?: return
+        screenContent.removeView(page)
+        dialPage = null
+        dialUpdate = null
+        dialDraft = null
+        dialBack.isEnabled = false
+        toolbar.isVisible = true
+        dashboard.isVisible = !settingsBack.isEnabled && (state.paired || pairKey.exists())
+    }
+
+    private fun dial(initial: String = "", contact: String? = null, saved: Bundle? = null) {
+        if (dialPage != null) return
+        val page = column().apply { setBackgroundColor(color(MaterialR.attr.colorSurface)) }
+        page.addView(MaterialToolbar(this).apply {
+            setTitle(R.string.r_new_call)
+            minimumHeight = dp(56)
+            setNavigationIcon(R.drawable.receiver_back)
+            setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
+            setNavigationOnClickListener { closeDial() }
+        }, fullWidth())
+        val pad = column().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val side = dp(((resources.configuration.screenWidthDp.coerceAtMost(600) - 420) / 2).coerceAtLeast(24))
+            setPaddingRelative(side, dp(16), side, dp(24))
+        }
         val title = heading("", R.style.TextAppearance_ezcall_TitleMedium).apply {
             gravity = Gravity.CENTER
         }
-        pad.addView(title, fullWidth())
-        val field = com.google.android.material.textfield.TextInputLayout(this, null, MaterialR.attr.textInputOutlinedStyle).apply {
-            hint = getString(R.string.r_phone_number)
-            boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE
-            isErrorEnabled = false
+        pad.addView(title, fullWidth(bottom = 6))
+        val field = com.google.android.material.textfield.TextInputLayout(this).apply {
+            isHintEnabled = false
+            boxBackgroundMode = com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_NONE
         }
         val input = com.google.android.material.textfield.TextInputEditText(field.context).apply {
             inputType = InputType.TYPE_CLASS_PHONE
@@ -1866,10 +2166,16 @@ open class ReceiverActivity : AppCompatActivity() {
             showSoftInputOnFocus = false
             textDirection = View.TEXT_DIRECTION_LTR
             gravity = Gravity.CENTER
-            textSize = 24f
-            setText(initial)
-            setSelection(length())
+            hint = getString(R.string.r_phone_number)
+            setTextAppearance(R.style.TextAppearance_ezcall_HeadlineMedium)
+            setTextColor(color(MaterialR.attr.colorOnSurface))
+            setHintTextColor(color(MaterialR.attr.colorOnSurfaceVariant))
+            background = null
+            minHeight = dp(80)
+            setPaddingRelative(dp(8), dp(8), dp(8), dp(8))
             filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+            setText(saved?.getString("input") ?: initial)
+            setSelection((saved?.getInt("cursor") ?: length()).coerceIn(0, length()))
         }
         field.addView(input)
         fun edit(key: String) {
@@ -1878,11 +2184,16 @@ open class ReceiverActivity : AppCompatActivity() {
             val from = if (key.isEmpty() && start == end) (start - 1).coerceAtLeast(0) else start
             input.text?.replace(from, end, key)
         }
-        val erase = iconButton(R.drawable.ic_backspace, getString(R.string.r_delete_digit)) { edit("") }
+        val erase = iconButton(R.drawable.ic_backspace, getString(R.string.r_delete_digit)) { edit("") }.apply {
+            setOnLongClickListener { input.text?.clear(); true }
+        }
         pad.addView(row().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(color(MaterialR.attr.colorSurfaceContainerHigh), 24)
+            setPaddingRelative(dp(8), dp(4), dp(8), dp(4))
             addView(field, LinearLayout.LayoutParams(0, -2, 1f))
             addView(erase, LinearLayout.LayoutParams(dp(48), dp(48)))
-        }, fullWidth(top = 12, bottom = 12))
+        }, fullWidth(bottom = 18))
 
         val legends = listOf("", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", "")
         "123456789*0#".chunked(3).forEachIndexed { index, keys ->
@@ -1891,16 +2202,21 @@ open class ReceiverActivity : AppCompatActivity() {
                 val legend = legends[index * 3 + col]
                 val key = MaterialButton(this, null, MaterialR.attr.materialButtonTonalStyle).apply {
                     isAllCaps = false
-                    textSize = 25f
-                    minimumHeight = dp(60)
-                    setPadding(dp(4), dp(4), dp(4), dp(4))
-                    insetTop = dp(2)
-                    insetBottom = dp(2)
+                    textSize = 28f
+                    minimumHeight = dp(64)
+                    includeFontPadding = false
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                    insetTop = 0
+                    insetBottom = 0
+                    cornerRadius = dp(24)
+                    backgroundTintList = ColorStateList.valueOf(color(if (digit.isDigit())
+                        MaterialR.attr.colorSurfaceContainerHigh else MaterialR.attr.colorSecondaryContainer))
+                    setTextColor(color(if (digit.isDigit()) MaterialR.attr.colorOnSurface else MaterialR.attr.colorOnSecondaryContainer))
                     text = buildSpannedString {
                         append(digit)
                         if (legend.isNotEmpty()) {
                             append('\n')
-                            append(legend, RelativeSizeSpan(0.44f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            append(legend, RelativeSizeSpan(0.40f), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         }
                     }
                     setOnClickListener { edit(digit.toString()) }
@@ -1911,21 +2227,26 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
                 keyRow.addView(key, actionWidth(spacing = col < 2))
             }
-            pad.addView(keyRow, fullWidth())
+            pad.addView(keyRow, fullWidth(bottom = 8))
         }
-        var request: String? = null
+        var request: String? = saved?.getString("request")
         var submitting = false
-        var failure: String? = null
+        var failure: String? = saved?.getString("failure")
         val dialStatus = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
+            gravity = Gravity.CENTER
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         lateinit var updateActions: () -> Unit
-        val simPicker = SimPicker(this, calls = true) { updateActions() }
+        val simPicker = SimPicker(this, calls = true) { updateActions() }.apply {
+            selected = saved?.getInt("sim", -1)?.takeIf { it >= 0 }
+            setIconResource(R.drawable.tools_sim)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+        }
         val call = button(getString(R.string.r_call), R.drawable.ic_call) {
             val typed = input.text.toString().trim()
             val sim = simPicker.request
             if (PhoneToolsActivity.isCarrierCode(typed)) {
-                dialog.dismiss()
+                closeDial()
                 startActivity(Intent(this, PhoneToolsActivity::class.java).putExtra(PhoneToolsActivity.KEYPAD_CODE, typed)
                     .apply { if (sim != null) putExtra(PhoneToolsActivity.KEYPAD_SIM, sim) })
                 return@button
@@ -1935,7 +2256,7 @@ open class ReceiverActivity : AppCompatActivity() {
             submitting = true
             updateActions()
             microphone { allowed ->
-                if (dialog.isShowing) {
+                if (dialPage === page) {
                     submitting = false
                     val relay = ReceiverService.current
                     val audioIssue = relay?.outgoingAudioIssue(allowed)
@@ -1957,7 +2278,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         updateActions = update@{
             if (request != null && state.inCall?.id == request) {
-                dialog.dismiss()
+                closeDial()
                 return@update
             }
             if (request != null && !state.pendingCall) {
@@ -1968,10 +2289,13 @@ open class ReceiverActivity : AppCompatActivity() {
             val carrier = PhoneToolsActivity.isCarrierCode(typed)
             val valid = carrier || receiverDialNumber(typed) != null
             call.setText(if (carrier) R.string.ez_tools_ussd else R.string.r_call)
-            title.updateText(contact?.takeIf { typed == initial } ?: getString(R.string.r_keypad))
+            val contactTitle = contact?.takeIf { typed == initial }.orEmpty()
+            title.updateText(contactTitle)
+            title.isVisible = contactTitle.isNotBlank()
             field.error = getString(R.string.r_incomplete_number).takeIf { typed.isNotBlank() && !valid }
             if (field.error == null) field.isErrorEnabled = false
             erase.isEnabled = typed.isNotEmpty()
+            erase.alpha = if (erase.isEnabled) 1f else 0.42f
             val reason = when {
                 !state.connected -> R.string.r_sender_disconnected
                 request != null || submitting -> R.string.r_dialing
@@ -1990,18 +2314,41 @@ open class ReceiverActivity : AppCompatActivity() {
             call.isEnabled = reason == 0 && valid && (carrier || simPicker.canUse)
         }
         input.doAfterTextChanged { failure = null; updateActions() }
-        updateActions()
         pad.addView(dialStatus, fullWidth(top = 4))
-        pad.addView(simPicker, fullWidth(top = 4))
-        pad.addView(call, fullWidth(top = 8))
-        dialog.setContentView(ScrollView(this).apply { addView(pad) })
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        dialog.setOnShowListener { state.listeners.add(updateActions) }
-        dialog.setOnDismissListener {
-            state.listeners.remove(updateActions)
-            if (dialDialog === dialog) dialDialog = null
+        pad.addView(simPicker, LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(6)
+        })
+        call.minWidth = dp(148)
+        call.minimumHeight = dp(58)
+        call.cornerRadius = dp(28)
+        pad.addView(call, LinearLayout.LayoutParams(-2, -2).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(10)
+        })
+        page.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(pad)
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        dialPage = page
+        dialUpdate = updateActions
+        dialDraft = {
+            Bundle().apply {
+                putString("initial", initial)
+                putString("contact", contact)
+                putString("input", input.text?.toString())
+                putInt("cursor", input.selectionEnd)
+                putString("request", request)
+                putString("failure", failure)
+                simPicker.selected?.let { putInt("sim", it) }
+            }
         }
-        dialog.show()
+        screenContent.addView(page, FrameLayout.LayoutParams(-1, -1))
+        toolbar.isVisible = false
+        dashboard.isVisible = false
+        dialBack.isEnabled = true
+        ViewCompat.setAccessibilityPaneTitle(page, getString(R.string.r_new_call))
+        updateActions()
     }
 
     private fun compose(initial: String? = null, name: String? = null, messageID: String? = null) {
@@ -2119,7 +2466,7 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        dialDialog?.dismiss()
+        closeDial()
         secret?.fill(0)
         super.onDestroy()
     }
@@ -2265,7 +2612,9 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private data class Row(val title: String, val subtitle: String, val time: String, val image: Int,
-        val day: String? = null, val open: () -> Unit)
+        val day: String? = null, val avatar: String? = null, val unread: Boolean = false,
+        val pinned: Boolean = false, val selected: Boolean = false,
+        val longPress: (() -> Unit)? = null, val open: () -> Unit)
 
     private inner class Rows : BaseAdapter() {
         private var rows = emptyList<Row>()
@@ -2288,11 +2637,30 @@ open class ReceiverActivity : AppCompatActivity() {
     private inner class EntryView : LinearLayout(this@ReceiverActivity) {
         private val accent = MaterialR.attr.colorOnPrimaryContainer
         private val symbol = smallIcon(R.drawable.ic_call, color(accent))
+        private val monogram = label("", R.style.TextAppearance_ezcall_LabelLarge, accent).apply { gravity = Gravity.CENTER }
+        private val portrait = FrameLayout(this@ReceiverActivity).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(symbol, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+            addView(monogram, FrameLayout.LayoutParams(-1, -1))
+        }
         private val dateTitle = heading("", R.style.TextAppearance_ezcall_LabelLarge, androidx.appcompat.R.attr.colorPrimary)
         private val title = label("", R.style.TextAppearance_ezcall_TitleMedium).singleLine()
         private val detail = label("", R.style.TextAppearance_ezcall_BodyMedium,
             MaterialR.attr.colorOnSurfaceVariant).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         private val time = label("", R.style.TextAppearance_ezcall_LabelMedium, MaterialR.attr.colorOnSurfaceVariant)
+        private val pin = smallIcon(R.drawable.receiver_pin, color(MaterialR.attr.colorOnSurfaceVariant)).apply {
+            contentDescription = getString(R.string.sms_pinned)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        private val unreadDot = View(this@ReceiverActivity).apply {
+            background = rounded(color(androidx.appcompat.R.attr.colorPrimary), 4)
+            contentDescription = getString(R.string.sms_unread)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        private val indicators = row().apply {
+            addView(pin, LayoutParams(dp(16), dp(16)))
+            addView(unreadDot, LayoutParams(dp(8), dp(8)).apply { marginStart = dp(4) })
+        }
         private val body = row()
 
         init {
@@ -2304,32 +2672,56 @@ open class ReceiverActivity : AppCompatActivity() {
             addView(body.apply {
                 minimumHeight = dp(68)
                 setPaddingRelative(dp(12), dp(10), dp(12), dp(10))
-                addView(FrameLayout(this@ReceiverActivity).apply {
-                    background = rounded(color(MaterialR.attr.colorPrimaryContainer), 20)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                    addView(symbol, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-                }, LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) })
+                addView(portrait, LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
                 addView(column().apply { addView(title); addView(detail, fullWidth(top = 2)) },
                     LayoutParams(0, -2, 1f))
-                addView(time, LayoutParams(-2, -2).apply { marginStart = dp(12) })
+                addView(column().apply {
+                    gravity = Gravity.END
+                    addView(time, LayoutParams(-2, -2))
+                    addView(indicators, fullWidth(top = 4).apply { width = -2; gravity = Gravity.END })
+                }, LayoutParams(-2, -2).apply { marginStart = dp(12) })
             }, fullWidth(bottom = 1))
         }
 
         fun bind(entry: Row, first: Boolean, last: Boolean) {
-            symbol.setImageResource(entry.image)
+            val directory = entry.avatar != null
+            val inset = dp(if (directory) 20 else 24)
+            setPaddingRelative(inset, 0, inset, 0)
+            val bodyInset = dp(if (directory) 4 else 12)
+            body.setPaddingRelative(bodyInset, dp(10), bodyInset, dp(10))
+            val avatarSize = dp(if (directory) 44 else 40)
+            if (portrait.layoutParams.width != avatarSize) {
+                portrait.layoutParams = portrait.layoutParams.apply { width = avatarSize; height = avatarSize }
+            }
+            val letters = entry.avatar?.let(::initials).orEmpty()
+            val avatarColor = if (entry.avatar.orEmpty().hashCode() % 2 == 0) MaterialR.attr.colorPrimaryContainer
+                else MaterialR.attr.colorSecondaryContainer
+            portrait.background = rounded(color(if (directory) avatarColor else MaterialR.attr.colorPrimaryContainer), 24)
+            symbol.setImageResource(if (entry.selected) R.drawable.receiver_check else entry.image)
+            symbol.isVisible = letters.isEmpty() || entry.selected
+            monogram.isVisible = !symbol.isVisible
+            monogram.text = letters
             dateTitle.isVisible = first && entry.day != null
             dateTitle.text = entry.day.orEmpty()
             val top = if (first) dp(20).toFloat() else 0f
             val bottom = if (last) dp(20).toFloat() else 0f
-            body.background = GradientDrawable().apply {
+            body.background = if (directory) {
+                if (entry.selected) rounded(color(MaterialR.attr.colorPrimaryContainer), 16) else null
+            } else GradientDrawable().apply {
                 setColor(color(MaterialR.attr.colorSurfaceContainerLow))
                 cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
             }
+            body.minimumHeight = dp(if (directory) 64 else 68)
             title.text = entry.title
+            title.typeface = Typeface.create(title.typeface, if (entry.unread) 700 else 500, false)
             detail.text = entry.subtitle
             detail.visibility = visible(entry.subtitle.isNotEmpty())
             time.text = entry.time
             time.visibility = visible(entry.time.isNotEmpty())
+            indicators.isVisible = entry.pinned || entry.unread
+            pin.isVisible = entry.pinned
+            unreadDot.isVisible = entry.unread
+            ViewCompat.setStateDescription(this, if (entry.selected) getString(R.string.sms_selected) else null)
         }
     }
 
@@ -2341,5 +2733,12 @@ open class ReceiverActivity : AppCompatActivity() {
         private const val NOTIFICATIONS = 104
         private const val MIC = 105
         private const val SETTINGS = 106
+        private const val DIRECTORY_MENU = 1
+        private const val DIRECTORY_SYNC = 107
+        private const val DIRECTORY_SMS = 108
+        private const val DIRECTORY_READ = 109
+        private const val DIRECTORY_SETTINGS = 110
+        private const val DIRECTORY_ARCHIVED = 111
+        private const val DIRECTORY_BLOCKED = 112
     }
 }

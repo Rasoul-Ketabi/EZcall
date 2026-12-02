@@ -22,7 +22,7 @@
     <string name="s_redesign_bluetooth">Bluetooth</string>
     <string name="s_paired_devices">Dispositivi abbinati</string>
     <string name="s_paired_device_number">Ricevitore %1$s</string>
-    <string name="s_device_paused">Connessione in pausa</string>
+    <string name="s_device_paused">In pausa</string>
     <string name="s_device_offline">Offline</string>
     <string name="s_disconnect_device">Disconnetti</string>
     <string name="s_add_receiver">Aggiungi dispositivo ricevente</string>

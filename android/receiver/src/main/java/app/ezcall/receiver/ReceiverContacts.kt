@@ -1,23 +1,62 @@
 package app.ezcall.receiver
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.R as MaterialR
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
 internal fun ReceivedContact.matches(query: String): Boolean {
     if (query.isBlank() || name.contains(query, ignoreCase = true)) return true
-    val digits = normalizedNumber(query).filter(Char::isDigit)
-    return numbers.any { it.contains(query, ignoreCase = true) ||
-        (digits.isNotEmpty() && query.all { it.isDigit() || it in "+-(). " } &&
-            normalizedNumber(it).filter(Char::isDigit).contains(digits)) }
+    return numbers.any { it.matchesReceiverNumber(query) }
 }
+
+internal fun String.matchesReceiverNumber(query: String): Boolean {
+    if (contains(query, ignoreCase = true)) return true
+    val digits = normalizedNumber(query).filter(Char::isDigit)
+    return digits.isNotEmpty() && query.all { it.isDigit() || it in "+-(). " } &&
+        normalizedNumber(this).filter(Char::isDigit).contains(digits)
+}
+
+internal fun Context.directorySearch(label: Int, initial: String, onChange: (String) -> Unit) =
+    TextInputLayout(this).apply {
+        isHintEnabled = false
+        boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
+        boxStrokeWidth = 0
+        boxStrokeWidthFocused = 0
+        boxBackgroundColor = MaterialColors.getColor(this, MaterialR.attr.colorSurfaceContainerHigh)
+        val radius = 28 * resources.displayMetrics.density
+        setBoxCornerRadii(radius, radius, radius, radius)
+        endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
+        setStartIconDrawable(R.drawable.receiver_search)
+        setStartIconTintList(ColorStateList.valueOf(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant)))
+        addView(TextInputEditText(context).apply {
+            hint = getString(label)
+            setHintTextColor(MaterialColors.getColor(this, MaterialR.attr.colorOnSurfaceVariant))
+            inputType = InputType.TYPE_CLASS_TEXT
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            minHeight = (52 * resources.displayMetrics.density + 0.5f).toInt()
+            setText(initial)
+            doAfterTextChanged { onChange(it?.toString()?.trim().orEmpty()) }
+            setOnEditorActionListener { _, action, _ ->
+                if (action != EditorInfo.IME_ACTION_SEARCH) return@setOnEditorActionListener false
+                getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
+                clearFocus()
+                true
+            }
+        })
+    }
 
 internal fun Context.contactField(label: String, type: Int) =
     TextInputLayout(this, null, MaterialR.attr.textInputOutlinedStyle).apply {

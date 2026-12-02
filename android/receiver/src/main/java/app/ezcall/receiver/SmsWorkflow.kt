@@ -14,7 +14,9 @@ internal data class SmsLocal(
     val muted: Set<String> = emptySet(),
     val blocked: Set<String> = emptySet(),
     val folders: Map<String, String> = emptyMap(),
-    val mirrorRead: Boolean = false
+    val mirrorRead: Boolean = false,
+    val pinned: Set<String> = emptySet(),
+    val archived: Set<String> = emptySet(),
 ) {
     fun unread(sms: ReceivedSms) = sms.direction == "in" && !(read[sms.id] ?: sms.read ?: true)
 
@@ -25,6 +27,7 @@ internal data class SmsLocal(
         .put("deleted", JSONArray(deleted)).put("starred", JSONArray(starred))
         .put("muted", JSONArray(muted)).put("blocked", JSONArray(blocked))
         .put("folders", JSONObject(folders)).put("mirrorRead", mirrorRead)
+        .put("pinned", JSONArray(pinned)).put("archived", JSONArray(archived))
 
     companion object {
         fun decode(json: JSONObject?): SmsLocal {
@@ -37,10 +40,15 @@ internal data class SmsLocal(
                 return objectValue.keys().asSequence().mapNotNull { id -> cast(objectValue.opt(id))?.let { id to it } }.toMap()
             }
             return SmsLocal(map("read") { it as? Boolean }, set("pending"), set("deleted"), set("starred"),
-                set("muted"), set("blocked"), map("folders") { it as? String }, json.optBoolean("mirrorRead"))
+                set("muted"), set("blocked"), map("folders") { it as? String }, json.optBoolean("mirrorRead"),
+                set("pinned"), set("archived"))
         }
     }
 }
+
+internal fun matchingSms(messages: List<ReceivedSms>, name: String, query: String): ReceivedSms? =
+    messages.firstOrNull { it.body.contains(query, ignoreCase = true) }
+        ?: messages.firstOrNull { name.contains(query, ignoreCase = true) || it.address.matchesReceiverNumber(query) }
 
 internal data class ScheduledMessage(val id: String, val at: Long, val address: String, val state: String)
 

@@ -1,25 +1,34 @@
 package app.ezcall.receiver
 
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.CircularProgressIndicator
+import com.google.android.material.shape.CornerFamily
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONArray
@@ -44,14 +53,21 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             view.setPadding(bars.left + side, bars.top, bars.right + side, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
-        root.addView(MaterialToolbar(this).apply {
-            setTitle(if (keypadEntry == null) R.string.ez_tools_title else R.string.ez_tools_ussd)
+        title = getString(if (keypadEntry == null) R.string.ez_tools_title else R.string.ez_tools_ussd)
+        val toolbar = MaterialToolbar(this).apply {
             setNavigationIcon(R.drawable.receiver_back)
             setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
             setNavigationOnClickListener { finish() }
-        })
-        content = column().apply { setPaddingRelative(dp(16), 0, dp(16), dp(24)) }
-        root.addView(ScrollView(this).apply { addView(content); isFillViewport = true })
+        }
+        root.addView(toolbar, LinearLayout.LayoutParams(-1, dp(56)))
+        content = column().apply { setPaddingRelative(dp(16), dp(4), dp(16), dp(24)) }
+        root.addView(ScrollView(this).apply {
+            addView(content)
+            isFillViewport = true
+            setOnScrollChangeListener { _, _, y, _, _ ->
+                toolbar.title = if (y >= (content.getChildAt(0)?.bottom ?: Int.MAX_VALUE)) this@PhoneToolsActivity.title else ""
+            }
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
     }
 
@@ -80,68 +96,79 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         presentRingingCall()
         val status = state.phoneTools
         val signature = listOf(state.connected, state.senderStatusSeen, status?.toString(), state.phoneToolOutcome,
-            state.carrierSession, state.carrierText, busy)
+            state.carrierSession, state.carrierText, state.phoneToolsPending, busy)
         if (signature == rendered) return
         rendered = signature
         content.removeAllViews()
-        if (state.phoneToolsPending) note(getString(R.string.ez_tools_working), live = true)
-        else state.phoneToolOutcome?.let { note(getString(outcome(it)), live = true) }
-        if (!state.connected || status == null) {
-            note(getString(when {
-                !state.connected -> R.string.ez_tools_connect
-                state.senderStatusSeen -> R.string.ez_tools_update
-                else -> R.string.ez_tools_working
-            }))
-            return
+        val connection = when {
+            !state.connected -> R.string.ez_tools_connect
+            status != null -> R.string.r_sender_connected
+            state.senderStatusSeen -> R.string.ez_tools_update
+            else -> R.string.ez_tools_working
         }
+        overview(connection)
+        if (state.phoneToolsPending) {
+            if (connection != R.string.ez_tools_working) feedback()
+        } else state.phoneToolOutcome?.let { feedback(it) }
+        if (!state.connected || status == null) return
+
         val lines = status.optJSONArray("lines").objects()
-        if (keypadEntry != null) {
-            if (status.optBoolean("phone_allowed")) carrierSection(status, lines)
-            else note(getString(R.string.ez_tools_phone_opt_in))
+        if (keypadEntry == null) {
+            if (status.optBoolean("radio_allowed")) simCards(status, lines)
+            heading(R.string.ez_tools_link)
+            group { mobileNetwork(status, lines) }
+            heading(R.string.ez_tools_handset)
+            group { handset(status) }
+        }
+        if (status.optBoolean("phone_allowed")) group(top = 12) { carrierSection(status, lines) }
+        else if (keypadEntry != null) group(top = 12) { note(R.drawable.ic_call, R.string.ez_tools_phone_opt_in) }
+    }
+
+    private fun LinearLayout.mobileNetwork(status: JSONObject, lines: List<JSONObject>) {
+        if (!status.optBoolean("radio_allowed")) {
+            note(R.drawable.tools_signal, R.string.ez_tools_radios_opt_in)
             return
         }
-        heading(R.string.ez_tools_link)
-        if (!status.optBoolean("radio_allowed")) note(getString(R.string.ez_tools_radios_opt_in))
-        else {
-            if (lines.isEmpty()) note(getString(R.string.ez_tools_no_sims))
-            if (!status.optBoolean("radio_ready") && !state.phoneToolsPending) note(getString(R.string.ez_tools_radio_setup))
-            for (line in lines) lineStatus(status, line)
-            val dataSim = (status.opt("data_sim") as? Int)
-            val dataLabel = lines.firstOrNull { it.optInt("id") == dataSim }?.optString("label")
-            addRow(getString(R.string.ez_tools_data_sim), dataLabel ?: getString(R.string.ez_tools_unknown),
-                if (status.optBoolean("can_data_sim")) { {
-                    choose(R.string.ez_tools_data_sim, lines.map { it.optString("label") }) { index ->
-                        val target = lines[index]
-                        if (target.optInt("id") != dataSim) confirm(getString(R.string.ez_tools_data_sim),
-                            "data_sim", JSONObject().put("sim", target.optInt("id")))
-                    }
-                } } else null)
-            switchRow(R.string.ez_tools_bluetooth_tether, status.opt("bt_tether") as? Boolean, "bt_tether")
-            switchRow(R.string.ez_tools_airplane, status.opt("airplane") as? Boolean, "airplane")
+        if (!status.optBoolean("radio_ready") && !state.phoneToolsPending) {
+            note(R.drawable.ic_settings, R.string.ez_tools_radio_setup)
         }
-        heading(R.string.ez_tools_handset)
+        val dataSim = (status.opt("data_sim") as? Int)
+        val dataLabel = lines.firstOrNull { it.optInt("id") == dataSim }?.optString("label")
+        addRow(R.drawable.tools_sim, getString(R.string.ez_tools_data_sim), dataLabel ?: getString(R.string.ez_tools_unknown),
+            if (status.optBoolean("can_data_sim")) { {
+                choose(R.string.ez_tools_data_sim, lines.map { it.optString("label") }) { index ->
+                    val target = lines[index]
+                    if (target.optInt("id") != dataSim) confirm(getString(R.string.ez_tools_data_sim),
+                        "data_sim", JSONObject().put("sim", target.optInt("id")))
+                }
+            } } else null)
+        switchRow(R.drawable.ic_bluetooth, R.string.ez_tools_bluetooth_tether, status.opt("bt_tether") as? Boolean, "bt_tether")
+        switchRow(R.drawable.tools_airplane, R.string.ez_tools_airplane, status.opt("airplane") as? Boolean, "airplane")
+    }
+
+    private fun LinearLayout.handset(status: JSONObject) {
         if (!status.optBoolean("phone_allowed")) {
-            note(getString(R.string.ez_tools_phone_opt_in))
+            note(R.drawable.ic_call, R.string.ez_tools_phone_opt_in)
             return
         }
         if (status.optBoolean("find")) {
             val finding = status.optBoolean("finding")
-            addRow(getString(if (finding) R.string.ez_tools_stop_find else R.string.ez_tools_find),
+            addRow(if (finding) R.drawable.ic_close else R.drawable.tools_find,
+                getString(if (finding) R.string.ez_tools_stop_find else R.string.ez_tools_find),
                 getString(if (finding) R.string.ez_tools_finding else R.string.ez_tools_find_help)) {
                 command("find", JSONObject().put("enabled", !finding))
             }
         }
         val modes = status.optJSONArray("ringer_modes").values().filterIsInstance<String>()
-        addRow(getString(R.string.ez_tools_ringer), status.optString("ringer").takeIf(String::isNotBlank)?.let(::modeLabel)
+        addRow(R.drawable.ic_notifications, getString(R.string.ez_tools_ringer), status.optString("ringer").takeIf(String::isNotBlank)?.let(::modeLabel)
             ?: getString(R.string.ez_tools_unknown), if (modes.isNotEmpty()) { {
             choose(R.string.ez_tools_ringer, modes.map(::modeLabel)) { index ->
                 command("ringer", JSONObject().put("mode", modes[index]))
             }
         } } else null)
-        carrierSection(status, lines)
     }
 
-    private fun carrierSection(status: JSONObject, lines: List<JSONObject>) {
+    private fun LinearLayout.carrierSection(status: JSONObject, lines: List<JSONObject>) {
         val ussdLines = lines.filter { it.optBoolean("ussd") }
         val typed = keypadEntry?.let { normalizedCode(it, reply = false) }
         if (!keypadEntryHandled && !busy && typed != null && state.carrierSession == null) {
@@ -152,10 +179,10 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                 content.post { if (!isFinishing && !busy && state.connected) sendCode(line, typed, line.optBoolean("menu")) }
             }
         }
-        if (ussdLines.isEmpty()) note(getString(if (status.optBoolean("ussd_permission"))
-            R.string.ez_tools_no_sims else R.string.ez_tools_permission))
+        if (ussdLines.isEmpty()) note(R.drawable.tools_code, if (status.optBoolean("ussd_permission"))
+            R.string.ez_tools_no_sims else R.string.ez_tools_permission)
         if (state.carrierSession == null && ussdLines.isNotEmpty()) {
-            addRow(getString(R.string.ez_tools_ussd), getString(R.string.ez_tools_ussd_help)) {
+            addRow(R.drawable.tools_code, getString(R.string.ez_tools_ussd), getString(R.string.ez_tools_ussd_help)) {
                 choose(R.string.ez_tools_sim, ussdLines.map { it.optString("label") }) { index ->
                     val line = ussdLines[index]
                     val sendCode: (Boolean) -> Unit = { interactive ->
@@ -167,19 +194,18 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                     else sendCode(false)
                 }
             }
-            if (ussdLines.none { it.optBoolean("menu") }) note(getString(R.string.ez_tools_menu_setup))
+            if (ussdLines.none { it.optBoolean("menu") }) note(R.drawable.ic_settings, R.string.ez_tools_menu_setup)
         }
         state.carrierText?.let { text ->
-            heading(R.string.ez_tools_carrier_answer)
-            note(text, selectable = true)
+            listItem(R.drawable.ic_sms, getString(R.string.ez_tools_carrier_answer), text, selectable = true)
         }
         state.carrierSession?.let { session ->
-            addRow(getString(R.string.ez_tools_reply), null) {
+            addRow(R.drawable.receiver_send, getString(R.string.ez_tools_reply), null) {
                 enterCode(R.string.ez_tools_reply, reply = true) { text ->
                     command("ussd_reply", JSONObject().put("session", session).put("text", text))
                 }
             }
-            addRow(getString(R.string.ez_tools_cancel_menu), null) {
+            addRow(R.drawable.ic_close, getString(R.string.ez_tools_cancel_menu), null) {
                 command("ussd_cancel", JSONObject().put("session", session))
             }
         }
@@ -190,47 +216,157 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             .put("text", code).put("interactive", interactive))
     }
 
-    private fun lineStatus(status: JSONObject, line: JSONObject) {
-        val id = line.optInt("id")
-        val signal = (line.opt("signal") as? Int)?.takeIf { it in 0..4 }
-            ?.let { getString(R.string.ez_tools_signal, it) } ?: getString(R.string.ez_tools_signal_unknown)
-        val network = getString(networkLabel(line.optInt("network")))
-        val maximum = (line.opt("maximum") as? Int)?.let { getString(R.string.ez_tools_maximum, it) }
-        val data = getString(R.string.ez_tools_data_sim).takeIf { status.opt("data_sim") == id }
-        val choices = line.optJSONArray("choices").values().filterIsInstance<Int>().filter { it in 2..5 }
-        addRow(line.optString("label"), listOfNotNull(signal, network, maximum, data).joinToString("\n"),
-            if (choices.size > 1) { {
-                choose(R.string.ez_tools_network_type, choices.map { getString(R.string.ez_tools_generation, it) }) { index ->
-                    if (choices[index] != line.optInt("maximum")) confirm(getString(R.string.ez_tools_network_type),
-                        "network_type", JSONObject().put("sim", id).put("value", choices[index]))
+    private fun simCards(status: JSONObject, lines: List<JSONObject>) {
+        val remaining = lines.toMutableList()
+        val slots = (1..2).map { slot ->
+            remaining.firstOrNull { slotNumber(it) == slot }?.also { remaining.remove(it) }
+        }
+        val cards = slots.mapIndexed { index, match ->
+            val line = match ?: remaining.firstOrNull { slotNumber(it) == null }?.also { remaining.remove(it) }
+            simCard(status, index + 1, line)
+        } + remaining.map { simCard(status, slotNumber(it), it) }
+        val config = resources.configuration
+        val columns = if (config.screenWidthDp < 340 || config.fontScale > 1.3f) 1 else 2
+        for (band in cards.chunked(columns)) {
+            content.addView(LinearLayout(this).apply {
+                isBaselineAligned = false
+                band.forEachIndexed { index, card ->
+                    addView(card, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                        if (index > 0) marginStart = dp(10)
+                    })
                 }
-            } } else null)
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        }
     }
 
-    private fun switchRow(title: Int, enabled: Boolean?, action: String) {
-        if (enabled == null) return addRow(getString(title), getString(R.string.ez_tools_unknown), null)
-        card {
-            addView(LinearLayout(this@PhoneToolsActivity).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                val control = MaterialSwitch(context).apply {
-                    isChecked = enabled
-                    isEnabled = !busy
-                    minimumHeight = dp(48)
-                    contentDescription = getString(title)
-                    setOnClickListener {
-                        isChecked = enabled
-                        confirm(getString(title), action, JSONObject().put("enabled", !enabled))
+    private fun slotNumber(line: JSONObject) = line.optString("label").substringBefore(" · ")
+        .takeLastWhile { it.isDigit() }.toIntOrNull()?.takeIf { it > 0 }
+
+    private fun simCard(status: JSONObject, slot: Int?, line: JSONObject?): MaterialCardView {
+        val id = line?.optInt("id")
+        val selected = id != null && id == status.opt("data_sim")
+        val ink = tone(if (selected) M.attr.colorOnPrimaryContainer else M.attr.colorOnSurface)
+        val detailInk = tone(if (selected) M.attr.colorOnPrimaryContainer else M.attr.colorOnSurfaceVariant)
+        val accent = tone(if (selected) M.attr.colorOnPrimaryContainer else androidx.appcompat.R.attr.colorPrimary)
+        val simLabel = line?.optString("label").orEmpty()
+        val recognized = line?.let(::slotNumber)
+        val heading = if (slot != null) getString(R.string.ez_sim_slot, slot) else simLabel.substringBefore(" · ")
+        val carrier = if (recognized == null && slot != null) simLabel else simLabel.substringAfter(" · ", "")
+        val network = networkLabel(line?.optInt("network") ?: 0)
+        val networkBadge = network != R.string.ez_tools_network_unknown && network != R.string.ez_tools_iwlan
+        val level = (line?.opt("signal") as? Int)?.takeIf { it in 0..4 }
+        val maximum = (line?.opt("maximum") as? Int)?.let { getString(R.string.ez_tools_maximum, it) }
+        val choices = line?.optJSONArray("choices").values().filterIsInstance<Int>().filter { it in 2..5 }
+        val surface = when {
+            selected -> M.attr.colorPrimaryContainer
+            line != null -> M.attr.colorSurfaceContainerHigh
+            else -> M.attr.colorSurfaceContainerLow
+        }
+        return panel(surface, radius = 16).apply {
+            preventCornerOverlap = false
+            shapeAppearanceModel = shapeAppearanceModel.toBuilder().apply {
+                if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                    setTopLeftCorner(CornerFamily.CUT, dp(22).toFloat())
+                } else setTopRightCorner(CornerFamily.CUT, dp(22).toFloat())
+            }.build()
+            if (line == null) {
+                strokeWidth = dp(1)
+                setStrokeColor(ColorStateList.valueOf(tone(M.attr.colorOutlineVariant)))
+            }
+            isScreenReaderFocusable = true
+            if (line != null && choices.size > 1 && !busy) {
+                isFocusable = true
+                setOnClickListener {
+                    choose(R.string.ez_tools_network_type, choices.map { getString(R.string.ez_tools_generation, it) }) { index ->
+                        if (choices[index] != line.optInt("maximum")) confirm(getString(R.string.ez_tools_network_type),
+                            "network_type", JSONObject().put("sim", id).put("value", choices[index]))
                     }
                 }
-                addView(label(getString(title)).apply {
-                    setTextAppearance(R.style.TextAppearance_ezcall_LabelLarge)
-                    setTextColor(tone(M.attr.colorOnSurface))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    setOnClickListener { if (control.isEnabled) control.performClick() }
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(control, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+            }
+            addView(column().apply {
+                minimumHeight = dp(130)
+                setPaddingRelative(dp(14), dp(12), dp(14), dp(12))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(icon(R.drawable.tools_sim_chip, if (line == null) detailInk else accent),
+                        LinearLayout.LayoutParams(dp(32), dp(26)))
+                    addView(View(context), LinearLayout.LayoutParams(0, 0, 1f))
+                    if (networkBadge) {
+                        addView(label(getString(network)).apply {
+                            setTextAppearance(R.style.TextAppearance_ezcall_LabelMedium)
+                            setTextColor(accent)
+                            setPaddingRelative(dp(8), dp(3), dp(8), dp(3))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(12).toFloat()
+                                setColor(tone(if (selected) M.attr.colorSurfaceContainerLow else M.attr.colorSecondaryContainer))
+                            }
+                        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+                    }
+                })
+                addView(label(heading).apply {
+                    setTextAppearance(R.style.TextAppearance_ezcall_TitleMedium)
+                    setTextColor(ink)
+                    setPaddingRelative(0, dp(6), 0, 0)
+                })
+                if (carrier.isNotBlank() || line == null) addView(label(carrier.ifBlank { getString(R.string.r_tools_sim_inactive) }).apply {
+                    setTextColor(detailInk)
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                if (line != null) {
+                    addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPaddingRelative(0, dp(6), 0, 0)
+                        addView(LinearLayout(context).apply {
+                            gravity = Gravity.BOTTOM
+                            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                            for (bar in 1..4) addView(View(context).apply {
+                                background = GradientDrawable().apply {
+                                    cornerRadius = dp(1).toFloat()
+                                    setColor(accent)
+                                }
+                                if (bar > (level ?: 0)) alpha = 0.27f
+                            }, LinearLayout.LayoutParams(dp(3), dp(4 + 3 * bar)).apply {
+                                if (bar > 1) marginStart = dp(2)
+                            })
+                        }, LinearLayout.LayoutParams(-2, -2))
+                        val signal = level?.let { getString(R.string.ez_tools_signal, it) }
+                            ?: getString(R.string.ez_tools_signal_unknown)
+                        addView(label(signal).apply {
+                            setTextAppearance(R.style.TextAppearance_ezcall_BodySmall)
+                            setTextColor(detailInk)
+                        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+                        if (choices.size > 1) addView(icon(R.drawable.receiver_forward, detailInk).apply {
+                            if (busy) alpha = 0.38f
+                        }, LinearLayout.LayoutParams(dp(16), dp(16)))
+                    })
+                    if (!networkBadge) addView(simDetail(getString(network), detailInk))
+                    if (maximum != null) addView(simDetail(maximum, detailInk))
+                    if (selected) addView(simDetail(getString(R.string.ez_tools_data_sim), accent))
+                }
             })
         }
+    }
+
+    private fun simDetail(text: String, ink: Int) = label(text).apply {
+        setTextAppearance(R.style.TextAppearance_ezcall_BodySmall)
+        setTextColor(ink)
+        setPaddingRelative(0, dp(3), 0, 0)
+    }
+
+    private fun LinearLayout.switchRow(icon: Int, title: Int, enabled: Boolean?, action: String) {
+        if (enabled == null) return addRow(icon, getString(title), getString(R.string.ez_tools_unknown), null)
+        val control = MaterialSwitch(context).apply {
+            isChecked = enabled
+            isEnabled = !busy
+            minimumHeight = dp(48)
+            contentDescription = getString(title)
+            setOnClickListener {
+                isChecked = enabled
+                confirm(getString(title), action, JSONObject().put("enabled", !enabled))
+            }
+        }
+        listItem(icon, getString(title), null, control = control)
     }
 
     private fun confirm(title: String, action: String, args: JSONObject) {
@@ -284,48 +420,140 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         setText(title)
         setTextAppearance(R.style.TextAppearance_ezcall_TitleMedium)
         setTextColor(tone(androidx.appcompat.R.attr.colorPrimary))
-        setPaddingRelative(0, dp(20), 0, dp(8))
+        setPaddingRelative(dp(8), dp(24), dp(8), dp(8))
         isAccessibilityHeading = true
     })
 
-    private fun note(text: String, live: Boolean = false, selectable: Boolean = false) =
-        content.addView(label(text).apply {
-            setPaddingRelative(0, dp(6), 0, dp(8))
-            if (live) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            if (selectable) {
-                setTextIsSelectable(true)
-                textDirection = View.TEXT_DIRECTION_FIRST_STRONG
-            }
-        })
-
-    private fun addRow(title: String, detail: String?, click: (() -> Unit)?) {
-        card {
-            if (click == null) addView(label(title).apply {
-                setTextAppearance(R.style.TextAppearance_ezcall_LabelLarge)
-                setTextColor(tone(M.attr.colorOnSurface))
-            }) else addView(MaterialButton(context, null, M.attr.materialButtonOutlinedStyle).apply {
-                text = title
-                isAllCaps = false
-                minimumHeight = dp(48)
-                isEnabled = !busy
-                setOnClickListener { click() }
+    private fun overview(connection: Int) {
+        val ink = tone(M.attr.colorOnPrimaryContainer)
+        val compact = resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.3f
+        content.addView(panel(M.attr.colorPrimaryContainer, radius = 28).apply {
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(124)
+                setPaddingRelative(dp(20), dp(18), dp(16), dp(18))
+                addView(column().apply {
+                    addView(label(this@PhoneToolsActivity.title.toString()).apply {
+                        setTextAppearance(R.style.TextAppearance_ezcall_HeadlineMedium)
+                        setTextColor(ink)
+                        isAccessibilityHeading = true
+                    })
+                    addView(label(getString(connection)).apply {
+                        setTextColor(ink)
+                        setPaddingRelative(0, dp(6), 0, 0)
+                        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                    })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                val artSize = dp(if (compact) 52 else 88)
+                addView(icon(R.drawable.tools_overview, ink), LinearLayout.LayoutParams(artSize, artSize).apply {
+                    marginStart = dp(12)
+                })
             })
-            if (!detail.isNullOrBlank()) addView(label(detail))
-        }
+        })
     }
 
-    private fun card(content: LinearLayout.() -> Unit) {
-        this.content.addView(MaterialCardView(this).apply {
-            radius = dp(20).toFloat()
-            cardElevation = 0f
-            strokeWidth = 0
-            setCardBackgroundColor(tone(M.attr.colorSurfaceContainerLow))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
-            addView(column().apply {
-                setPaddingRelative(dp(16), dp(6), dp(16), dp(10))
-                content()
+    private fun feedback(result: String? = null) {
+        val error = result != null && result != "ok"
+        val ink = tone(if (error) M.attr.colorOnErrorContainer else M.attr.colorOnSurface)
+        val message = getString(result?.let(::outcome) ?: R.string.ez_tools_working)
+        content.addView(panel(if (error) M.attr.colorErrorContainer else M.attr.colorSurfaceContainer, top = 12).apply {
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
+                val mark = if (result == null) CircularProgressIndicator(context).apply {
+                    trackThickness = dp(2)
+                    indicatorSize = dp(20)
+                    indicatorInset = 0
+                    isIndeterminate = true
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                } else icon(if (error) R.drawable.tools_info else R.drawable.receiver_check, ink)
+                addView(mark, LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(label(message).apply {
+                    setTextColor(ink)
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
             })
         })
+    }
+
+    private fun LinearLayout.note(icon: Int, message: Int) = listItem(icon, null, getString(message))
+
+    private fun LinearLayout.addRow(icon: Int, title: String, detail: String?, click: (() -> Unit)?) =
+        listItem(icon, title, detail, click = click)
+
+    private fun LinearLayout.listItem(
+        symbol: Int, title: String?, detail: String?, control: MaterialSwitch? = null,
+        selectable: Boolean = false, click: (() -> Unit)? = null,
+    ) {
+        if (childCount > 0) addView(MaterialDivider(context).apply {
+            dividerColor = tone(M.attr.colorOutlineVariant)
+            dividerInsetStart = dp(64)
+            dividerInsetEnd = dp(16)
+        }, LinearLayout.LayoutParams(-1, -2))
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(64)
+            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+            val action = if (control?.isEnabled == true) ({ control.performClick(); Unit }) else click?.takeUnless { busy }
+            if (action != null) {
+                val ripple = MaterialColors.layer(tone(M.attr.colorSurfaceContainerLow), tone(M.attr.colorOnSurface), 0.13f)
+                background = RippleDrawable(ColorStateList.valueOf(ripple), null, ColorDrawable(Color.WHITE))
+                setOnClickListener { action() }
+                isFocusable = control == null
+            }
+            if (control == null && !selectable) isScreenReaderFocusable = true
+            if (control != null) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            addView(icon(symbol, tone(M.attr.colorOnSecondaryContainer)).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(tone(M.attr.colorSecondaryContainer))
+                }
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(column().apply {
+                if (control != null) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                if (title != null) addView(label(title).apply {
+                    setTextAppearance(R.style.TextAppearance_ezcall_TitleSmall)
+                    setTextColor(tone(M.attr.colorOnSurface))
+                    if (selectable) isAccessibilityHeading = true
+                })
+                if (!detail.isNullOrBlank()) addView(label(detail).apply {
+                    if (title != null) setPaddingRelative(0, dp(2), 0, 0)
+                    if (selectable) {
+                        setTextIsSelectable(true)
+                        textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                    }
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            if (control != null) addView(control, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            else if (click != null) addView(icon(R.drawable.receiver_forward, tone(M.attr.colorOnSurfaceVariant)).apply {
+                if (busy) alpha = 0.38f
+            }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(8) })
+        })
+    }
+
+    private fun group(top: Int = 0, rows: LinearLayout.() -> Unit) {
+        content.addView(panel(M.attr.colorSurfaceContainerLow, top = top).apply {
+            addView(column().apply {
+                rows()
+            })
+        })
+    }
+
+    private fun panel(color: Int, top: Int = 0, radius: Int = 20) = MaterialCardView(this).apply {
+        this.radius = dp(radius).toFloat()
+        cardElevation = 0f
+        strokeWidth = 0
+        clipToOutline = true
+        setCardBackgroundColor(tone(color))
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+    }
+
+    private fun icon(symbol: Int, ink: Int) = ImageView(this).apply {
+        setImageResource(symbol)
+        imageTintList = ColorStateList.valueOf(ink)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     private fun label(text: String) = TextView(this).apply {

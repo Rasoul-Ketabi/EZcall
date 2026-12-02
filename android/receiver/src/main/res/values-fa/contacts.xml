@@ -1,6 +1,6 @@
 <resources>
     <string name="r_contact_search">جست‌وجوی مخاطبان</string>
-    <string name="r_contact_favorites">فقط علاقه‌مندی‌ها</string>
+    <string name="r_contact_favorites">علاقه‌مندی‌ها</string>
     <string name="r_contact_favorite">افزودن به علاقه‌مندی‌ها</string>
     <string name="r_contact_unfavorite">حذف از علاقه‌مندی‌ها</string>
     <string name="r_contact_add">افزودن مخاطب در فرستنده</string>
@@ -10,7 +10,7 @@
     <string name="r_contact_one_per_line">هر شماره در یک خط</string>
     <string name="r_contact_save">ذخیره</string>
     <string name="r_contact_no_matches">مخاطبی پیدا نشد</string>
-    <string name="r_contact_no_matches_detail">عبارت جست‌وجو را تغییر دهید یا فیلتر علاقه‌مندی‌ها را خاموش کنید.</string>
+    <string name="r_contact_no_matches_detail">عبارت دیگری جست‌وجو کنید یا همهٔ مخاطبان را انتخاب کنید.</string>
     <string name="r_contact_duplicate">شماره‌ای در مخاطب دیگری ثبت شده یا دو بار وارد شده است.</string>
     <string name="r_contact_invalid">شماره‌های معتبر را هرکدام در یک خط وارد کنید.</string>
     <string name="r_contact_stale">مخاطب در فرستنده تغییر کرده است. همگام‌سازی کنید و دوباره آن را باز کنید.</string>

@@ -22,7 +22,7 @@
     <string name="s_redesign_bluetooth">بلوتوث</string>
     <string name="s_paired_devices">دستگاه‌های جفت‌شده</string>
     <string name="s_paired_device_number">گیرندهٔ %1$s</string>
-    <string name="s_device_paused">اتصال متوقف شده</string>
+    <string name="s_device_paused">متوقف</string>
     <string name="s_device_offline">آفلاین</string>
     <string name="s_disconnect_device">قطع اتصال</string>
     <string name="s_add_receiver">افزودن دستگاه گیرنده</string>
