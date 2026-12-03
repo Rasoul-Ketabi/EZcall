@@ -32,6 +32,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
@@ -383,7 +384,7 @@ internal class RelayService : Service() {
                     val linkType = intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO)
                     transport?.onAclDisconnected(device, linkType)
                 }
-                TelephonyManager.ACTION_PHONE_STATE_CHANGED -> handleCall(intent)
+                TelephonyManager.ACTION_PHONE_STATE_CHANGED, ACTION_SUBSCRIPTION_PHONE_STATE -> handleCall(intent)
                 Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> handleSms(intent)
             }
         }
@@ -524,12 +525,16 @@ internal class RelayService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             addAction(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(events, actions, Context.RECEIVER_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(events, actions)
         registered = true
+        val callActions = IntentFilter(ACTION_SUBSCRIPTION_PHONE_STATE).apply {
+            addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, events, callActions, permission.MODIFY_PHONE_STATE, null,
+            ContextCompat.RECEIVER_EXPORTED)
         val status = IntentFilter(ACTION_SMS_SENT).apply {
             addDataScheme("xcall-sms")
         }
@@ -1992,6 +1997,7 @@ internal class RelayService : Service() {
     }
 
     private fun handleCall(intent: Intent) {
+        val sim = carrierCallSubscription(intent) ?: return
         if (usingNativeCalls || nativeCalls.enabled()) {
             refreshNativeCalls()
             if (usingNativeCalls) return
@@ -2004,7 +2010,7 @@ internal class RelayService : Service() {
         }
         val number = if (Feature.CALLER.active(this))
             intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER).orEmpty().take(80) else ""
-        val sim = SimRoutes.subscriptionID(intent.getIntExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, -1))
+        if (call?.sim?.let { it != sim } == true) return
         when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 pendingDial?.let {
@@ -2473,6 +2479,7 @@ internal class RelayService : Service() {
         }
 
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
+        internal const val ACTION_SUBSCRIPTION_PHONE_STATE = "android.intent.action.SUBSCRIPTION_PHONE_STATE"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is on the sending phone."
         private const val SIM_UNAVAILABLE = "Choose an available SIM on the sending phone."
         private const val INITIAL_RETRY_MS = 1_000L
@@ -2485,6 +2492,11 @@ internal class RelayService : Service() {
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 
         internal fun smsAddress(address: String) = dialable(address)?.takeIf(SMS_ADDRESS::matches)
+
+        // Telecom also reports aggregate call state for internet calls, without a SIM subscription.
+        internal fun carrierCallSubscription(intent: Intent) = SimRoutes.subscriptionID(
+            intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, intent.getIntExtra("subscription", -1))
+        )
 
         internal fun sentSmsProviderRow(value: String?): Long? {
             val uri = value?.let(Uri::parse) ?: return null
