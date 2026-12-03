@@ -120,7 +120,14 @@ internal class RelayService : Service() {
     private val phoneToolsWorker = Executors.newSingleThreadExecutor()
     private val phoneTools = SenderPhoneTools(this)
     private var radioStatus: JSONObject? = null
-    private var radioCommand: Pair<ReceiverLink, String>? = null
+    internal class RadioCommand(val receiver: String, val id: String, val reconnectable: Boolean) {
+        var awaitingAcknowledgement = false
+
+        fun acceptsAcknowledgement(link: ReceiverLink, requestID: String) =
+            reconnectable && awaitingAcknowledgement && receiver == link.id && id == requestID
+    }
+
+    private var radioCommand: RadioCommand? = null
     private var phoneCommand: String? = null
     private var phoneSession: Pair<ReceiverLink, String>? = null
     private var transport: Peripheral? = null
@@ -631,6 +638,9 @@ internal class RelayService : Service() {
             startVisible(connected = true)
             sendCapabilities(link.id)
             publishSenderStatus(link.id)
+            radioCommand?.takeIf { it.acceptsAcknowledgement(link, it.id) }?.let {
+                phoneToolResult(link, it.id, SenderPhoneTools.result("verify_link"))
+            }
             refreshNetwork()
             if (usingNativeCalls) {
                 refreshNativeCalls(force = true, recipient = link.id)
@@ -674,7 +684,7 @@ internal class RelayService : Service() {
         stopWatchingData()
         activeGeneration++
         radioStatus = null
-        radioCommand = null
+        if (stopped || radioCommand?.reconnectable != true) radioCommand = null
         phoneCommand = null
         phoneSession = null
         phoneTools.stopFinding()
@@ -893,29 +903,46 @@ internal class RelayService : Service() {
     private fun usePhoneTool(link: ReceiverLink, id: String, request: JSONObject) {
         val generation = activeGeneration
         val action = request.opt("action") as? String ?: return
-        val command = link to id
         when (action) {
             "airplane", "airplane_ack", "bt_tether", "data_sim", "network_type" -> {
                 val ack = action == "airplane_ack"
+                val pending = radioCommand
                 if (!SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS) ||
                     (!ack && request.opt("confirmed") != true) ||
-                    (ack && radioCommand != command)) return phoneToolResult(link, id, SenderPhoneTools.result("unsupported"))
+                    (ack && pending?.acceptsAcknowledgement(link, id) != true)) {
+                    return phoneToolResult(link, id, SenderPhoneTools.result("unsupported"))
+                }
                 if (!ack && (radioCommand != null || networkCommand != null)) {
                     return phoneToolResult(link, id, SenderPhoneTools.result("busy"))
                 }
+                val command = if (ack) checkNotNull(pending) else {
+                    RadioCommand(link.id, id, action == "airplane" && request.opt("enabled") == true)
+                }
+                command.awaitingAcknowledgement = false
                 radioCommand = command
                 radioStatus = null
                 publishSenderStatus()
                 networkWorker.execute {
                     val result = requestRadio(request, generation, link) ?: SenderPhoneTools.result("unknown")
                     handler.post {
-                        if (generation != activeGeneration || stopped) return@post
-                        phoneToolResult(link, id, result)
-                        if (result.optString("outcome") != "verify_link") {
+                        if (stopped || radioCommand !== command ||
+                            (generation != activeGeneration && !command.reconnectable)) return@post
+                        val waitingForLink = result.optString("outcome") == "verify_link"
+                        val recipient = if (command.reconnectable) {
+                            transport?.links()?.firstOrNull { it.id == command.receiver }
+                        } else link
+                        if (ack && transport?.isCurrent(link) != true && result.optString("outcome") == "unknown") {
+                            command.awaitingAcknowledgement = true
+                            recipient?.let { phoneToolResult(it, id, SenderPhoneTools.result("verify_link")) }
+                            return@post
+                        }
+                        command.awaitingAcknowledgement = waitingForLink
+                        recipient?.let { phoneToolResult(it, id, result) }
+                        if (!waitingForLink) {
                             radioCommand = null
                             refreshNetwork()
                         } else handler.postDelayed({
-                            if (radioCommand == command) {
+                            if (radioCommand === command) {
                                 radioCommand = null
                                 refreshNetwork()
                             }

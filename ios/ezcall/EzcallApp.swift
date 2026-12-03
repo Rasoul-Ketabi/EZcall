@@ -29,7 +29,8 @@ struct EzcallApp: App {
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
     @State private var choosingCallRecipient = false
-    @State private var pendingCallbackNumber: String?
+    @State private var pendingCallback: Callback?
+    @State private var pendingWidgetAction: WidgetConnection.HistoryAction?
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage("ezcall.minimumSupportedBuild") private var minimumSupportedBuild = 0
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
@@ -40,6 +41,11 @@ struct EzcallApp: App {
         let number: String
         let deadline: ContinuousClock.Instant
         var systemLink = false
+    }
+
+    private struct Callback {
+        let number: String
+        var missed = false
     }
 
     private enum HomeTab: String, CaseIterable {
@@ -74,11 +80,13 @@ struct EzcallApp: App {
                 contactQuery = ""
                 composingMessage = false
                 choosingCallRecipient = false
-                pendingCallbackNumber = nil
+                pendingCallback = nil
+                pendingWidgetAction = nil
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
+                openWidgetActionIfReady()
             }
         }
     }
@@ -90,6 +98,7 @@ struct EzcallApp: App {
             dialRecentIfReady()
             openSMSNotificationIfReady()
             openSiriDestinationIfReady()
+            openWidgetActionIfReady()
             presentVisibleCall()
         } else if phase == .background {
             scheduleRefresh()
@@ -120,7 +129,8 @@ struct EzcallApp: App {
         .onChange(of: updateRequired) { required in
             guard required else { return }
             pendingRedial = nil
-            pendingCallbackNumber = nil
+            pendingCallback = nil
+            pendingWidgetAction = nil
         }
         .environment(\.locale, language.locale)
         .environment(\.layoutDirection, language.direction)
@@ -163,16 +173,17 @@ struct EzcallApp: App {
             } message: {
                 Text(LocalizedStringKey(RelayController.handsetAudioWarning))
             }
-            .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
-                Button("Call") { relay.dial(number) }
+            .alert(pendingCallback?.missed == true ? LocalizedStringKey("Call Back Last Missed Call") : "Call",
+                   isPresented: callbackShown, presenting: pendingCallback) { callback in
+                Button("Call") { relay.dial(callback.number) }
                 Button("Cancel", role: .cancel) {}
-            } message: { number in
-                Text(number)
+            } message: { callback in
+                Text(callback.number)
             }
     }
 
     private var callbackShown: Binding<Bool> {
-        Binding(get: { pendingCallbackNumber != nil }, set: { if !$0 { pendingCallbackNumber = nil } })
+        Binding(get: { pendingCallback != nil }, set: { if !$0 { pendingCallback = nil } })
     }
 
     private var routedContent: some View {
@@ -184,6 +195,7 @@ struct EzcallApp: App {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
+                openWidgetActionIfReady()
             }
             .onChange(of: setupComplete) { _ in openPhoneToolIfReady() }
             .onChange(of: relay.phoneToolDestination) { _ in openPhoneToolIfReady() }
@@ -192,10 +204,12 @@ struct EzcallApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openWidgetActionIfReady()
             }
             .onChange(of: setupComplete) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openWidgetActionIfReady()
             }
     }
 
@@ -247,7 +261,26 @@ struct EzcallApp: App {
             searchListID = UUID()
             tab = .search
         case .confirmCallback(let number):
-            pendingCallbackNumber = number
+            pendingCallback = Callback(number: number, missed: true)
+        }
+    }
+
+    private func openWidgetActionIfReady() {
+        guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
+              UIApplication.shared.isProtectedDataAvailable, let action = pendingWidgetAction else { return }
+        pendingWidgetAction = nil
+        guard let address = relay.widgetHistoryAddress(for: action) else {
+            openURL(action.section == .calls ? WidgetDestination.calls.url : WidgetDestination.messages.url)
+            return
+        }
+        settings = false
+        if action.kind == .call {
+            pendingCallback = Callback(number: address)
+        } else {
+            if let id = relay.phoneCall?.id { minimizedCall = id }
+            composingMessage = false
+            tab = .messages
+            messagePath = [MessageDestination(address: address)]
         }
     }
 
@@ -262,6 +295,11 @@ struct EzcallApp: App {
             }
             pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), systemLink: true)
             dialRecentIfReady()
+            return
+        }
+        if let action = WidgetConnection.HistoryAction(url: url) {
+            pendingWidgetAction = action
+            openWidgetActionIfReady()
             return
         }
         switch WidgetDestination(rawValue: url.absoluteString) {

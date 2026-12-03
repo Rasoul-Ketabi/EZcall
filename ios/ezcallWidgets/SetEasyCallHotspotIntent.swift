@@ -4,6 +4,52 @@ struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
     let localizedStringResource: LocalizedStringResource
 }
 
+@available(iOS 17, *)
+struct SetWidgetPhoneToolIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set Android phone control"
+    static let isDiscoverable = false
+    static let openAppWhenRun = false
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+
+    @Parameter(title: "Phone tool")
+    var tool: String
+
+    @Parameter(title: "On")
+    var enabled: Bool
+
+    init() {}
+    init(_ destination: PhoneToolDestination, enabled: Bool) {
+        tool = destination.rawValue
+        self.enabled = enabled
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try await setPhoneTool()
+        return .result()
+    }
+
+    @MainActor
+    private func setPhoneTool() async throws {
+        let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        #if EZCALL_WIDGET
+        throw unavailable
+        #else
+        guard let destination = PhoneToolDestination(rawValue: tool),
+              PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
+        try await RelayController.shared.setPhoneToolFromControl(destination, enabled: enabled)
+        #endif
+    }
+}
+
+#if !EZCALL_WIDGET
+// The app process owns the authenticated Bluetooth session.
+@available(iOS 17, *)
+@available(*, deprecated)
+extension SetWidgetPhoneToolIntent: ForegroundContinuableIntent {}
+#endif
+
 @available(iOS 18, *)
 struct SetEasyCallHotspotIntent: SetValueIntent {
     static let title: LocalizedStringResource = "EasyCall Hotspot"

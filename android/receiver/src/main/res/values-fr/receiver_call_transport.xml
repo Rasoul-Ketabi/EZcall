@@ -1,0 +1,4 @@
+<resources>
+    <string name="r_call_audio_wifi">Audio de l’appel via Wi-Fi</string>
+    <string name="r_call_audio_bluetooth">Audio de l’appel via Bluetooth</string>
+</resources>

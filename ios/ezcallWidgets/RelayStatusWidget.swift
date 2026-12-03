@@ -16,6 +16,10 @@ struct RelayStatusWidget: Widget {
                     HStack(spacing: 8) {
                         RelaySignalIndicator(state: context.state, limit: 8)
                         Text("EasyCall").font(.headline)
+                        if let transport = context.state.callTransport {
+                            CallTransportIcon(transport: transport)
+                                .font(.caption.weight(.semibold))
+                        }
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -26,11 +30,17 @@ struct RelayStatusWidget: Widget {
                         .padding(.top, 6)
                 }
             } compactLeading: {
-                RelaySignalIndicator(state: context.state)
+                if let transport = context.state.callTransport {
+                    CallTransportIcon(transport: transport)
+                } else {
+                    RelaySignalIndicator(state: context.state)
+                }
             } compactTrailing: {
                 accessory(context.state)
             } minimal: {
-                if context.state.batteryPercent != nil || context.state.showsHotspot {
+                if let transport = context.state.callTransport {
+                    CallTransportIcon(transport: transport)
+                } else if context.state.batteryPercent != nil || context.state.showsHotspot {
                     accessory(context.state)
                 } else {
                     RelaySignalIndicator(state: context.state)
@@ -64,6 +74,10 @@ struct RelayStatusWidget: Widget {
                     badge.connection.font(.subheadline.weight(.semibold))
                 }
                 .accessibilityElement(children: .combine)
+                if let transport = state.callTransport {
+                    CallTransportIcon(transport: transport)
+                        .font(.caption.weight(.semibold))
+                }
                 Spacer(minLength: 8)
                 badge.hotspotIcon.accessibilityHidden(true)
                 badge.compactBattery

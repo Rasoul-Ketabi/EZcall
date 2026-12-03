@@ -12,6 +12,14 @@ struct RelayLiveState: Codable, Hashable, Sendable {
         case on, off, unknown
     }
 
+    enum CallTransport: String, Codable, Hashable, Sendable {
+        case wifi, bluetooth
+
+        func canReplaceWiFi(after elapsed: Duration?) -> Bool {
+            self == .wifi || elapsed.map { $0 >= .milliseconds(350) } != false
+        }
+    }
+
     struct PhoneControls: Codable, Hashable, Sendable {
         let internet: Bool?
         let mobileData: Bool?
@@ -27,6 +35,7 @@ struct RelayLiveState: Codable, Hashable, Sendable {
     let internetEnabled: Bool?
     let hotspotEnabled: Bool?
     let phoneControls: PhoneControls?
+    let callTransport: CallTransport?
     private let cellularSignals: [Int?]?
 
     var showsHotspot: Bool { isConnected && hotspotEnabled == true }
@@ -39,7 +48,8 @@ struct RelayLiveState: Codable, Hashable, Sendable {
     }
 
     init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?,
-         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil) {
+         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil,
+         callTransport: CallTransport? = nil) {
         self.isConnected = isConnected
         self.bluetooth = bluetooth
         self.batteryPercent = isConnected ? batteryPercent : nil
@@ -47,5 +57,6 @@ struct RelayLiveState: Codable, Hashable, Sendable {
         self.hotspotEnabled = isConnected ? hotspotEnabled : nil
         self.cellularSignals = isConnected ? cellularSignals : nil
         self.phoneControls = isConnected ? phoneControls : nil
+        self.callTransport = isConnected ? callTransport : nil
     }
 }

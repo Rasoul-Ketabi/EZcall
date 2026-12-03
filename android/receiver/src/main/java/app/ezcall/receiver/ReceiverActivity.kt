@@ -1051,7 +1051,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val locked = this is IncomingCallActivity && getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val callContents = listOf(call, name, state.pendingCall, state.canControlCurrentCall, callDetail,
             state.microphoneOffered, state.microphoneAvailable, state.microphoneLive, checklist, locked,
-            state.callControls, state.managedCalls)
+            state.callControls, state.managedCalls, state.callTransport)
         if (this !is IncomingCallActivity) presentRingingCall { closeDial() }
         if (callPanelContents == callContents) return
         callPanelContents = callContents
@@ -1072,8 +1072,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(badge(R.drawable.ic_call, MaterialR.attr.colorSurface, ink),
                     LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
                 addView(column().apply {
-                    addView(label(getString(callStatus(call)),
-                        R.style.TextAppearance_ezcall_LabelMedium, ink))
+                    addView(callStatusLabel(call, R.style.TextAppearance_ezcall_LabelMedium, ink))
                     addView(heading(if (name == call.address) receiverNumberDisplay(call.address) else name.orEmpty(),
                         R.style.TextAppearance_ezcall_TitleLarge, ink))
                     if (call.address.isNotBlank() && name != call.address) {
@@ -1121,6 +1120,16 @@ open class ReceiverActivity : AppCompatActivity() {
         else -> R.string.r_call_active
     }
 
+    private fun callStatusLabel(call: ReceivedCall, style: Int, ink: Int) =
+        label(getString(callStatus(call)), style, ink).apply {
+            if (call.state == "active" && state.inCall?.id == call.id) state.callTransport?.let { transport ->
+                val icon = iconDrawable(transport.icon, ink).apply { setBounds(0, 0, dp(16), dp(16)) }
+                setCompoundDrawablesRelative(icon, null, null, null)
+                compoundDrawablePadding = dp(6)
+                contentDescription = "$text, ${getString(transport.label)}"
+            }
+        }
+
     private fun LinearLayout.addRemoteControls(call: ReceivedCall) {
         val control = call.control ?: return
         if (!state.connected || !state.canControl || !state.callControls || state.pendingCall) return
@@ -1158,12 +1167,9 @@ open class ReceiverActivity : AppCompatActivity() {
         callPanel.addView(column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPaddingRelative(dp(24), dp(56), dp(24), dp(80))
-            addView(label(getString(R.string.r_call_brand), R.style.TextAppearance_ezcall_LabelLarge, ink).apply {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(iconDrawable(R.drawable.ic_bluetooth, ink), null, null, null)
-                compoundDrawablePadding = dp(8)
-            }, LinearLayout.LayoutParams(-2, -2))
-            val status = callStatus(call)
-            addView(label(getString(status), R.style.TextAppearance_ezcall_TitleMedium, ink),
+            addView(label(getString(R.string.r_call_brand), R.style.TextAppearance_ezcall_LabelLarge, ink),
+                LinearLayout.LayoutParams(-2, -2))
+            addView(callStatusLabel(call, R.style.TextAppearance_ezcall_TitleMedium, ink),
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(28) })
             val known = name != call.address && call.address.isNotBlank()
             val avatar = FrameLayout(this@ReceiverActivity).apply {

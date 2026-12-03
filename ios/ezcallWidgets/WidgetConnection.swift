@@ -1,5 +1,6 @@
 import Foundation
 #if os(iOS)
+import UserNotifications
 import WidgetKit
 #endif
 
@@ -28,7 +29,78 @@ enum WidgetConnection {
             previous?.status.hotspotEnabled != status.hotspotEnabled ||
             previous?.status.internetEnabled != status.internetEnabled ||
             previous?.status.signalLevels != status.signalLevels ||
+            previous?.status.phoneControls != status.phoneControls ||
             previous?.activity != activity
+        }
+    }
+
+    enum HistorySection: String, Sendable {
+        case calls, messages
+    }
+
+    struct History: Codable, Equatable, Sendable {
+        static let limit = 5
+
+        struct Record: Codable, Equatable, Sendable {
+            let token: String
+            let title: String
+            let detail: String
+            let date: Date
+            let canCall: Bool
+            let canMessage: Bool
+        }
+
+        let calls: [Record]
+        let messages: [Record]
+
+        func record(at position: Int, in section: HistorySection) -> Record? {
+            let records = section == .calls ? calls : messages
+            return records.indices.contains(position) ? records[position] : nil
+        }
+
+        static func allowsPreviews(authorized: Bool, always: Bool) -> Bool {
+            authorized && always
+        }
+    }
+
+    struct HistoryAction: Equatable, Sendable {
+        enum Kind: String, Sendable { case call, message }
+        private static let scheme = "app.xcall.relay.widget"
+        let kind: Kind
+        let section: HistorySection
+        let token: String
+
+        init(kind: Kind, section: HistorySection, token: String) {
+            self.kind = kind
+            self.section = section
+            self.token = token
+        }
+
+        init?(url: URL) {
+            guard url.absoluteString.utf8.count <= 256,
+                  let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  parts.scheme == Self.scheme, parts.host == "history",
+                  parts.user == nil, parts.password == nil, parts.port == nil,
+                  parts.path.isEmpty, parts.fragment == nil,
+                  let query = parts.queryItems, query.count == 3,
+                  query[0].name == "action", let verb = query[0].value,
+                  query[1].name == "section", let list = query[1].value, let section = HistorySection(rawValue: list),
+                  query[2].name == "id", let token = query[2].value,
+                  token.utf8.count == 44, Data(base64Encoded: token)?.count == 32 else { return nil }
+            // An older widget snapshot may still link to Reply until WidgetKit refreshes it.
+            guard let kind = Kind(rawValue: verb == "reply" && section == .messages ? "message" : verb),
+                  section == .calls || kind == .message else { return nil }
+            self.init(kind: kind, section: section, token: token)
+        }
+
+        var url: URL {
+            var parts = URLComponents()
+            parts.scheme = Self.scheme
+            parts.host = "history"
+            parts.queryItems = [.init(name: "action", value: kind.rawValue),
+                                .init(name: "section", value: section.rawValue),
+                                .init(name: "id", value: token)]
+            return parts.url!
         }
     }
 
@@ -40,13 +112,14 @@ enum WidgetConnection {
     }
 
 #if os(iOS)
-    private static let snapshotFile: URL? = {
+    private static let container: URL? = {
         let bundle = Bundle.main
         let candidates = groupIdentifiers(bundleID: bundle.bundleIdentifier,
                                           configured: bundle.object(forInfoDictionaryKey: "EzcallWidgetGroup") as? String)
-        return candidates.lazy.compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
-            .first?.appendingPathComponent("relay-status.json")
+        return candidates.lazy.compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.first
     }()
+    private static let snapshotFile = container?.appendingPathComponent("relay-status.json")
+    private static let historyFile = container?.appendingPathComponent("widget-history.json")
 
     static var snapshot: RelayLiveState? { current?.status }
 
@@ -55,7 +128,34 @@ enum WidgetConnection {
         return try? Snapshot.decode(data)
     }
 
+    static var history: History? {
+        guard let historyFile, let data = try? Data(contentsOf: historyFile) else { return nil }
+        return try? JSONDecoder().decode(History.self, from: data)
+    }
+
+    static func allowsPreviews(_ settings: UNNotificationSettings) -> Bool {
+        History.allowsPreviews(authorized: settings.authorizationStatus == .authorized,
+                               always: settings.showPreviewsSetting == .always)
+    }
+
     #if !EZCALL_WIDGET
+    @MainActor
+    static func publishHistory(_ newHistory: History?) {
+        guard let historyFile else { return }
+        do {
+            if let newHistory {
+                guard history != newHistory else { return }
+                try JSONEncoder().encode(newHistory).write(to: historyFile, options: [.atomic, .completeFileProtection])
+            } else {
+                guard FileManager.default.fileExists(atPath: historyFile.path) else { return }
+                try FileManager.default.removeItem(at: historyFile)
+            }
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        } catch {
+            NSLog("Could not update the shared widget history")
+        }
+    }
+
     @MainActor
     static func publish(_ snapshot: Snapshot) {
         guard let snapshotFile else { return }

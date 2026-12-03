@@ -140,7 +140,7 @@ struct PhoneToolsView: View {
             }
         } message: { action in
             if case .tool(let command) = action, command.action == "airplane", command.enabled == true {
-                Text("This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.")
+                Text("ezcall will try to keep Bluetooth on. If the link isn’t confirmed, Android will try to turn off airplane mode after 45 seconds.")
             } else {
                 Text("This change may interrupt the link to your sending phone.")
             }

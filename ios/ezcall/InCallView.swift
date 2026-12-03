@@ -30,6 +30,10 @@ struct InCallView: View {
                                 Text("On hold")
                             } else if let date = call.connectedAt {
                                 Text(date, style: .timer).monospacedDigit().fixedSize()
+                                if let transport = relay.callTransport(for: callID) {
+                                    CallTransportIcon(transport: transport)
+                                        .font(.footnote.weight(.semibold))
+                                }
                             } else {
                                 Text("Connecting…")
                             }

@@ -9,6 +9,52 @@ import org.junit.Test
 
 class PhoneToolsTest {
     @Test
+    fun airplaneModeTemporarilyKeepsBluetoothOn() {
+        val settings = mutableMapOf("bluetooth_apm_state" to "0")
+        val result = SenderRadioTools.keepBluetoothDuringAirplane(
+            read = { settings[it] ?: "null" },
+            write = { key, value ->
+                if (value == "null") settings.remove(key) else settings[key] = value
+                true
+            }
+        ) {
+            assertEquals(mapOf("bluetooth_apm_state" to "1", "apm_user_toggled_bluetooth" to "1"), settings)
+            "verify_link"
+        }
+        assertEquals("verify_link", result)
+        assertEquals(mapOf("bluetooth_apm_state" to "0"), settings)
+    }
+
+    @Test
+    fun airplaneModeDoesNotStartWhenBluetoothCannotBePreserved() {
+        val settings = mutableMapOf("bluetooth_apm_state" to "0", "apm_user_toggled_bluetooth" to "0")
+        val result = SenderRadioTools.keepBluetoothDuringAirplane(
+            read = { settings[it] },
+            write = { key, value ->
+                if (key == "apm_user_toggled_bluetooth") false else {
+                    settings[key] = value
+                    true
+                }
+            }
+        ) { error("Airplane mode should not start") }
+        assertEquals("unsupported", result)
+        assertEquals(mapOf("bluetooth_apm_state" to "0", "apm_user_toggled_bluetooth" to "0"), settings)
+    }
+
+    @Test
+    fun airplaneAcknowledgementAcceptsTheSamePairedReceiverAfterReconnect() {
+        val original = ReceiverLink("paired-receiver")
+        val reconnect = ReceiverLink(original.id)
+        val request = RelayService.RadioCommand(original.id, "airplane-request", reconnectable = true)
+        assertFalse(request.acceptsAcknowledgement(reconnect, request.id))
+        request.awaitingAcknowledgement = true
+        assertTrue(request.acceptsAcknowledgement(original, request.id))
+        assertTrue(request.acceptsAcknowledgement(reconnect, request.id))
+        assertFalse(request.acceptsAcknowledgement(ReceiverLink("other-receiver"), request.id))
+        assertFalse(request.acceptsAcknowledgement(reconnect, "different-request"))
+    }
+
+    @Test
     fun carrierCodesAndRepliesRejectDialStringsAndControlCharacters() {
         assertTrue(UssdMenu.validCode("*123#"))
         assertTrue(UssdMenu.resemblesCode("*#06#"))

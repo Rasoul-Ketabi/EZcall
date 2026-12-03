@@ -1,6 +1,144 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Call": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تماس" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "اتصال" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Llamar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Appeler" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Chiama" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Ara" } }
+      }
+    },
+    "Message": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پیام" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "رسالة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mensaje" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Message" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Messaggio" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Mesaj" } }
+      }
+    },
+    "Incoming": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ورودی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "واردة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Entrante" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Entrant" } },
+        "it": { "stringUnit": { "state": "translated", "value": "In arrivo" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Gelen" } }
+      }
+    },
+    "Outgoing": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "خروجی" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "صادرة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Saliente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sortant" } },
+        "it": { "stringUnit": { "state": "translated", "value": "In uscita" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Giden" } }
+      }
+    },
+    "Declined": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "ردشده" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "مرفوضة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Rechazada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Refusé" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Rifiutata" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Reddedilen" } }
+      }
+    },
+    "Missed": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "بی‌پاسخ" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "فائتة" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Perdida" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Manqué" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Persa" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Cevapsız" } }
+      }
+    },
+    "Call audio over Wi-Fi": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای تماس از طریق Wi-Fi" } } }
+    },
+    "Call audio over Bluetooth": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای تماس از طریق بلوتوث" } } }
+    },
+    "Recent activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "فعالیت اخیر" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "النشاط الأخير" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actividad reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activité récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Attività recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "Son etkinlik" } }
+      }
+    },
+    "Latest": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تازه‌ترین" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "الأحدث" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Más reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "La plus récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Più recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En yeni" } }
+      }
+    },
+    "Second most recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "دومین مورد اخیر" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ثاني أحدث عنصر" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Segundo más reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Deuxième plus récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Seconda più recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En yeni ikinci" } }
+      }
+    },
+    "Third most recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "سومین مورد اخیر" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "ثالث أحدث عنصر" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tercero más reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Troisième plus récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Terza più recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En yeni üçüncü" } }
+      }
+    },
+    "Fourth most recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "چهارمین مورد اخیر" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "رابع أحدث عنصر" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cuarto más reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Quatrième plus récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Quarta più recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En yeni dördüncü" } }
+      }
+    },
+    "Fifth most recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "پنجمین مورد اخیر" } },
+        "ar": { "stringUnit": { "state": "translated", "value": "خامس أحدث عنصر" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Quinto más reciente" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cinquième plus récente" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Quinta più recente" } },
+        "tr": { "stringUnit": { "state": "translated", "value": "En yeni beşinci" } }
+      }
+    },
     "Small Widget": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "ویجت کوچک" } },

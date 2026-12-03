@@ -555,8 +555,14 @@
     "This change may interrupt the link to your sending phone.": {
       "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط با گوشی فرستنده را قطع کند." } } }
     },
-    "This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.": {
-      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "این تغییر ممکن است ارتباط را قطع کند. اگر ایزی‌کال نتواند اتصال را تأیید کند، اندروید پس از ۴۵ ثانیه سعی می‌کند حالت هواپیما را خاموش کند." } } }
+    "ezcall will try to keep Bluetooth on. If the link isn’t confirmed, Android will try to turn off airplane mode after 45 seconds.": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "ایزی‌کال تلاش می‌کند بلوتوث را روشن نگه دارد. اگر ارتباط تأیید نشود، اندروید پس از ۴۵ ثانیه تلاش می‌کند حالت پرواز را خاموش کند." } } }
+    },
+    "Call audio over Wi-Fi": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای تماس از طریق Wi-Fi" } } }
+    },
+    "Call audio over Bluetooth": {
+      "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "صدای تماس از طریق بلوتوث" } } }
     },
     "Confirmed.": {
       "localizations": { "fa": { "stringUnit": { "state": "translated", "value": "تأیید شد." } } }

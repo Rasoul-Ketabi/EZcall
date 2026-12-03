@@ -1,10 +1,20 @@
 package app.ezcall.receiver
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OutgoingCallAudioTest {
+    @Test
+    fun occasionalBluetoothPacketsDoNotReplaceRecentWifiAudio() {
+        assertTrue(ReceiverCallTransport.WIFI.canReplaceWifi(0))
+        assertTrue(ReceiverCallTransport.BLUETOOTH.canReplaceWifi(null))
+        assertFalse(ReceiverCallTransport.BLUETOOTH.canReplaceWifi(349))
+        assertTrue(ReceiverCallTransport.BLUETOOTH.canReplaceWifi(350))
+    }
+
     @Test
     fun onlyTwoWayAudioRequiresReceiverMicrophone() {
         for (mode in listOf("none", "listen", "unknown")) {

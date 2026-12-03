@@ -38,6 +38,13 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
+internal enum class ReceiverCallTransport(val icon: Int, val label: Int) {
+    WIFI(R.drawable.receiver_wifi, R.string.r_call_audio_wifi),
+    BLUETOOTH(R.drawable.ic_bluetooth, R.string.r_call_audio_bluetooth);
+
+    fun canReplaceWifi(elapsedMillis: Long?) = this == WIFI || elapsedMillis == null || elapsedMillis >= 350L
+}
+
 internal object ReceiverState {
     val listeners = mutableSetOf<() -> Unit>()
     var data = ReceiverData()
@@ -67,6 +74,7 @@ internal object ReceiverState {
     var networkFailed = false
     var audioMode = "none"
     var inCall: ReceivedCall? = null
+    var callTransport: ReceiverCallTransport? = null
     var managedCalls: Map<String, ReceivedCall> = emptyMap()
     var callControls = false
     var perSimAccounts = false
@@ -136,6 +144,7 @@ internal class ReceiverService : Service() {
     private var audioCommitted = false
     private val retryAudioReadiness = Runnable { updateAudioReadiness() }
     private var lanAudio: LanAudio? = null
+    private var lastWifiAudioAt: Long? = null
     private var reportedAudioID: String? = null
     private var pairedAudio = false
     private var downlinkReception = BleAudioReception()
@@ -153,7 +162,8 @@ internal class ReceiverService : Service() {
         }
     }
     private var pendingNetworkID: String? = null
-    private var phoneRequest: Pair<String, String>? = null
+    private data class PhoneToolRequest(val id: String, val action: String, val keepOnReconnect: Boolean)
+    private var phoneRequest: PhoneToolRequest? = null
     private var pendingCall: CallAction? = null
     private val pendingCallID get() = pendingCall?.id
     val systemCalls = mutableMapOf<String, RelayConnection>()
@@ -258,7 +268,8 @@ internal class ReceiverService : Service() {
             enrolling = saved == null
             secret = credential
             val next = if (saved != null) runCatching { key.load("next") }.getOrNull() else null
-            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive, { playPacket(it) }, ::disconnected,
+            link = BleReceiver(this, handler, credential, next, ::rekey, ::show, ::receive,
+                { playPacket(it, ReceiverCallTransport.BLUETOOTH) }, ::disconnected,
                 testLog = { testLog(state.inCall?.id) }, realCallLog = ::realAudioLog)
                 .also { it.start() }
             if (enrolling) handler.postDelayed({
@@ -372,10 +383,10 @@ internal class ReceiverService : Service() {
         }
         state.phoneToolOutcome = null
         if (send("phone_tools_set", request, body.put("action", action))) {
-            phoneRequest = request to action
+            phoneRequest = PhoneToolRequest(request, action, action == "airplane" && body.opt("enabled") == true)
             state.phoneToolsPending = true
             handler.postDelayed({
-                if (phoneRequest?.first == request) finishPhoneTool(JSONObject().put("outcome", "unknown"))
+                if (phoneRequest?.id == request) finishPhoneTool(JSONObject().put("outcome", "unknown"))
             }, 55_000)
         } else state.phoneToolOutcome = "unknown"
         state.changed()
@@ -826,7 +837,7 @@ internal class ReceiverService : Service() {
             "network_result" -> if (pendingNetworkID != null && id == pendingNetworkID) {
                 finishNetwork(message.opt("ok") == true)
             }
-            "phone_tools_result" -> if (phoneRequest?.first == id) finishPhoneTool(message)
+            "phone_tools_result" -> if (phoneRequest?.id == id) finishPhoneTool(message)
             "call" -> message.call()?.let(::receiveCall)
             "call_error" -> if (id == pendingCallID || state.call(id) != null || id == recovery?.id) {
                 testStep(ReceiverTestStep.CALL_ERROR, id)
@@ -960,6 +971,7 @@ internal class ReceiverService : Service() {
             "ringing", "dialing", "active" -> state.inCall = call
             "ended" -> if (previous?.id == call.id) state.inCall = null
         }
+        if (state.inCall?.id != previous?.id || state.inCall?.state != "active") setCallTransport(null)
         val completedAction = pendingCall?.takeIf { it.accepts(call.id, call.state) }
         if (completedAction != null) {
             testLog(call.id)?.add("Receiver ${completedAction.command} confirmed: state=${call.state} after ${SystemClock.elapsedRealtime() - completedAction.startedAt}ms")
@@ -1212,7 +1224,7 @@ internal class ReceiverService : Service() {
         if (audioSession != null) {
             lanAudio = LanAudio.connect(this, message, keyBytes, onAudio = { path, packet ->
                 val receivedAt = SystemClock.elapsedRealtime()
-                handler.post { if (lanAudio === path) playPacket(packet, receivedAt) }
+                handler.post { if (lanAudio === path) playPacket(packet, ReceiverCallTransport.WIFI, receivedAt) }
             }, onFallback = { path, packet, expires ->
                 handler.post {
                     if (lanAudio === path && microphoneSending()) link?.sendAudio(packet, expires, expires - 80)
@@ -1406,6 +1418,7 @@ internal class ReceiverService : Service() {
         val session = audioSession
         pendingReadyID = 0
         audioCommitted = false
+        setCallTransport(null)
         lanAudio?.discardPending()
         audio?.discardPlayback()
         if (!supportsAudioRoute || (session != null && revision == 0)) return
@@ -1414,7 +1427,8 @@ internal class ReceiverService : Service() {
         send("audio_paused", id, body ?: JSONObject())
     }
 
-    private fun playPacket(packet: ByteArray, receivedAt: Long = SystemClock.elapsedRealtime()) {
+    private fun playPacket(packet: ByteArray, transport: ReceiverCallTransport,
+                           receivedAt: Long = SystemClock.elapsedRealtime()) {
         if (recovery != null || (audioSession != null && !audioCommitted)) return
         val log = testLog(state.inCall?.id)
         val cipher = seal ?: run {
@@ -1438,8 +1452,21 @@ internal class ReceiverService : Service() {
                 if (audio?.offer(first, firstSequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
                 if (audio?.offer(second, secondSequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
             } else if (audio?.offer(frame, sequence, receivedAt) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+            val call = state.inCall
+            if (playbackReady && call?.id == audioID && call?.state == "active") {
+                if (transport == ReceiverCallTransport.WIFI) lastWifiAudioAt = receivedAt
+                if (transport.canReplaceWifi(lastWifiAudioAt?.let { receivedAt - it })) setCallTransport(transport)
+            }
             testStep(ReceiverTestStep.PACKET_AUTHENTICATED, audioID)
         }
+    }
+
+    private fun setCallTransport(transport: ReceiverCallTransport?) {
+        if (transport == null) lastWifiAudioAt = null
+        if (state.callTransport == transport) return
+        state.callTransport = transport
+        if (!closing) alerts.notify(LINK_ALERT, linkNotification())
+        state.changed()
     }
 
     private fun stopPlayback(notifySender: Boolean = true) {
@@ -1457,6 +1484,7 @@ internal class ReceiverService : Service() {
             callAudioReportPreferences().edit().putString("last", report.text(CALL_AUDIO_REPORT_TITLE)).apply()
         }
         if (notifySender) pauseAudioRoute()
+        setCallTransport(null)
         pendingReadyID = 0
         audioCommitted = false
         lanAudio?.close()
@@ -1489,6 +1517,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun disconnected() {
+        setCallTransport(null)
         realAudioLog()?.add("Bluetooth disconnected during call audio")
         testStep(ReceiverTestStep.LINK_LOST)
         val hadUnconfirmedSms = pendingSmsID != null && !pendingSmsRecoverable
@@ -1542,11 +1571,13 @@ internal class ReceiverService : Service() {
         state.senderInternet = null
         state.senderStatusSeen = false
         state.phoneTools = null
-        if (state.phoneToolsPending) state.phoneToolOutcome = "unknown"
-        state.phoneToolsPending = false
+        if (leaving || closing || phoneRequest?.keepOnReconnect != true) {
+            if (state.phoneToolsPending) state.phoneToolOutcome = "unknown"
+            state.phoneToolsPending = false
+            phoneRequest = null
+        }
         state.carrierSession = null
         state.carrierText = null
-        phoneRequest = null
         state.simRoutes = null
         if (state.networkPending) state.networkFailed = true
         state.networkPending = false
@@ -1652,12 +1683,15 @@ internal class ReceiverService : Service() {
 
     private fun linkNotification(): Notification {
         val localized = ezcallContext()
-        val signal = senderSignal.takeIf { state.connected }
-        val detail = if (signal != null) {
+        val transport = state.callTransport
+        val signal = senderSignal.takeIf { state.connected && transport == null }
+        val detail = if (transport != null) {
+            localized.getString(transport.label)
+        } else if (signal != null) {
             localized.getString(R.string.r_sender_cellular_signal, signal, SenderNetwork.MAX_SIGNAL_LEVEL)
         } else localized.getString(if (state.connected) R.string.r_bt_connected else R.string.r_wait_sender)
         return Notification.Builder(this, "link")
-            .setSmallIcon(R.drawable.ic_ezcall_notification)
+            .setSmallIcon(transport?.icon ?: R.drawable.ic_ezcall_notification)
             .setContentTitle(localized.getString(R.string.r_receiver_name))
             .setContentText(detail)
             .apply { if (signal != null) setProgress(SenderNetwork.MAX_SIGNAL_LEVEL, signal, false) }

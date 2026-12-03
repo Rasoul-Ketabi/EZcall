@@ -68,6 +68,27 @@ struct RelayStatusBadge: View {
     }
 }
 
+struct CallTransportIcon: View {
+    let transport: RelayLiveState.CallTransport
+
+    var body: some View {
+        Group {
+            if transport == .wifi {
+                Image(systemName: "wifi")
+            } else {
+                Path { path in
+                    path.addLines([CGPoint(x: 4, y: 4), CGPoint(x: 12, y: 11), CGPoint(x: 8, y: 15), CGPoint(x: 8, y: 1),
+                                   CGPoint(x: 12, y: 5), CGPoint(x: 4, y: 12)])
+                }
+                .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 16, height: 16)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(transport == .wifi ? Text("Call audio over Wi-Fi") : Text("Call audio over Bluetooth"))
+    }
+}
+
 struct RelaySignalIndicator: View {
     let state: RelayLiveState
     var limit = 2
@@ -102,7 +123,7 @@ struct RelaySignalIndicator: View {
     }
 }
 
-private struct RelaySignalBars: View {
+struct RelaySignalBars: View {
     let level: Int
 
     var body: some View {
