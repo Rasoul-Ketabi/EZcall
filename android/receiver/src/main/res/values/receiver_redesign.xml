@@ -1,6 +1,6 @@
 <resources>
     <string name="r_pair_intro">Receive calls and texts from the Android phone with your SIM.</string>
-    <string name="r_call_brand">ezcall Receiver</string>
+    <string name="r_call_brand">EZcall</string>
     <string name="r_calling">Calling…</string>
     <string name="r_history_outgoing">Outgoing</string>
     <string name="r_history_incoming">Incoming</string>

@@ -2,8 +2,8 @@
     <string name="r_audio_codec_failed">Android, Opus kodeğini başlatamadı. Aramaya gönderen telefonda devam edin.</string>
     <string name="r_audio_setup_needed">Gönderici telefondaki ezcall uygulamasında arama sesini ayarlayın.</string>
     <string name="r_phone_account">Telefon uygulamasındaki aramalar</string>
-    <string name="r_phone_account_detail">«EasyCall Alıcı» arama hesabını etkinleştirin</string>
-    <string name="r_phone_account_help">Telefon uygulamasının arama hesabı ayarlarını açın. Listede varsa «EasyCall Alıcı» hesabını etkinleştirin.</string>
+    <string name="r_phone_account_detail">«EZcall» arama hesabını etkinleştirin</string>
+    <string name="r_phone_account_help">Telefon uygulamasının arama hesabı ayarlarını açın. Listede varsa «EZcall» hesabını etkinleştirin.</string>
     <string name="r_recipient">Alıcı · Ad veya telefon numarası</string>
     <string name="r_read_only_sender">Bu gönderene SMS ile yanıt verilemez.</string>
     <string name="r_you_message">Sen · %1$s</string>
@@ -11,7 +11,6 @@
     <string name="r_incoming_sms">Gelen mesaj, %1$s</string>
     <string name="r_call_from_sender">Gönderici telefondan arama</string>
     <string name="r_enable_call_screen">Aramaların kilit ekranında görünmesine izin ver</string>
-    <string name="r_receiver">Alıcı</string>
     <string name="r_pair_instructions">SIM kartınızın takılı olduğu Android telefonda ezcall’u açıp «Eşleştirmeyi başlat»ı seçin. Ardından QR kodunu burada tarayın.</string>
     <string name="r_scan_qr">QR kodunu tara</string>
     <string name="r_choose_qr">QR kodu görseli seç</string>
@@ -129,7 +128,7 @@
     <string name="r_wait_sender">Gönderen telefon bekleniyor</string>
     <string name="r_ringing_ended">Arama artık çalmıyor.</string>
     <string name="r_dial_two_way_needed">Arama yapmak için gönderen Android telefonda EasyCall’da çift yönlü arama sesini açın.</string>
-    <string name="r_dial_microphone_needed">Arama yapmak için EasyCall Alıcı’ya mikrofon erişimi verin.</string>
+    <string name="r_dial_microphone_needed">Arama yapmak için EZcall’ya mikrofon erişimi verin.</string>
     <string name="r_call_control_needed">Android telefonunuzda ezcall uygulamasındaki «Arama kontrolü» seçeneğini açın.</string>
     <string name="r_answer_failed">Android aramayı yanıtlayamadı. Telefon hâlâ çalıyorsa aramayı doğrudan oradan yanıtlayabilirsiniz.</string>
     <string name="r_call_gone">Arama artık alıcı telefonda kullanılamıyor.</string>
@@ -144,7 +143,7 @@
     <string name="r_sms_sim_error">Android SMS’i gönderemedi. SIM kartı ve izinleri kontrol edin.</string>
     <string name="r_sms_check_sender">Android, SMS’in gönderildiğini doğrulayamadı. Tekrar denemeden önce Android telefonu kontrol edin.</string>
     <string name="r_sync_peer_failed">Eşitleme tamamlanamadı. Tekrar deneyin.</string>
-    <string name="r_receiver_name">EasyCall Alıcı</string>
+    <string name="r_receiver_name">EZcall</string>
     <string name="r_audio_test_instructions">Bip seslerini dinleyin, ardından sesinizi duymak için konuşun.</string>
     <string name="r_audio_test_heard">Bip seslerini duydum</string>
     <string name="r_audio_test_confirmed">Ses doğrulandı</string>

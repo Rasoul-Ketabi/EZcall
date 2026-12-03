@@ -345,7 +345,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 setImageResource(R.drawable.receiver_header_brand)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) })
-            brandWordmark = heading(getString(R.string.ez_brand), R.style.TextAppearance_ezcall_TitleLarge).apply {
+            brandWordmark = heading(getString(R.string.r_receiver_name), R.style.TextAppearance_ezcall_TitleLarge).apply {
                 textSize = 24f
                 typeface = Typeface.create(typeface, 500, false)
             }
