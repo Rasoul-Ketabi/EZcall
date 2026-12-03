@@ -45,6 +45,15 @@ class RelayRecoveryTest {
         assertNull(RelayService.smsAddress("+989121234567;1"))
     }
 
+    @Test fun busyGattRetriesKeepTheFrameAndHaveABoundedDelay() {
+        val busy = android.bluetooth.BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY
+        val unknown = android.bluetooth.BluetoothStatusCodes.ERROR_UNKNOWN
+        val delays = (0..8).map { bleWriteRetryDelay(busy, legacy = false, attempts = it) }
+        assertEquals(listOf(40L, 80L, 160L, 320L, 320L, 320L, 320L, 320L, null), delays)
+        assertEquals(40L, bleWriteRetryDelay(unknown, legacy = true, attempts = 0))
+        assertNull(bleWriteRetryDelay(unknown, legacy = false, attempts = 0))
+    }
+
     @Test fun retriesBackOffAndKeepTryingAtTheLimit() {
         val delays = generateSequence(1_000L, RelayService::nextRetryDelay).take(8).toList()
         assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L, 30_000L), delays)

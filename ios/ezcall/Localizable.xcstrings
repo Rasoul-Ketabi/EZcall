@@ -1,6 +1,19 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Open EasyCall to continue this call using the Android phone for audio.": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "برای ادامهٔ تماس با صدای گوشی اندرویدی، ایزی‌کال را باز کنید." } }
+      }
+    },
+    "Call Audio Unavailable": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "صدای تماس در دسترس نیست"}}}},
+    "Continue Call": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "ادامهٔ تماس"}}}},
+    "Call Audio isn’t ready. You may not hear the call on this iPhone. Use the sending Android phone for audio.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "صدای تماس آماده نیست و ممکن است صدا را روی این آیفون نشنوید. برای مکالمه از گوشی اندرویدی فرستنده استفاده کنید."}}}},
+    "Set the default calling SIM in Settings on the sending Android phone.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "سیم‌کارت پیش‌فرض تماس را در تنظیمات گوشی اندرویدی فرستنده انتخاب کنید."}}}},
+    "Choose an available SIM, or set the default calling SIM in Android Settings.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "یک سیم‌کارت در دسترس انتخاب کنید یا سیم‌کارت پیش‌فرض تماس را در تنظیمات اندروید تعیین کنید."}}}},
+    "Confirm the call in EasyCall. You may need to use the Android phone for audio.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "تماس را در ایزی‌کال تأیید کنید. شاید برای مکالمه لازم باشد از گوشی اندرویدی استفاده کنید."}}}},
+    "Outgoing": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "خروجی"}}}},
+    "Missed": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "بی‌پاسخ"}}}},
     "SIM cards": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "سیم‌کارت‌ها" } },

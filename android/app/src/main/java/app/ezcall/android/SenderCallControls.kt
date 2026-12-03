@@ -71,7 +71,12 @@ internal class SenderCallControls(private val context: Context) {
         return entries.values.mapNotNull { entry ->
             val native = entry.native
             val state = state(native) ?: return@mapNotNull null
-            Snapshot(RelayService.Call(entry.id, number(native), entry.date, state, entry.dialedHere)
+            val direction = when (native.details.callDirection) {
+                Call.Details.DIRECTION_OUTGOING -> "out"
+                Call.Details.DIRECTION_INCOMING -> "in"
+                else -> null
+            }
+            Snapshot(RelayService.Call(entry.id, number(native), entry.date, state, entry.dialedHere, direction = direction)
                 .withCallerSharing(shareCaller), ownership.receiver(entry.id),
                 native.details.can(Call.Details.CAPABILITY_HOLD),
                 native.details.callDirection == Call.Details.DIRECTION_INCOMING, native.sendableSim(context))

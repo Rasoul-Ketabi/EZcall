@@ -222,7 +222,11 @@ struct ContactCard: View {
                         .listRowBackground(rowBackground)
                     ForEach(calls) { call in
                         HStack(spacing: 12) {
-                            Text(Self.label(call.state))
+                            Text(call.state == .ended ? ezText(call.historyLabel) : Self.label(call.state))
+                            if let duration = call.duration, duration > 0 {
+                                Text(Duration.seconds(duration).formatted(.time(pattern: .minuteSecond)))
+                                    .foregroundStyle(.secondary)
+                            }
                             Spacer()
                             Text(RelayDates.list(call.timestamp)).foregroundStyle(.secondary)
                         }

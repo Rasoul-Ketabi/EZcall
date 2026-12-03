@@ -41,7 +41,11 @@ internal class RelayConnectionService : ConnectionService() {
             val message = ezcallContext().getString(it)
             return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR, message, message, null))
         }
+        val needsWarning = ReceiverState.audioMode != "two_way" && !handsetCallAudioAcknowledged(this)
+        if (needsWarning) android.widget.Toast.makeText(ezcallContext(),
+            R.string.r_handset_audio_warning, android.widget.Toast.LENGTH_LONG).show()
         val id = relay.dial(address.schemeSpecificPart, allowMic = true, sim = sim) ?: return failed()
+        if (needsWarning) acknowledgeHandsetCallAudio(this)
         return RelayConnection(relay, id, outgoing = true).apply {
             setAddress(address, TelecomManager.PRESENTATION_ALLOWED)
             setDialing()

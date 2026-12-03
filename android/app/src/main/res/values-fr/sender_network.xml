@@ -5,4 +5,5 @@
     <string name="s_sender_network_help">Le téléphone associé peut gérer les données mobiles et le point d’accès ou couper le Wi-Fi. L’audio des appels doit être actif.</string>
     <string name="s_tools_allow">Outils du téléphone</string>
     <string name="s_radios_allow">Réseau</string>
+    <string name="s_sender_network_legacy_help">Les commandes réseau à distance nécessitent le composant de l’appareil émetteur. Sur cette version d’Android, configurez-le via le débogage USB ou Shizuku. L’audio peut rester sur le téléphone Android.</string>
 </resources>

@@ -49,13 +49,23 @@ internal class SenderSmsInbox(private val context: Context) {
                     break
                 }
                 val row = cursor.message()
-                if (floor != null) row.put("row", cursor.getLong(5)).put("read", cursor.getInt(6) != 0)
+                row.put("read", cursor.getInt(6) != 0)
+                if (floor != null) row.put("row", cursor.getLong(5))
                 result.add(row)
                 if (since != null) after = cursor.positionKey()
             }
         }
         after?.let { end.put("smsCursor", it.encode()) }
         return result
+    }
+
+    fun sentMessageID(row: Long, number: String, body: String): String? {
+        var id: String? = null
+        query("${Sms._ID} = ? AND ${Sms.TYPE} = ${Sms.MESSAGE_TYPE_SENT}", arrayOf(row.toString()), false) { cursor ->
+            if (cursor.moveToFirst() && RelayService.smsAddress(cursor.getString(0).orEmpty()) == number &&
+                cursor.getString(1) == body) id = cursor.message().optString("id")
+        }
+        return id
     }
 
     fun mark(row: Long, id: String, read: Boolean, stillConnected: () -> Boolean): Boolean {

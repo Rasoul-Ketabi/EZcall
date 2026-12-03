@@ -12,7 +12,8 @@ import UserNotifications
 @MainActor
 final class RelayController: NSObject, ObservableObject {
     static let shared = RelayController()
-    static let outgoingTwoWayRequired = "Enable Two-way Call Audio in EasyCall on the sending Android to make calls."
+    static let handsetAudioWarning = "Call Audio isn’t ready. You may not hear the call on this iPhone. Use the sending Android phone for audio."
+    private static let handsetAudioWarningKey = "acknowledgedHandsetCallAudio"
     static let outgoingMicrophoneRequired = "Allow microphone access in iPhone Settings to make calls."
 
     enum Status: Equatable {
@@ -68,8 +69,9 @@ final class RelayController: NSObject, ObservableObject {
 
         func available(calls: Bool) -> [Line] { lines.filter { !calls || $0.calls } }
         func defaultLine(calls: Bool) -> Int? {
-            if let id = configured ?? (calls ? call_default : sms_default) { return id }
             let choices = available(calls: calls)
+            let preferred = !calls || !choices.isEmpty ? configured : nil
+            if let id = preferred ?? (calls ? call_default : sms_default) { return id }
             return choices.count == 1 ? choices.first?.id : nil
         }
     }
@@ -150,12 +152,14 @@ final class RelayController: NSObject, ObservableObject {
         let active_call_id: String?
         let texts: Bool?
         let contacts: Bool?
+        let call_history: Bool?
         let contact_write: Bool?
         let send_sms: Bool?
         let incremental_sync: Bool?
         let sms_workflow: Int?
         let sms_read_write: Bool?
         let sms_status: Bool?
+        let sms_message_id: Bool?
     }
 
     private struct AudioStart: Decodable {
@@ -191,6 +195,7 @@ final class RelayController: NSObject, ObservableObject {
         let id: String
         let sent: Bool
         let message: String?
+        let message_id: String?
     }
 
     private struct Header: Decodable {
@@ -208,7 +213,9 @@ final class RelayController: NSObject, ObservableObject {
         var started = false
         var smsRevoked = false
         var contactsRevoked = false
+        var callsRevoked = false
         var unreadRows: Set<Int64> = []
+        var calls: [RelayCall] = []
         var bytes = 0
         var messages: [RelaySMS] = []
         var contacts: [RelayContact] = []
@@ -218,12 +225,15 @@ final class RelayController: NSObject, ObservableObject {
         let type = "sync"
         let id: String
         let watch = true
+        let callHistory: Bool?
+        let callHistoryVersion: String?
         let smsWorkflow: Int?
         let smsCursor: String?
         let contactsVersion: String?
     }
 
     private struct SyncEnd: Decodable {
+        let callHistoryVersion: String?
         let smsCursor: String?
         let moreSMS: Bool?
         let smsReadFloor: String?
@@ -298,6 +308,19 @@ final class RelayController: NSObject, ObservableObject {
     }
     @Published private(set) var connectionPaused = UserDefaults.standard.bool(forKey: "ezcall.connectionPaused")
     @Published private(set) var canDial = false
+    @Published private(set) var handsetDial: (number: String, sim: Int?)?
+
+    var needsHandsetAudioWarning: Bool {
+        audioMode != .twoWay && !UserDefaults.standard.bool(forKey: Self.handsetAudioWarningKey)
+    }
+
+    func resolveHandsetDial(continueCall: Bool) {
+        guard let request = handsetDial else { return }
+        handsetDial = nil
+        guard continueCall else { return }
+        UserDefaults.standard.set(true, forKey: Self.handsetAudioWarningKey)
+        dial(request.number, sim: request.sim)
+    }
     @Published private(set) var audioMode = AudioMode.off
     @Published private(set) var callAudioActive = false
     @Published private(set) var callReconnecting = false
@@ -310,7 +333,7 @@ final class RelayController: NSObject, ObservableObject {
     private var contactWriteDeadline: Timer?
     @Published private(set) var sendingSMS = false
     @Published private(set) var smsStatus: (id: String, sent: Bool, message: String)?
-    /// The SMS most recently handed to Android, shown in its conversation until sync returns the real record.
+    /// A pending or unconfirmed SMS that is not yet in the local history.
     @Published private(set) var outgoingSMS: OutgoingSMS?
     /// A one-off problem the person should see now, such as a call that couldn't start.
     @Published var notice: String?
@@ -322,6 +345,7 @@ final class RelayController: NSObject, ObservableObject {
         let body: String
         let date: Date
         let sim: Int?
+        let canStoreInHistory: Bool
     }
 
     private var pairing: PairingRecord?
@@ -347,6 +371,7 @@ final class RelayController: NSObject, ObservableObject {
     private var pendingPairDeadline: Timer?
     private var handshakeDeadline: Timer?
     private var retryTimer: Timer?
+    private var discoveryRetries = 0
     private var rejected = [UUID: Date]()
     private var ping: (id: String, started: TimeInterval)?
     private var testDeadline: Timer?
@@ -407,12 +432,15 @@ final class RelayController: NSObject, ObservableObject {
     private var smsWorkflow = false
     private var smsReadRequest: SMSReadRequest?
     private var smsStatusLookup = false
+    private var smsMessageIDSupported = false
     private var smsChecking = false
     private var smsRequest: String?
     private var smsDeadline: Timer?
     private var smsCompletion: ((Bool, String) -> Void)?
     private(set) var receivedCapabilities = false
     private var sharing: (texts: Bool, contacts: Bool)?
+    private var sharesCallHistory = false
+    private var callHistoryPurgePending = false
     private var acknowledgingUnpair = false
 
     func start() {
@@ -694,7 +722,10 @@ final class RelayController: NSObject, ObservableObject {
         let cursor = incrementalSync ? (smsWorkflow && data.smsWorkflow != true ? "0:0" : data.smsCursor ?? "0:0") : nil
         sync = StagedSync(id: id, smsCursor: cursor)
         needsSync = false
-        send(SyncRequest(id: id, smsWorkflow: smsWorkflow ? 1 : nil, smsCursor: cursor, contactsVersion: incrementalSync ? data.contactsVersion : nil))
+        send(SyncRequest(id: id, callHistory: sharesCallHistory ? true : nil,
+                         callHistoryVersion: sharesCallHistory ? data.callHistoryVersion : nil,
+                         smsWorkflow: smsWorkflow ? 1 : nil, smsCursor: cursor,
+                         contactsVersion: incrementalSync ? data.contactsVersion : nil))
         armSyncDeadline()
     }
 
@@ -718,8 +749,12 @@ final class RelayController: NSObject, ObservableObject {
                 : "Connect to your Android to make calls.")
             return
         }
-        guard audioMode == .twoWay else { report(Self.outgoingTwoWayRequired); return }
-        if RelayMicrophonePermission.current == .undetermined, UIApplication.shared.applicationState == .active {
+        if needsHandsetAudioWarning {
+            if handsetDial == nil { handsetDial = (trimmed, sim) }
+            return
+        }
+        if audioMode == .twoWay, RelayMicrophonePermission.current == .undetermined,
+           UIApplication.shared.applicationState == .active {
             requestingOutgoingMicrophone = true
             requestMicrophone { [weak self] in
                 guard let self else { return }
@@ -737,8 +772,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private var outgoingAudioProblem: String? {
-        if audioMode != .twoWay { return Self.outgoingTwoWayRequired }
-        if RelayMicrophonePermission.current != .granted { return Self.outgoingMicrophoneRequired }
+        if audioMode == .twoWay, RelayMicrophonePermission.current != .granted { return Self.outgoingMicrophoneRequired }
         return nil
     }
 
@@ -803,7 +837,8 @@ final class RelayController: NSObject, ObservableObject {
         smsChecking = false
         smsRequest = id
         smsCompletion = completion
-        outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date(), sim: sim)
+        outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date(), sim: sim,
+                                  canStoreInHistory: smsMessageIDSupported)
         sendingSMS = true
         send(OutgoingRequest(type: "sms_send", id: id, address: destination, body: body, sim: sim))
         if smsRequest != nil {
@@ -977,7 +1012,7 @@ final class RelayController: NSObject, ObservableObject {
         pending.result(status)
     }
 
-    private func finishSMS(_ id: String, sent: Bool, message: String) {
+    private func finishSMS(_ id: String, sent: Bool, message: String, messageID: String? = nil) {
         guard id == smsRequest else { return }
         smsDeadline?.invalidate()
         smsDeadline = nil
@@ -988,6 +1023,16 @@ final class RelayController: NSObject, ObservableObject {
         sendingSMS = false
         smsStatus = (id, sent, message)
         if sent {
+            if let outgoing = outgoingSMS, outgoing.id == id, outgoing.canStoreInHistory, sharing?.texts != false {
+                let copyID = messageID.flatMap { Self.validDigest($0) ? $0 : nil } ?? "sent:" + id
+                let copy = RelaySMS(id: copyID, address: outgoing.address, body: outgoing.body,
+                                    date: outgoing.date.timeIntervalSince1970 * 1_000, direction: "out")
+                var next = data
+                if data.messages.contains(where: { $0.id == copyID }) || data.smsLocal?.deleted.contains(copyID) == true ||
+                    (next.receiveSMS(copy) && saveLocalData(next)) {
+                    outgoingSMS = nil
+                }
+            }
             needsSync = true
             syncNow()
         }
@@ -1073,6 +1118,18 @@ final class RelayController: NSObject, ObservableObject {
                   handshake == .authenticated, canDial else { return false }
             guard !CarrierEntry.isCode(number) else {
                 report("Use Carrier code (USSD) in Keypad to send this code.")
+                return false
+            }
+            let appIsActive = UIApplication.shared.applicationState == .active
+            let canNotify = alerts == .authorized || alerts == .provisional || alerts == .ephemeral
+            if needsHandsetAudioWarning && (appIsActive || canNotify) {
+                if handsetDial == nil {
+                    handsetDial = (number, nil)
+                    if !appIsActive {
+                        alert(ezText("Open EasyCall to continue this call using the Android phone for audio."),
+                              title: ezText("Call Audio Unavailable"), id: "handset-audio-warning")
+                    }
+                }
                 return false
             }
             if let message = outgoingAudioProblem { report(message); return false }
@@ -1407,11 +1464,29 @@ final class RelayController: NSObject, ObservableObject {
     private func beginDiscovery(_ candidate: CBPeripheral) {
         guard !discoveringRelay else { return }
         discoveringRelay = true
+        discoveryRetries = 0
         manager?.stopScan()
         candidate.delegate = self
         logger.info("GATT connected, discovering relay service")
         armHandshakeDeadline(12, "Couldn’t open Android’s Bluetooth service.")
         candidate.discoverServices([service])
+    }
+
+    private func retryDiscovery(_ candidate: CBPeripheral, service: CBService? = nil) -> Bool {
+        guard discoveryRetries < 2 else { return false }
+        discoveryRetries += 1
+        let first = discoveryRetries == 1
+        let deadline = handshakeDeadline
+        _ = after(first ? 0.4 : 1) { relay in
+            guard relay.handshakeDeadline === deadline, relay.peripheral === candidate, !relay.cancellingConnection,
+                  candidate.state == .connected, relay.status == .connecting else { return }
+            if let service, relay.discoveredRelayService === service, relay.controlOutput == nil {
+                candidate.discoverCharacteristics([relay.rx, relay.tx, relay.audioRx, relay.audioTx, relay.receiverKeys], for: service)
+            } else if service == nil, relay.discoveredRelayService == nil {
+                candidate.discoverServices([relay.service])
+            }
+        }
+        return true
     }
 
     private func armHandshakeDeadline(_ seconds: TimeInterval, _ message: String) {
@@ -1472,6 +1547,7 @@ final class RelayController: NSObject, ObservableObject {
             managedConnectedAt.removeAll()
         }
         callControl = false
+        handsetDial = nil
         canDial = false
         canSendSMS = false
         canWriteContacts = false
@@ -1484,6 +1560,8 @@ final class RelayController: NSObject, ObservableObject {
         carrierSession = nil
         if networkPending { finishNetwork(false) }
         receivedCapabilities = false
+        sharesCallHistory = false
+        smsMessageIDSupported = false
         incrementalSync = false
         smsWorkflow = false
         smsReadRequest = nil
@@ -1953,7 +2031,8 @@ final class RelayController: NSObject, ObservableObject {
             if message.direction == "in", message.read == nil { message.read = false }
             guard valid(message) else { throw WireError.malformed }
             guard sharing?.texts != false else { return }
-            if data.receiveSMS(message), persist(), data.unread(message),
+            var next = data
+            if next.receiveSMS(message), saveLocalData(next), data.unread(message),
                data.smsLocal?.muted.contains(message.address) != true,
                data.smsLocal?.blocked.contains(message.address) != true {
                 let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2065,7 +2144,18 @@ final class RelayController: NSObject, ObservableObject {
             smsWorkflow = capabilities.sms_workflow == 1
             if smsWorkflow && capabilities.texts == true && data.smsWorkflow != true { needsSync = true }
             smsStatusLookup = capabilities.sms_status == true
+            smsMessageIDSupported = capabilities.sms_message_id == true
             if smsStatusLookup, smsChecking, let id = smsRequest { send(type: "sms_status", id: id) }
+            if capabilities.call_history == true, !sharesCallHistory { needsSync = true }
+            sharesCallHistory = capabilities.call_history == true
+            if capabilities.call_history == false {
+                sync?.callsRevoked = true
+                if data.importedCalls != nil || data.callHistoryVersion != nil || callHistoryPurgePending {
+                    data.importedCalls = nil
+                    data.callHistoryVersion = nil
+                    callHistoryPurgePending = !persist()
+                }
+            }
             sharesContacts = capabilities.contacts == true
             canWriteContacts = sharesContacts && capabilities.contact_write == true
             if !canWriteContacts, let pending = contactWrite {
@@ -2104,7 +2194,7 @@ final class RelayController: NSObject, ObservableObject {
         case "sms_result":
             let result = try decoder.decode(SMSResult.self, from: payload)
             let message = result.message ?? (result.sent ? "Sent from Android" : "Android couldn’t send the SMS.")
-            finishSMS(result.id, sent: result.sent, message: String(message.prefix(200)))
+            finishSMS(result.id, sent: result.sent, message: String(message.prefix(200)), messageID: result.message_id)
         case "audio_start":
             startAudio(try decoder.decode(AudioStart.self, from: payload))
         case "audio_active":
@@ -2162,7 +2252,7 @@ final class RelayController: NSObject, ObservableObject {
             calls.ended(id, reason: .failed)
             if data.endCalls(matching: notice.id) { persist() }
             report(String((notice.message ?? "Android couldn’t complete the call action.").prefix(200)))
-        case "sync_begin", "sms_batch", "sms_unread_batch", "contacts_batch", "sync_end", "error":
+        case "sync_begin", "sms_batch", "sms_unread_batch", "contacts_batch", "calls_batch", "sync_end", "error":
             try handleSync(header, payload: payload)
         default:
             throw WireError.malformed
@@ -2532,13 +2622,24 @@ final class RelayController: NSObject, ObservableObject {
                   rows.allSatisfy({ $0 > 0 }) else { throw WireError.malformed }
             stage.unreadRows.formUnion(rows)
             sync = stage
+        case "calls_batch":
+            guard !stage.callsRevoked else { return }
+            let rows = try decoder.decode(Batch<RelayCall>.self, from: payload).items
+            guard sharesCallHistory, stage.started, stage.calls.count + rows.count <= 100,
+                  rows.allSatisfy({ $0.id.hasPrefix("history:") && validID($0.id) && $0.address.utf8.count <= 256 &&
+                    validDate($0.date) && $0.state == .ended && $0.simulated != true &&
+                    (0...604_800).contains($0.duration ?? -1) && ["in", "out"].contains($0.direction ?? "") }) else {
+                throw WireError.malformed
+            }
+            stage.calls.append(contentsOf: rows)
+            sync = stage
         case "contacts_batch":
             let rows = try decoder.decode(Batch<RelayContact>.self, from: payload).items
             guard stage.started, stage.contacts.count + rows.count <= 5_000,
                   rows.allSatisfy({ validID($0.id) && $0.name.utf8.count <= 512 &&
                       $0.numbers.count <= 32 &&
-                      ($0.contactKey == nil || Self.validContactDigest($0.contactKey)) &&
-                      ($0.revision == nil || Self.validContactDigest($0.revision)) &&
+                      ($0.contactKey == nil || Self.validDigest($0.contactKey)) &&
+                      ($0.revision == nil || Self.validDigest($0.revision)) &&
                       $0.numbers.allSatisfy { $0.utf8.count <= 256 }
                   }) else { throw WireError.malformed }
             stage.contacts.append(contentsOf: rows)
@@ -2565,11 +2666,27 @@ final class RelayController: NSObject, ObservableObject {
                 (!stage.messages.isEmpty || end.smsCursor != data.smsCursor || completingImport || floor != nil)
             let updateContacts = !stage.contactsRevoked && sharing?.contacts != false &&
                 (stage.smsCursor == nil || end.contactsVersion != nil)
+            if end.callHistoryVersion != nil && !Self.validDigest(end.callHistoryVersion) { throw WireError.malformed }
+            let updateCalls = end.callHistoryVersion != nil && sharesCallHistory && !stage.callsRevoked
             guard let pairing else { throw WireError.malformed }
             do {
-                if updateSMS || updateContacts {
+                if updateSMS || updateContacts || updateCalls {
                     var newData = data
+                    if updateCalls {
+                        newData.replaceImportedCalls(stage.calls)
+                        newData.callHistoryVersion = end.callHistoryVersion
+                    }
                     if updateSMS {
+                        if data.smsImportComplete == true, let cursor = stage.smsCursor, cursor != "0:0",
+                           !smsWorkflow || data.smsWorkflow == true {
+                            let known = Set(data.messages.map(\.id))
+                            var local = newData.smsLocal ?? SMSLocal()
+                            for sms in stage.messages where sms.direction == "in" && !known.contains(sms.id) &&
+                                !local.deleted.contains(sms.id) && local.overrides[sms.id] == nil {
+                                local.overrides[sms.id] = false
+                            }
+                            newData.smsLocal = local
+                        }
                         newData.mergeSMS(stage.messages, cursor: end.smsCursor, more: more)
                         if smsWorkflow && end.smsCursor != nil { newData.smsWorkflow = true }
                         if let floor, let ceiling {
@@ -2586,7 +2703,10 @@ final class RelayController: NSObject, ObservableObject {
                         newData.replaceContacts(stage.contacts)
                         newData.contactsVersion = end.contactsVersion
                     }
-                    if updateContacts || newData.smsCursor != data.smsCursor || newData.messages != data.messages ||
+                    if updateContacts || newData.callHistoryVersion != data.callHistoryVersion ||
+                       newData.importedCalls != data.importedCalls ||
+                       newData.deletedCallIDs != data.deletedCallIDs ||
+                       newData.smsCursor != data.smsCursor || newData.messages != data.messages ||
                        newData.smsImportComplete != data.smsImportComplete || newData.smsWorkflow != data.smsWorkflow {
                         try LocalVault.saveData(newData, using: pairing.cacheKey)
                         let unread = floor == nil ? Set<String>() : Set(data.messages.filter(data.unread).map(\.id))
@@ -2617,7 +2737,7 @@ final class RelayController: NSObject, ObservableObject {
         armSyncDeadline()
     }
 
-    private static func validContactDigest(_ value: String?) -> Bool {
+    private static func validDigest(_ value: String?) -> Bool {
         value?.utf8.count == 64 && value?.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } == true
     }
 
@@ -2941,10 +3061,12 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         guard candidate === peripheral, !cancellingConnection, candidate.state == .connected,
               status == .connecting, discoveringRelay, discoveredRelayService == nil else { return }
         guard error == nil, let match = candidate.services?.first(where: { $0.uuid == service }) else {
+            if retryDiscovery(candidate) { return }
             dropPeer("Android’s Bluetooth service wasn’t available.")
             return
         }
         discoveredRelayService = match
+        discoveryRetries = 0
         candidate.discoverCharacteristics([rx, tx, audioRx, audioTx, receiverKeys], for: match)
     }
 
@@ -2955,6 +3077,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
               let input = found.characteristics?.first(where: { $0.uuid == rx && $0.properties.contains(.write) }),
               let output = found.characteristics?.first(where: { $0.uuid == tx && $0.properties.contains(.indicate) })
         else {
+            if retryDiscovery(candidate, service: found) { return }
             dropPeer("Android’s Bluetooth service didn’t match ezcall.")
             return
         }

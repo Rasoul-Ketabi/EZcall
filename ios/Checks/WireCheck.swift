@@ -148,6 +148,44 @@ struct WireCheck {
         try check(restoredCalls.missedCalls.map(\.id) == [unanswered.id],
                   "Only an observed unanswered call is offered for callback after restoring the history")
 
+        let incoming = RelaySMS(id: "incoming", address: "1234567", body: "New", date: 1_000,
+                                direction: "in", read: false)
+        var smsData = RelayData()
+        try check(smsData.receiveSMS(incoming), "A live SMS enters local history")
+        smsData.mergeSMS([RelaySMS(id: incoming.id, address: incoming.address, body: incoming.body,
+                                  date: incoming.date, direction: "in", row: 1, read: true)], cursor: nil, more: false)
+        try check(smsData.messages.first.map(smsData.unread) == true, "Provider status cannot clear a new arrival")
+        let sent = RelaySMS(id: "provider", address: incoming.address, body: "Reply", date: 2_000, direction: "out")
+        try check(smsData.receiveSMS(sent), "A confirmed send is recorded before the provider sync")
+        let provider = RelaySMS(id: "provider", address: sent.address, body: sent.body, date: 2_500, direction: "out", row: 2)
+        var deleted = smsData
+        var local = deleted.smsLocal ?? SMSLocal()
+        local.delete([sent.id])
+        deleted.smsLocal = local
+        deleted.messages.removeAll { $0.id == sent.id }
+        let separate = RelaySMS(id: "separate", address: sent.address, body: sent.body, date: provider.date, direction: "out")
+        deleted.mergeSMS([provider, separate], cursor: nil, more: false)
+        try check(!deleted.messages.contains(provider) && deleted.messages.contains(separate),
+                  "A locally deleted message stays deleted without hiding another SMS with the same text")
+        smsData.mergeSMS([provider], cursor: nil, more: false)
+        try check(smsData.messages.filter { $0.direction == "out" } == [provider], "A provider row replaces only its local send")
+
+        let liveCall = RelayCall(id: "live", address: "1234567", date: 10_000, state: .ended, simulated: nil,
+                                 test_audio_confirmation: nil, direction: "out")
+        let imported = RelayCall(id: "history:42", address: "1234567", date: 9_000, state: .ended, simulated: nil,
+                                 test_audio_confirmation: nil, direction: "out", duration: 30)
+        var history = RelayData(calls: [liveCall], importedCalls: [imported])
+        try check(history.recentCalls == [imported], "The imported entry supplies call direction and duration without duplicating live history")
+        try check(RelayData().retaining(history).calls == [imported],
+                  "Keeping saved data preserves imported calls")
+        try check(history.deleteCalls([imported.id]) && history.recentCalls.isEmpty &&
+                  history.deletedCallIDs?.contains(liveCall.id) == true, "Deleting an imported call also removes its live copy")
+        var pendingHistory = RelayData(calls: [liveCall])
+        try check(pendingHistory.deleteCalls([liveCall.id]), "A live call can be deleted before its provider record arrives")
+        pendingHistory.replaceImportedCalls([imported])
+        try check(pendingHistory.recentCalls.isEmpty && pendingHistory.deletedCallIDs?.contains(imported.id) == true,
+                  "A later call-log sync cannot restore the deleted call")
+
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)
         var activity = try JSONDecoder().decode(RelayData.self, from: oldCache)
         activity.replaceContacts([contact])

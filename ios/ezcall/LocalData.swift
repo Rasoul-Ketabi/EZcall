@@ -12,6 +12,7 @@ struct RelaySMS: Codable, Identifiable, Hashable {
     var read: Bool? = nil
 
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
+
 }
 
 struct RelayCall: Codable, Identifiable, Hashable {
@@ -37,6 +38,8 @@ struct RelayCall: Codable, Identifiable, Hashable {
     let test_audio_confirmation: Bool?
     var missed: Bool? = nil
     var call_control: Bool? = nil
+    var direction: String? = nil
+    var duration: Int? = nil
 
     var managed: Bool? = nil
     var owner: String? = nil
@@ -45,11 +48,18 @@ struct RelayCall: Codable, Identifiable, Hashable {
 
     var owned: Bool { owner == "receiver" }
 
+    var historyLabel: String {
+        if missed == true { return "Missed" }
+        if direction == "in" { return "Incoming" }
+        if direction == "out" { return "Outgoing" }
+        return "Call"
+    }
+
     var timestamp: Date { Date(timeIntervalSince1970: date / 1_000) }
 
     var ended: RelayCall {
         RelayCall(id: id, address: address, date: date, state: .ended, simulated: simulated,
-                  test_audio_confirmation: test_audio_confirmation, missed: missed)
+                  test_audio_confirmation: test_audio_confirmation, missed: missed, direction: direction, duration: duration)
     }
 }
 
@@ -64,9 +74,33 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     var favoriteKey: String { contactKey ?? id }
 }
 
+struct DeletedCallMatch: Codable {
+    let date: Double
+    let addressDigest: Data
+    let direction: String
+
+    init?(_ call: RelayCall) {
+        guard let direction = call.direction, !call.address.isEmpty else { return nil }
+        date = call.date
+        addressDigest = Self.digest(call.address)
+        self.direction = direction
+    }
+
+    func matches(_ call: RelayCall) -> Bool {
+        call.direction == direction && abs(call.date - date) <= 1_000 &&
+            Self.digest(call.address) == addressDigest
+    }
+
+    private static func digest(_ address: String) -> Data {
+        Data(SHA256.hash(data: Data((smsDestination(address) ?? address).utf8)))
+    }
+}
+
 struct RelayData: Codable {
     var messages: [RelaySMS] = []
     var calls: [RelayCall] = []
+    var importedCalls: [RelayCall]? = nil
+    var callHistoryVersion: String? = nil
     var contacts: [RelayContact] = []
     var smsCursor: String? = nil
     var smsImportComplete: Bool? = nil
@@ -75,6 +109,7 @@ struct RelayData: Codable {
     var smsLocal: SMSLocal? = nil
     var favoriteContacts: Set<String>? = nil
     private(set) var deletedCallIDs: Set<String>? = nil
+    private(set) var deletedCallsAwaitingHistory: [DeletedCallMatch]? = nil
     private(set) var deletedContactKeys: Set<String>? = nil
 
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
@@ -85,6 +120,11 @@ struct RelayData: Codable {
               !messages.contains(where: { $0.id == message.id }) else { return false }
         let index = messages.firstIndex { $0.date < message.date } ?? messages.endIndex
         messages.insert(message, at: index)
+        if message.direction == "in", message.read == false {
+            var local = smsLocal ?? SMSLocal()
+            if local.overrides[message.id] == nil { local.overrides[message.id] = false }
+            smsLocal = local
+        }
         return true
     }
 
@@ -111,15 +151,62 @@ struct RelayData: Codable {
         smsLocal = nil
     }
 
+    var recentCalls: [RelayCall] {
+        let duplicates = Set(importedCallMatches.values)
+        return (calls.filter { !duplicates.contains($0.id) } + (importedCalls ?? [])).sorted { $0.date > $1.date }
+    }
+
+    private var importedCallMatches: [String: String] {
+        var remaining = calls.filter { $0.state == .ended && !$0.address.isEmpty }
+        var matches: [String: String] = [:]
+        for imported in importedCalls ?? [] where !imported.address.isEmpty {
+            let number = smsDestination(imported.address) ?? imported.address
+            if let index = remaining.indices.filter({ index in
+                let live = remaining[index]
+                return (smsDestination(live.address) ?? live.address) == number &&
+                    (live.direction == nil || live.direction == imported.direction) && abs(live.date - imported.date) <= 15_000
+            }).min(by: { abs(remaining[$0].date - imported.date) < abs(remaining[$1].date - imported.date) }) {
+                matches[imported.id] = remaining.remove(at: index).id
+            }
+        }
+        return matches
+    }
+
     var missedCalls: [RelayCall] {
-        calls.filter { $0.state == .ended && $0.missed == true }.sorted { $0.date > $1.date }
+        recentCalls.filter { $0.state == .ended && $0.missed == true }
+    }
+
+    mutating func replaceImportedCalls(_ history: [RelayCall]) {
+        var seen = deletedCallIDs ?? []
+        var rows = history.filter { seen.insert($0.id).inserted }
+        var pending: [DeletedCallMatch] = []
+        let live = calls.compactMap(DeletedCallMatch.init)
+        for deletion in deletedCallsAwaitingHistory ?? [] {
+            let candidates = rows.indices.filter { deletion.matches(rows[$0]) }
+            if candidates.count == 1, let index = candidates.first, !live.contains(where: { $0.matches(rows[index]) }) {
+                deletedCallIDs = (deletedCallIDs ?? []).union([rows.remove(at: index).id])
+            } else {
+                pending.append(deletion)
+            }
+        }
+        deletedCallsAwaitingHistory = pending.isEmpty ? nil : pending
+        importedCalls = rows
     }
 
     mutating func deleteCalls(_ ids: Set<String>) -> Bool {
-        let finished = Set(calls.filter { ids.contains($0.id) && $0.state == .ended }.map(\.id))
+        let matches = importedCallMatches
+        var finished = Set(recentCalls.filter { ids.contains($0.id) && $0.state == .ended }.map(\.id))
         guard !finished.isEmpty else { return false }
+        let alreadyImported = Set(matches.values)
+        let awaitingHistory = calls.filter { finished.contains($0.id) && !alreadyImported.contains($0.id) }
+            .compactMap(DeletedCallMatch.init)
+        if !awaitingHistory.isEmpty {
+            deletedCallsAwaitingHistory = Array(((deletedCallsAwaitingHistory ?? []) + awaitingHistory).suffix(100))
+        }
+        finished.formUnion(finished.compactMap { matches[$0] })
         deletedCallIDs = (deletedCallIDs ?? []).union(finished)
         calls.removeAll { finished.contains($0.id) }
+        importedCalls?.removeAll { finished.contains($0.id) }
         return true
     }
 
@@ -135,6 +222,11 @@ struct RelayData: Codable {
         guard deletedCallIDs?.contains(incoming.id) != true else { return }
         var call = incoming
         let previous = calls.first { $0.id == call.id }
+        if call.direction == nil {
+            call.direction = previous?.direction
+            if call.direction == nil, call.state == .ringing { call.direction = "in" }
+            if call.direction == nil, call.state == .dialing { call.direction = "out" }
+        }
         switch call.state {
         case .ended:
             call.missed = previous?.missed == true || (previous?.state == .ringing && previous?.missed != false)
@@ -192,7 +284,7 @@ struct RelayData: Codable {
     }
 
     func retaining(_ source: RelayData) -> RelayData {
-        var retained = RelayData(calls: Set(calls + source.calls.map(\.ended)).sorted { $0.date > $1.date },
+        var retained = RelayData(calls: Set(calls + source.recentCalls.map(\.ended)).sorted { $0.date > $1.date },
                                  contacts: Set(contacts + source.contacts).sorted {
                                      $0.name.localizedStandardCompare($1.name) == .orderedAscending
                                  })

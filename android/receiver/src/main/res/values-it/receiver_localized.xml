@@ -149,4 +149,7 @@
     <string name="r_audio_test_heard">Ho sentito i segnali</string>
     <string name="r_audio_test_confirmed">Riproduzione confermata</string>
     <string name="r_sender_cellular_signal">Segnale del telefono trasmittente: %1$d tacche su %2$d</string>
+    <string name="r_handset_audio_title">Audio chiamata non disponibile</string>
+    <string name="r_handset_audio_warning">L’audio delle chiamate non è pronto. Potresti non sentire la chiamata su questo telefono. Usa il telefono Android mittente per l’audio.</string>
+    <string name="r_default_call_sim_hint">Imposta la SIM predefinita per le chiamate nelle impostazioni del telefono Android mittente.</string>
 </resources>

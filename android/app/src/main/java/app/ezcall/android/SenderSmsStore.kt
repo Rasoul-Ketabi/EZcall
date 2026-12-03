@@ -19,7 +19,7 @@ internal fun senderSmsStore(context: Context) =
     smsStore ?: SenderSmsStore(context.applicationContext).also { smsStore = it }
 
 internal class SenderSmsStore(context: Context) :
-    SQLiteOpenHelper(context, "sms-requests.db", null, 1, {
+    SQLiteOpenHelper(context, "sms-requests.db", null, 2, {
         // Resetting a corrupt ledger would allow previously submitted requests to send again.
         throw SQLiteException("SMS request history is unavailable")
     }) {
@@ -27,10 +27,10 @@ internal class SenderSmsStore(context: Context) :
     private val key = PairKey(context)
     private val pairings = PairedReceivers(context)
 
-    data class Receipt(val id: String, val state: String)
+    data class Receipt(val id: String, val state: String, val messageID: String? = null)
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE receipts (id TEXT PRIMARY KEY NOT NULL, receiver TEXT NOT NULL, state TEXT NOT NULL, legacy INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE receipts (id TEXT PRIMARY KEY NOT NULL, receiver TEXT NOT NULL, state TEXT NOT NULL, legacy INTEGER NOT NULL, message_id TEXT)")
         db.execSQL("CREATE INDEX receipts_receiver ON receipts(receiver)")
         db.execSQL("CREATE TABLE schedules (slot INTEGER PRIMARY KEY, encrypted TEXT NOT NULL)")
         val old = key.loadPrivate(OLD_SLOT)?.toString(Charsets.UTF_8)?.let(::JSONObject) ?: return
@@ -56,8 +56,10 @@ internal class SenderSmsStore(context: Context) :
         writeSchedules(db, schedules)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        error("Unsupported SMS store upgrade")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        check(oldVersion == 1 && newVersion == 2)
+        db.execSQL("ALTER TABLE receipts ADD COLUMN message_id TEXT")
+    }
 
     override fun onOpen(db: SQLiteDatabase) {
         // onCreate and the database version are committed before deleting the legacy copy.
@@ -72,10 +74,10 @@ internal class SenderSmsStore(context: Context) :
 
     private fun lookup(db: SQLiteDatabase, receiver: String, id: String, legacyOnly: Boolean): Receipt? =
         db.rawQuery(
-            "SELECT state FROM receipts WHERE id = ? AND receiver IN (?, '')" +
+            "SELECT state, message_id FROM receipts WHERE id = ? AND receiver IN (?, '')" +
                 if (legacyOnly) " AND legacy = 1" else "",
             arrayOf(id, receiver)
-        ).use { if (it.moveToFirst()) Receipt(id, it.getString(0)) else null }
+        ).use { if (it.moveToFirst()) Receipt(id, it.getString(0), it.getString(1)) else null }
 
     fun reserve(receiver: String, request: String, schedules: JSONObject? = null): Boolean {
         val db = writableDatabase
@@ -91,9 +93,9 @@ internal class SenderSmsStore(context: Context) :
         }
     }
 
-    fun confirm(receiver: String, request: String) {
-        writableDatabase.execSQL("UPDATE receipts SET state = 'sent' WHERE id = ? AND receiver = ? AND state = 'unconfirmed'",
-            arrayOf(smsReceiptID(receiver, request), receiver))
+    fun confirm(receiver: String, request: String, messageID: String? = null) {
+        writableDatabase.execSQL("UPDATE receipts SET state = 'sent', message_id = ? WHERE id = ? AND receiver = ? AND state = 'unconfirmed'",
+            arrayOf(messageID, smsReceiptID(receiver, request), receiver))
     }
 
     fun schedules(): JSONObject = writableDatabase.rawQuery("SELECT encrypted FROM schedules WHERE slot = 1", null)

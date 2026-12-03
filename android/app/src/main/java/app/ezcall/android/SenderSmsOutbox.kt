@@ -30,12 +30,12 @@ internal class SenderSmsOutbox(private val context: Context) {
         store.saveSchedules(outbox)
     }
 
-    fun receipt(receiver: String, request: String): String? = store.receipt(receiver, request)?.state
+    fun receipt(receiver: String, request: String) = store.receipt(receiver, request)
 
     // Commit the request ID before returning control to the modem. After a crash it is uncertain, never retried.
     fun reserve(receiver: String, request: String): Boolean = store.reserve(receiver, request)
 
-    fun confirm(receiver: String, request: String) = store.confirm(receiver, request)
+    fun confirm(receiver: String, request: String, messageID: String?) = store.confirm(receiver, request, messageID)
 
     fun schedule(receiver: String, request: String, number: String, body: String, at: Long, sim: Any?): Boolean {
         val now = System.currentTimeMillis()

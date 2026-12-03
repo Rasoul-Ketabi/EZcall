@@ -59,6 +59,7 @@ internal class Peripheral(
     private val onDisconnect: (ReceiverLink) -> Unit,
     private val onAdvertising: () -> Unit,
     private val onError: (String) -> Unit,
+    private val onUnsupported: () -> Unit,
     private val onAudioDelivery: (String) -> Unit,
     private val testLog: () -> AudioTestLog?
 ) {
@@ -718,7 +719,10 @@ internal class Peripheral(
                 handler.post {
                     if (advertisement !== this) return@post
                     advertisement = null
-                    if (peers.isEmpty()) onError("Bluetooth discovery failed ($errorCode).")
+                    if (errorCode == ADVERTISE_FAILED_FEATURE_UNSUPPORTED) {
+                        handler.removeCallbacks(discoveryDeadline)
+                        if (peers.isEmpty()) onUnsupported()
+                    } else if (peers.isEmpty()) onError("Bluetooth discovery failed ($errorCode).")
                     else handler.postDelayed(retryAdvertising, 1_000)
                 }
             }
@@ -861,13 +865,15 @@ internal class Peripheral(
             connection.outputTrace?.let { (log, label, queuedAt) ->
                 log.add("BLE TX $label indication submit: offset=${connection.offset}..$end/${packet.size} status=$status queued=${connection.submittedAt - queuedAt}ms")
             }
-            if (status == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY && connection.busyRetries < 4) {
+            val delay = bleWriteRetryDelay(status, Build.VERSION.SDK_INT < 33, connection.busyRetries)
+            if (delay != null) {
                 connection.busyRetries++
                 connection.retryingSend = true
                 handler.postDelayed({
                     connection.retryingSend = false
                     pump(connection, afterAudio = afterAudio)
-                }, 40)
+                }, delay)
+                pumpAvailable(connection)
                 return
             }
             if (status != BluetoothStatusCodes.SUCCESS) {

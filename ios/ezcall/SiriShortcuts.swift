@@ -246,12 +246,11 @@ struct CallThroughAndroidIntent: AppIntent {
 
 @MainActor
 private func dialThroughSiri(_ relay: RelayController, number: String) -> IntentDialog {
-    guard relay.audioMode == .twoWay else {
-        return "Enable Two-way Call Audio in EasyCall on the sending Android to make calls."
-    }
-    let hasMicrophone = RelayMicrophonePermission.current == .granted
+    let needsWarning = relay.needsHandsetAudioWarning
+    let needsMicrophone = relay.audioMode == .twoWay && RelayMicrophonePermission.current != .granted
     relay.dial(number)
-    if !hasMicrophone { return "Allow microphone access in iPhone Settings to make calls." }
+    if needsWarning { return "Confirm the call in EasyCall. You may need to use the Android phone for audio." }
+    if needsMicrophone { return "Allow microphone access in iPhone Settings to make calls." }
     return "Call requested through Android."
 }
 
