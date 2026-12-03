@@ -1,18 +1,20 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.CALL_HISTORY_LIMIT
 import app.ezcall.android.SmsCursor
 import android.content.Context
 import android.telephony.PhoneNumberUtils
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
                                  val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
                                  val control: RemoteCallControl? = null, val sim: Int? = null,
                                  val controlOffered: Boolean? = null, val duration: Int? = null)
-internal enum class CallKind { INCOMING, OUTGOING, MISSED }
+internal enum class CallKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
                                 val row: Long? = null, val read: Boolean? = null) {
     fun matchesSentCopy(copy: ReceivedSms, country: String): Boolean =
@@ -114,6 +116,18 @@ internal data class ReceiverData(
         (remaining + importedCalls).sortedByDescending { it.date }
     }
 
+    fun retainSharedData(texts: Boolean?, contacts: Boolean?): ReceiverData {
+        var retained = this
+        if (texts == false) {
+            retained = retained.copy(messages = emptyList(), smsCursor = null, smsWorkflow = false, smsLocal = SmsLocal(),
+                smsImportComplete = false)
+        }
+        if (contacts == false) {
+            retained = retained.copy(contacts = emptyList(), contactsVersion = null, favoriteContacts = emptySet())
+        }
+        return retained
+    }
+
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
         messages = mergeSms(messages.filterNot { it.id in smsLocal.deleted }, this.messages,
             keepHistory = cursor != null || smsWorkflow), smsCursor = cursor
@@ -140,6 +154,8 @@ internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
         optBoolean("test_audio_confirmation"), optBoolean("test_audio_diagnostics"),
         when {
             saved -> CallKind.entries.firstOrNull { it.name == optString("kind") }
+            optString("direction") == "in" && optString("disposition") == "rejected" -> CallKind.REJECTED
+            optString("direction") == "in" && optString("disposition") == "blocked" -> CallKind.BLOCKED
             optBoolean("missed") -> CallKind.MISSED
             optString("direction") == "in" -> CallKind.INCOMING
             optString("direction") == "out" -> CallKind.OUTGOING
@@ -175,6 +191,7 @@ internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> 
 
 internal class ReceiverVault(context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
+    private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
 
     private var unreadable = false
 
@@ -188,7 +205,7 @@ internal class ReceiverVault(context: Context) {
             value.optBoolean("smsWorkflow"), SmsLocal.decode(value.optJSONObject("smsLocal")),
             value.optJSONArray("favoriteContacts")?.let { favorites ->
                 (0 until minOf(favorites.length(), 5_000)).mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
-            }.orEmpty(), value.optJSONArray("importedCalls")?.read(100) { it.call(saved = true) }.orEmpty(),
+            }.orEmpty(), value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
             value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
         )
     } catch (_: java.io.FileNotFoundException) {
@@ -236,5 +253,20 @@ internal class ReceiverVault(context: Context) {
         }
     }
 
-    fun clear() { file.delete(); unreadable = false }
+    fun pendingSms(): String? = requests.getString("pendingSms", null)?.takeIf {
+        runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false)
+    }
+
+    fun savePendingSms(id: String?) {
+        check(requests.edit().putString("pendingSms", id).commit())
+    }
+
+    fun clear() {
+        file.delete()
+        val base = file.baseFile
+        check(listOf(base, base.resolveSibling("${base.name}.new"), base.resolveSibling("${base.name}.bak"))
+            .none { it.exists() })
+        savePendingSms(null)
+        unreadable = false
+    }
 }

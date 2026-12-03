@@ -140,7 +140,7 @@ struct PhoneToolsView: View {
             }
         } message: { action in
             if case .tool(let command) = action, command.action == "airplane", command.enabled == true {
-                Text("This change may interrupt the link. Android will try to turn off airplane mode after 45 seconds if ezcall can’t confirm the link.")
+                Text("ezcall will try to keep Bluetooth on. If the link isn’t confirmed, Android will try to turn off airplane mode after 45 seconds.")
             } else {
                 Text("This change may interrupt the link to your sending phone.")
             }
@@ -182,7 +182,11 @@ struct PhoneToolsView: View {
             } else if relay.senderStatus?.network_allowed == false {
                 Text("Allow remote network control on the sending phone.")
             } else if let status = relay.senderStatus, status.internetEnabled == nil {
-                Text("Requires an updated sending app and a running call audio component with network permissions.")
+                if status.network_ready == true {
+                    Text("Internet sharing requires hotspot, mobile data, and Wi-Fi controls on the sending phone.")
+                } else {
+                    Text("Open Sharing on the sending phone and set up network controls.")
+                }
             }
         }
     }
@@ -220,7 +224,7 @@ struct PhoneToolsView: View {
             Text("Mobile network")
         } footer: {
             if status.radio_allowed, !status.radio_ready, !relay.phoneToolPending {
-                Text("Start or restart the call audio component on the sending phone to use network controls.")
+                Text("Open Sharing on the sending phone and set up network controls.")
             }
         }
         .id(PhoneToolDestination.mobileNetwork)

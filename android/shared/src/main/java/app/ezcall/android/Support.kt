@@ -10,7 +10,6 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.annotation.LayoutRes
 import androidx.annotation.StringRes
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -20,13 +19,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 internal class Support(private val activity: AppCompatActivity) {
     private val prefs = activity.getSharedPreferences("support", Context.MODE_PRIVATE)
     private val firstOpened = prefs.getLong("firstOpened", 0).takeIf { it > 0 }
         ?: System.currentTimeMillis().also { prefs.edit { putLong("firstOpened", it) } }
-    private var reminder: AlertDialog? = null
+    private var reminder: ModalSheetDialog? = null
 
     fun remind(
         @StringRes message: Int,
@@ -36,7 +34,7 @@ internal class Support(private val activity: AppCompatActivity) {
     ) {
         if (!activity.hasWindowFocus() || !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         if (!reminderDue(System.currentTimeMillis(), firstOpened, prefs.getBoolean("seen", false))) return
-        reminder = MaterialAlertDialogBuilder(activity)
+        reminder = ModalSheetBuilder(activity)
             .setMessage(message)
             .setPositiveButton(viewOptions) { _, _ -> open() }
             .setNegativeButton(decline, null)

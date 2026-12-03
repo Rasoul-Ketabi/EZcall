@@ -7,15 +7,16 @@ enum LiveStatusCheck {
                                                     airplane: false, finding: true, ringer: nil)
         let connected = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
                                        internetEnabled: false, hotspotEnabled: true,
-                                       cellularSignals: [4, 0, nil, -1, 5], phoneControls: controls)
+                                       cellularSignals: [4, 0, nil, -1, 5], phoneControls: controls, callTransport: .wifi)
         precondition(connected.batteryPercent == 83 && connected.internetEnabled == false && connected.hotspotEnabled == true)
-        precondition(connected.showsHotspot && connected.signalLevels == [4, 0])
+        precondition(connected.showsHotspot && connected.signalLevels == [4, 0, nil, nil, nil])
 
         let disconnected = RelayLiveState(isConnected: false, bluetooth: .off, batteryPercent: 83,
                                           internetEnabled: true, hotspotEnabled: true,
-                                          cellularSignals: [4, 2], phoneControls: controls)
+                                          cellularSignals: [4, 2], phoneControls: controls, callTransport: .bluetooth)
         precondition(disconnected.batteryPercent == nil && disconnected.internetEnabled == nil && disconnected.hotspotEnabled == nil)
         precondition(disconnected.phoneControls == nil)
+        precondition(disconnected.callTransport == nil)
         precondition(disconnected.bluetooth == .off)
         precondition(!disconnected.showsHotspot && disconnected.signalLevels.isEmpty)
 
@@ -30,9 +31,72 @@ enum LiveStatusCheck {
         let previousBuild = Data(#"{"isConnected":true,"bluetooth":"on","batteryPercent":83,"internetEnabled":true}"#.utf8)
         let restored = try JSONDecoder().decode(RelayLiveState.self, from: previousBuild)
         precondition(restored.batteryPercent == 83 && restored.hotspotEnabled == nil && restored.phoneControls == nil)
+        precondition(restored.callTransport == nil)
         precondition(!restored.showsHotspot && restored.signalLevels.isEmpty)
         let decoded = try JSONDecoder().decode(RelayLiveState.self, from: JSONEncoder().encode(connected))
-        precondition(decoded == connected && decoded.phoneControls == controls)
+        precondition(decoded == connected && decoded.phoneControls == controls && decoded.callTransport == .wifi)
+        precondition(RelayLiveState.CallTransport.wifi.canReplaceWiFi(after: .zero))
+        precondition(RelayLiveState.CallTransport.bluetooth.canReplaceWiFi(after: nil))
+        precondition(!RelayLiveState.CallTransport.bluetooth.canReplaceWiFi(after: .milliseconds(349)))
+        precondition(RelayLiveState.CallTransport.bluetooth.canReplaceWiFi(after: .milliseconds(350)))
+
+        let legacySnapshot = try WidgetConnection.Snapshot.decode(previousBuild)
+        precondition(legacySnapshot.status == restored && legacySnapshot.activity == .init())
+        let snapshot = WidgetConnection.Snapshot(status: connected, activity: .init(unreadMessages: 3, newCalls: 2))
+        let reloaded = try WidgetConnection.Snapshot.decode(JSONEncoder().encode(snapshot))
+        precondition(reloaded == snapshot && !snapshot.needsWidgetReload(since: reloaded))
+        precondition(snapshot.needsWidgetReload(since: .init(status: connected)))
+        let weakerSignal = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
+                                          internetEnabled: false, hotspotEnabled: true,
+                                          cellularSignals: [3, 0, nil, -1, 5], phoneControls: controls)
+        precondition(snapshot.needsWidgetReload(since: .init(status: weakerSignal, activity: snapshot.activity)))
+        let hotspotDisabled = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
+                                              internetEnabled: false, hotspotEnabled: false,
+                                              cellularSignals: [4, 0, nil, -1, 5], phoneControls: controls)
+        let disabledSnapshot = WidgetConnection.Snapshot(status: hotspotDisabled, activity: snapshot.activity)
+        precondition(snapshot.needsWidgetReload(since: disabledSnapshot))
+        precondition(disabledSnapshot.needsWidgetReload(since: snapshot))
+        let changedControls = RelayLiveState.PhoneControls(internet: false, mobileData: true, bluetoothTethering: false,
+                                                           airplane: true, finding: false, ringer: true)
+        let changedPhone = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
+                                           internetEnabled: false, hotspotEnabled: true,
+                                           cellularSignals: [4, 0, nil, -1, 5], phoneControls: changedControls)
+        let phoneSnapshot = WidgetConnection.Snapshot(status: changedPhone, activity: snapshot.activity)
+        precondition(phoneSnapshot.needsWidgetReload(since: snapshot))
+        precondition(snapshot.needsWidgetReload(since: phoneSnapshot))
+
+        for authorized in [true, false] {
+            for always in [true, false] {
+                precondition(WidgetConnection.History.allowsPreviews(authorized: authorized, always: always) ==
+                             (authorized && always))
+            }
+        }
+        let token = Data(repeating: 251, count: 32).base64EncodedString()
+        let latest = WidgetConnection.History.Record(token: token, title: "Test", detail: "Incoming",
+                                                     date: .now, canCall: true, canMessage: true)
+        let older = WidgetConnection.History.Record(token: token, title: "Older", detail: "Missed",
+                                                    date: .distantPast, canCall: true, canMessage: true)
+        let latestMessage = WidgetConnection.History.Record(token: token, title: "Test", detail: "Hello",
+                                                            date: .now, canCall: true, canMessage: true)
+        let olderMessage = WidgetConnection.History.Record(token: token, title: "Older", detail: "Hi",
+                                                           date: .distantPast, canCall: true, canMessage: true)
+        let history = WidgetConnection.History(calls: [latest, older], messages: [latestMessage, olderMessage])
+        precondition(history.record(at: 0, in: .calls) == latest)
+        precondition(history.record(at: 1, in: .calls) == older)
+        precondition(history.record(at: 0, in: .messages) == latestMessage)
+        precondition(history.record(at: 1, in: .messages) == olderMessage)
+        precondition(history.record(at: 2, in: .messages) == nil)
+        precondition(history.record(at: 4, in: .calls) == nil)
+        precondition(history.record(at: -1, in: .calls) == nil)
+
+        let action = WidgetConnection.HistoryAction(kind: .message, section: .messages, token: token)
+        precondition(WidgetConnection.HistoryAction(url: action.url) == action)
+        let legacyReply = URL(string: action.url.absoluteString.replacingOccurrences(of: "action=message", with: "action=reply"))!
+        precondition(WidgetConnection.HistoryAction(url: legacyReply) == action)
+        let wrongSection = WidgetConnection.HistoryAction(kind: .call, section: .messages, token: token)
+        precondition(WidgetConnection.HistoryAction(url: wrongSection.url) == nil)
+        let rawPhone = WidgetConnection.HistoryAction(kind: .call, section: .calls, token: "+12025550123")
+        precondition(WidgetConnection.HistoryAction(url: rawPhone.url) == nil)
 
         let normal = "group.app.xcall.relay"
         precondition(WidgetConnection.groupIdentifiers(bundleID: "app.xcall.relay.widgets", configured: normal) == [normal])

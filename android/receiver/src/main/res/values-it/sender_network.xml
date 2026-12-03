@@ -8,5 +8,5 @@
     <string name="r_sender_network_pending">Modifica dell’impostazione sul telefono trasmittente…</string>
     <string name="r_sender_network_failed">Modifica non confermata. Controlla il telefono trasmittente prima di riprovare.</string>
     <string name="r_sender_network_allow">Consenti il controllo remoto della rete sul telefono trasmittente.</string>
-    <string name="r_sender_network_setup">L’app del telefono trasmittente deve essere aggiornata e il componente audio delle chiamate deve essere in esecuzione con le autorizzazioni di rete.</string>
+    <string name="r_sender_network_setup">Apri Condivisione sul telefono trasmittente e configura i controlli di rete.</string>
 </resources>

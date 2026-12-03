@@ -1,6 +1,7 @@
 package app.ezcall.android
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import android.os.IBinder
@@ -31,7 +32,7 @@ internal object SenderRadioTools {
         val link = CallAudio.Setup.open(context) ?: return null
         link.socket.use {
             if (!link.radioTools || !authorized()) return null
-            it.soTimeout = 12_000
+            it.soTimeout = if (packet.optString("action") == "airplane") 25_000 else 12_000
             AudioBridge.write(link.output, AudioBridge.RADIO, packet.toString().toByteArray())
             val (type, response) = AudioBridge.read(link.input)
             check(type == AudioBridge.RADIO)
@@ -60,11 +61,29 @@ internal object SenderRadioTools {
             else -> null
         }
 
-    private fun changeAirplane(enabled: Boolean, id: String): String = synchronized(lock) {
+    private fun bluetoothOn(context: Context): Boolean = runCatching {
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+    }.getOrDefault(false)
+
+    private fun changeAirplane(context: Context, enabled: Boolean, id: String): String = synchronized(lock) {
         val before = airplaneCommandState() ?: return "unsupported"
         if (before == enabled) return if (airplaneLease == null) "ok" else "busy"
-        if (enabled) {
-            // Hold the change only if the receiver can acknowledge it on the sending link.
+        if (!enabled) {
+            if (!setAirplane(false) || !verify { airplaneCommandState() == false }) return "unknown"
+            airplaneLease = null
+            return "ok"
+        }
+        if (airplaneLease != null) return "busy"
+
+        if (!bluetoothOn(context)) return "unsupported"
+        val user = shell("am", "get-current-user")?.trim()?.toIntOrNull()?.toString() ?: return "unsupported"
+        keepBluetoothDuringAirplane(
+            read = { key -> shell("settings", "--user", user, "get", "secure", key)?.trim() },
+            write = { key, value ->
+                if (value == "null") shell("settings", "--user", user, "delete", "secure", key) != null
+                else shell("settings", "--user", user, "put", "secure", key, value) != null
+            }
+        ) {
             val lease = AirplaneLease(id)
             airplaneLease = lease
             timer.schedule({
@@ -72,16 +91,35 @@ internal object SenderRadioTools {
                     if (airplaneLease === lease) restorePendingAirplane()
                 }
             }, 45, TimeUnit.SECONDS)
+            if (setAirplane(true) && verify { airplaneCommandState() == true }) {
+                // Android can report the setting before it has finished applying the radio changes.
+                Thread.sleep(3_000)
+                if (airplaneCommandState() == true) {
+                    if (!bluetoothOn(context) && shell("cmd", "bluetooth_manager", "enable") != null) {
+                        verify { bluetoothOn(context) }
+                    }
+                    if (bluetoothOn(context) && airplaneCommandState() == true) {
+                        return@keepBluetoothDuringAirplane "verify_link"
+                    }
+                }
+            }
+            restorePendingAirplane()
+            "unknown"
         }
-        setAirplane(enabled)
-        if (!verify { airplaneCommandState() == enabled }) return "unknown"
-        if (!enabled) airplaneLease = null
-        if (enabled) {
-            // Android can report the setting before it has finished applying the radio changes.
-            Thread.sleep(3_000)
-            if (airplaneCommandState() != true) return "unknown"
+    }
+
+    internal fun keepBluetoothDuringAirplane(read: (String) -> String?, write: (String, String) -> Boolean,
+                                             change: () -> String): String {
+        // Android checks these per-user preferences when it handles the airplane mode change.
+        val previous = listOf("bluetooth_apm_state", "apm_user_toggled_bluetooth")
+            .associateWith { key -> read(key) ?: return "unsupported" }
+            .filterValues { it != "1" }
+        try {
+            if (!previous.keys.all { key -> write(key, "1") && read(key) == "1" }) return "unsupported"
+            return change()
+        } finally {
+            previous.forEach { (key, value) -> if (read(key) == "1") write(key, value) }
         }
-        if (enabled) "verify_link" else "ok"
     }
 
     private fun verify(check: () -> Boolean): Boolean {
@@ -152,10 +190,9 @@ internal object SenderRadioTools {
         val sub = SimRoutes.subscriptionID(packet.opt("sim"))
         val settings = JSONObject()
         val phonePermission = Process.myUid() == 0 || context.hasPermission("android.permission.MODIFY_PHONE_STATE")
-        val tetherPermission = Process.myUid() == 0 || context.hasPermission("android.permission.TETHER_PRIVILEGED")
         if (action == "airplane_ack") {
             val ok = synchronized(lock) {
-                if (airplaneLease?.id != id || airplaneCommandState() != true) false
+                if (airplaneLease?.id != id || airplaneCommandState() != true || !bluetoothOn(context)) false
                 else { airplaneLease = null; true }
             }
             return settings.put("outcome", if (ok) "ok" else "unknown")
@@ -163,13 +200,13 @@ internal object SenderRadioTools {
         if (action == "airplane") {
             val enabled = packet.opt("enabled") as? Boolean
             return settings.put("outcome", if (enabled == null || id.isEmpty()) "unsupported"
-                else changeAirplane(enabled, id))
+                else changeAirplane(context, enabled, id))
         }
         settings.put("airplane", airplaneCommandState())
         val isub = if (phonePermission) dataSubscriptionService() else null
         dataSim(isub)?.let { settings.put("data_sim", it) }
         settings.put("can_data_sim", isub?.javaClass?.methods?.any { it.name == "setDefaultDataSubId" } == true)
-        val tether = if (tetherPermission && context.packageManager.hasSystemFeature("android.hardware.bluetooth"))
+        val tether = if (context.packageManager.hasSystemFeature("android.hardware.bluetooth"))
             SenderNetworkControl.tetheringManager(context) else null
         if (tether != null) settings.put("bt_tether", bluetoothTethering())
         if (action == "bt_tether") {
@@ -181,7 +218,7 @@ internal object SenderRadioTools {
                     val result = SenderNetworkControl.startTethering(tether, 2, null)
                     verify { result.getNow(0) == 0 && bluetoothTethering() == target }
                 } else {
-                    tether.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tether, 2)
+                    SenderNetworkControl.stopTethering(tether, 2)
                     verify { bluetoothTethering() == target }
                 }
             }.getOrDefault(false)

@@ -193,4 +193,6 @@
     <string name="s_audio_requires_android_13">Le transfert audio dans les deux sens nécessite Android 13 ou une version ultérieure et un téléphone émetteur compatible. Vous pouvez contrôler les appels depuis le récepteur, avec le son sur ce téléphone.</string>
     <string name="s_call_history">Historique des appels</string>
     <string name="s_share_call_history">Partagez les 100 derniers appels Android avec les récepteurs associés.</string>
+    <string name="s_relay_open_call_audio">Commandes audio de l’appel</string>
+    <string name="s_android_setting_unchanged">Le réglage Android est resté inchangé.</string>
 </resources>

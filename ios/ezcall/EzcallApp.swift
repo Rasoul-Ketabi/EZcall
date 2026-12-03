@@ -29,7 +29,8 @@ struct EzcallApp: App {
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
     @State private var choosingCallRecipient = false
-    @State private var pendingCallbackNumber: String?
+    @State private var pendingCallback: Callback?
+    @State private var pendingWidgetAction: WidgetConnection.HistoryAction?
     @AppStorage("setupComplete") private var setupComplete = false
     @AppStorage("ezcall.minimumSupportedBuild") private var minimumSupportedBuild = 0
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
@@ -40,6 +41,11 @@ struct EzcallApp: App {
         let number: String
         let deadline: ContinuousClock.Instant
         var systemLink = false
+    }
+
+    private struct Callback {
+        let number: String
+        var missed = false
     }
 
     private enum HomeTab: String, CaseIterable {
@@ -74,11 +80,13 @@ struct EzcallApp: App {
                 contactQuery = ""
                 composingMessage = false
                 choosingCallRecipient = false
-                pendingCallbackNumber = nil
+                pendingCallback = nil
+                pendingWidgetAction = nil
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
+                openWidgetActionIfReady()
             }
         }
     }
@@ -90,6 +98,7 @@ struct EzcallApp: App {
             dialRecentIfReady()
             openSMSNotificationIfReady()
             openSiriDestinationIfReady()
+            openWidgetActionIfReady()
             presentVisibleCall()
         } else if phase == .background {
             scheduleRefresh()
@@ -120,7 +129,8 @@ struct EzcallApp: App {
         .onChange(of: updateRequired) { required in
             guard required else { return }
             pendingRedial = nil
-            pendingCallbackNumber = nil
+            pendingCallback = nil
+            pendingWidgetAction = nil
         }
         .environment(\.locale, language.locale)
         .environment(\.layoutDirection, language.direction)
@@ -163,16 +173,17 @@ struct EzcallApp: App {
             } message: {
                 Text(LocalizedStringKey(RelayController.handsetAudioWarning))
             }
-            .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
-                Button("Call") { relay.dial(number) }
+            .alert(pendingCallback?.missed == true ? LocalizedStringKey("Call Back Last Missed Call") : "Call",
+                   isPresented: callbackShown, presenting: pendingCallback) { callback in
+                Button("Call") { relay.dial(callback.number) }
                 Button("Cancel", role: .cancel) {}
-            } message: { number in
-                Text(number)
+            } message: { callback in
+                Text(callback.number)
             }
     }
 
     private var callbackShown: Binding<Bool> {
-        Binding(get: { pendingCallbackNumber != nil }, set: { if !$0 { pendingCallbackNumber = nil } })
+        Binding(get: { pendingCallback != nil }, set: { if !$0 { pendingCallback = nil } })
     }
 
     private var routedContent: some View {
@@ -184,6 +195,7 @@ struct EzcallApp: App {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
+                openWidgetActionIfReady()
             }
             .onChange(of: setupComplete) { _ in openPhoneToolIfReady() }
             .onChange(of: relay.phoneToolDestination) { _ in openPhoneToolIfReady() }
@@ -192,10 +204,12 @@ struct EzcallApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openWidgetActionIfReady()
             }
             .onChange(of: setupComplete) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
+                openWidgetActionIfReady()
             }
     }
 
@@ -247,7 +261,26 @@ struct EzcallApp: App {
             searchListID = UUID()
             tab = .search
         case .confirmCallback(let number):
-            pendingCallbackNumber = number
+            pendingCallback = Callback(number: number, missed: true)
+        }
+    }
+
+    private func openWidgetActionIfReady() {
+        guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
+              UIApplication.shared.isProtectedDataAvailable, let action = pendingWidgetAction else { return }
+        pendingWidgetAction = nil
+        guard let address = relay.widgetHistoryAddress(for: action) else {
+            openURL(action.section == .calls ? WidgetDestination.calls.url : WidgetDestination.messages.url)
+            return
+        }
+        settings = false
+        if action.kind == .call {
+            pendingCallback = Callback(number: address)
+        } else {
+            if let id = relay.phoneCall?.id { minimizedCall = id }
+            composingMessage = false
+            tab = .messages
+            messagePath = [MessageDestination(address: address)]
         }
     }
 
@@ -264,6 +297,11 @@ struct EzcallApp: App {
             dialRecentIfReady()
             return
         }
+        if let action = WidgetConnection.HistoryAction(url: url) {
+            pendingWidgetAction = action
+            openWidgetActionIfReady()
+            return
+        }
         switch WidgetDestination(rawValue: url.absoluteString) {
         case .calls:
             settings = false
@@ -271,7 +309,10 @@ struct EzcallApp: App {
             callListID = UUID()
             tab = .recents
         case .messages:
-            UIApplication.shared.open(URL(string: "sms:")!)
+            settings = false
+            messagePath = []
+            composingMessage = false
+            tab = .messages
         case .status:
             settings = true
         case nil:
@@ -282,6 +323,11 @@ struct EzcallApp: App {
     private var visibleCallID: UUID? {
         guard let id = relay.phoneCall?.id, id != minimizedCall else { return nil }
         return id
+    }
+
+    private var visibleNewCallCount: Int {
+        guard tab == .recents, !showsMissedCalls, !settings, scenePhase == .active else { return 0 }
+        return relay.widgetActivity.newCalls
     }
 
     private func presentVisibleCall() {
@@ -313,6 +359,10 @@ struct EzcallApp: App {
             .onChange(of: tab) { selected in
                 if selected != .messages { lastCallTab = selected }
                 if selected != .contacts { choosingCallRecipient = false }
+            }
+            .task(id: visibleNewCallCount) {
+                guard !Task.isCancelled, visibleNewCallCount > 0 else { return }
+                relay.markCallsViewed()
             }
             .sheet(isPresented: $settings, onDismiss: {
                 phoneToolDestination = nil
@@ -674,6 +724,26 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
             cover.backgroundColor = .systemBackground
             cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             cover.accessibilityViewIsModal = true
+            let logo = UIImageView(image: UIImage(named: "CallProviderIcon")?.withRenderingMode(.alwaysTemplate))
+            logo.tintColor = .label
+            logo.contentMode = .scaleAspectFit
+            let title = UILabel()
+            title.text = "EasyCall"
+            title.textColor = .label
+            title.font = .preferredFont(forTextStyle: .title2)
+            title.adjustsFontForContentSizeCategory = true
+            let preview = UIStackView(arrangedSubviews: [logo, title])
+            preview.axis = .vertical
+            preview.alignment = .center
+            preview.spacing = 12
+            preview.translatesAutoresizingMaskIntoConstraints = false
+            cover.addSubview(preview)
+            NSLayoutConstraint.activate([
+                preview.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+                preview.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
+                logo.widthAnchor.constraint(equalToConstant: 48),
+                logo.heightAnchor.constraint(equalTo: logo.widthAnchor)
+            ])
             window.addSubview(cover)
         }
     }
@@ -1134,13 +1204,59 @@ private struct KeypadKeyStyle: ButtonStyle {
     var tint: Color?
 
     func makeBody(configuration: Configuration) -> some View {
-        let label = configuration.label.frame(width: size, height: size).contentShape(Circle())
+        surface(configuration.label, pressed: configuration.isPressed)
+    }
+
+    @ViewBuilder
+    func surface<Label: View>(_ content: Label, pressed: Bool) -> some View {
+        let label = content.frame(width: size, height: size).contentShape(Circle())
         if #available(iOS 26, *) {
             label.glassEffect(.regular.tint(tint).interactive(), in: Circle())
-                .opacity(configuration.isPressed ? 0.75 : 1)
+                .opacity(pressed ? 0.75 : 1)
         } else {
             label.background(tint ?? Color(uiColor: .tertiarySystemFill), in: Circle())
-                .opacity(configuration.isPressed ? 0.65 : 1)
+                .opacity(pressed ? 0.65 : 1)
+        }
+    }
+}
+
+private struct KeypadDeleteStyle: PrimitiveButtonStyle {
+    let size: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        DeleteKey(configuration: configuration, size: size)
+    }
+
+    private struct DeleteKey: View {
+        let configuration: PrimitiveButtonStyleConfiguration
+        let size: CGFloat
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.scenePhase) private var scenePhase
+        @GestureState private var isHeld = false
+
+        private var repeating: Bool { isHeld && isEnabled && scenePhase == .active }
+
+        var body: some View {
+            let hold = LongPressGesture(minimumDuration: 0.28)
+                .sequenced(before: DragGesture(minimumDistance: 0))
+                .updating($isHeld) { value, held, _ in
+                    guard case .second(true, let drag) = value else { return }
+                    held = drag.map { (0...size).contains($0.location.x) && (0...size).contains($0.location.y) } ?? true
+                }
+            let tap = TapGesture().onEnded { if isEnabled { configuration.trigger() } }
+
+            KeypadKeyStyle(size: size).surface(configuration.label, pressed: isHeld)
+                .gesture(hold.exclusively(before: tap))
+                .accessibilityAction { if isEnabled { configuration.trigger() } }
+                .task(id: repeating) {
+                    guard repeating else { return }
+                    // A completed hold consumes the tap, so lifting the finger won't delete another digit.
+                    while !Task.isCancelled {
+                        configuration.trigger()
+                        do { try await Task.sleep(for: .milliseconds(65)) }
+                        catch { return }
+                    }
+                }
         }
     }
 }
@@ -1538,9 +1654,8 @@ private struct KeypadView: View {
         .accessibilityLabel("Add to Contacts")
     }
 
-    @ViewBuilder
     private func deleteKey(size: CGFloat) -> some View {
-        let button = Button {
+        Button {
             if !number.isEmpty { number.removeLast() }
             carrierProblem = nil
         } label: {
@@ -1550,15 +1665,10 @@ private struct KeypadView: View {
                 .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(KeypadKeyStyle(size: size))
+        .buttonStyle(KeypadDeleteStyle(size: size))
         .opacity(number.isEmpty ? 0 : 1)
         .disabled(number.isEmpty)
         .accessibilityLabel("Delete")
-        if #available(iOS 17, *) {
-            button.buttonRepeatBehavior(.enabled)
-        } else {
-            button
-        }
     }
 
     /// Like Phone, an empty call press brings back the last number dialed here.

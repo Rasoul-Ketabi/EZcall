@@ -26,7 +26,7 @@ internal class SenderCallControls(private val context: Context) {
     }
 
     fun enabled() = SenderInCallService.roleHeld(context) && Feature.CALLS.active(context)
-    fun busy() = SenderInCallService.calls().keys.any { it.stateCompat != Call.STATE_DISCONNECTED }
+    fun busy() = SenderInCallService.calls().keys.any { it.stateCompat != Call.STATE_DISCONNECTED && shareable(it) }
     fun stateOf(id: String) = call(id)?.let(::state)
     fun receiverOwns(id: String, receiver: String) = ownership.receiver(id) == receiver
     fun release(id: String, receiver: String) = ownership.release(id, receiver)
@@ -173,9 +173,8 @@ internal class SenderCallControls(private val context: Context) {
             !details.hasProperty(Call.Details.PROPERTY_NETWORK_IDENTIFIED_EMERGENCY_CALL) &&
             !details.hasProperty(Call.Details.PROPERTY_CONFERENCE) &&
             !SenderInCallService.emergency(context, number(call)) &&
-            (call.sendableSim(context) != null ||
-                runCatching { telecom.getPhoneAccount(account)?.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) }
-                    .getOrNull() == true)
+            runCatching { telecom.getPhoneAccount(account)?.hasCapabilities(PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) }
+                .getOrNull() == true
     }
 
     companion object {

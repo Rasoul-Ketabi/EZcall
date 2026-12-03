@@ -24,7 +24,7 @@ import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
 import com.google.android.material.divider.MaterialDivider
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -370,7 +370,7 @@ internal class PhoneToolsActivity : AppCompatActivity() {
     }
 
     private fun confirm(title: String, action: String, args: JSONObject) {
-        MaterialAlertDialogBuilder(this).setTitle(title).setMessage(
+        ModalSheetBuilder(this).setTitle(title).setMessage(
             if (action == "airplane" && args.optBoolean("enabled")) R.string.ez_tools_confirm_airplane
             else R.string.ez_tools_confirm_radio)
             .setNegativeButton(R.string.ez_cancel, null)
@@ -383,7 +383,7 @@ internal class PhoneToolsActivity : AppCompatActivity() {
     }
 
     private fun choose(title: Int, choices: List<String>, choose: (Int) -> Unit) {
-        MaterialAlertDialogBuilder(this).setTitle(title).setItems(choices.toTypedArray()) { _, index -> choose(index) }
+        ModalSheetBuilder(this).setTitle(title).setItems(choices.toTypedArray()) { _, index -> choose(index) }
             .setNegativeButton(R.string.ez_cancel, null).show()
     }
 
@@ -401,9 +401,9 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             setSelection(text?.length ?: 0)
         }
         field.addView(input)
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(title)
+        val dialog = ModalSheetBuilder(this).setTitle(title)
             .setMessage(if (reply) R.string.ez_tools_reply_help else R.string.ez_tools_send_help)
-            .setView(column().apply { setPaddingRelative(dp(24), dp(8), dp(24), 0); addView(field) })
+            .setView(field)
             .setNegativeButton(R.string.ez_cancel, null).setPositiveButton(R.string.ez_tools_send, null).show()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val text = normalizedCode(input.text.toString(), reply)

@@ -13,7 +13,7 @@ internal data class SimRoutes(
     fun available(calls: Boolean) = lines.filter { !calls || it.calls }
     fun default(calls: Boolean): Int? {
         val choices = available(calls)
-        return configured?.takeIf { !calls || choices.isNotEmpty() } ?:
+        return configured?.takeIf { id -> !calls || choices.any { it.id == id } } ?:
             (if (calls) callDefault else smsDefault) ?: choices.singleOrNull()?.id
     }
 

@@ -1,0 +1,4 @@
+<resources>
+    <string name="r_call_audio_wifi">Wi-Fi üzerinden arama sesi</string>
+    <string name="r_call_audio_bluetooth">Bluetooth üzerinden arama sesi</string>
+</resources>

@@ -7,12 +7,20 @@ struct RelayActivityAttributes: ActivityAttributes {
 }
 #endif
 
-struct RelayLiveState: Codable, Hashable {
-    enum Bluetooth: String, Codable {
+struct RelayLiveState: Codable, Hashable, Sendable {
+    enum Bluetooth: String, Codable, Sendable {
         case on, off, unknown
     }
 
-    struct PhoneControls: Codable, Hashable {
+    enum CallTransport: String, Codable, Hashable, Sendable {
+        case wifi, bluetooth
+
+        func canReplaceWiFi(after elapsed: Duration?) -> Bool {
+            self == .wifi || elapsed.map { $0 >= .milliseconds(350) } != false
+        }
+    }
+
+    struct PhoneControls: Codable, Hashable, Sendable {
         let internet: Bool?
         let mobileData: Bool?
         let bluetoothTethering: Bool?
@@ -27,19 +35,21 @@ struct RelayLiveState: Codable, Hashable {
     let internetEnabled: Bool?
     let hotspotEnabled: Bool?
     let phoneControls: PhoneControls?
+    let callTransport: CallTransport?
     private let cellularSignals: [Int?]?
 
     var showsHotspot: Bool { isConnected && hotspotEnabled == true }
 
-    var signalLevels: [Int] {
+    var signalLevels: [Int?] {
         guard isConnected else { return [] }
-        return (cellularSignals ?? []).prefix(8).compactMap { level in
+        return (cellularSignals ?? []).prefix(8).map { level in
             level.flatMap { (0...4).contains($0) ? $0 : nil }
         }
     }
 
     init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?,
-         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil) {
+         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil,
+         callTransport: CallTransport? = nil) {
         self.isConnected = isConnected
         self.bluetooth = bluetooth
         self.batteryPercent = isConnected ? batteryPercent : nil
@@ -47,5 +57,6 @@ struct RelayLiveState: Codable, Hashable {
         self.hotspotEnabled = isConnected ? hotspotEnabled : nil
         self.cellularSignals = isConnected ? cellularSignals : nil
         self.phoneControls = isConnected ? phoneControls : nil
+        self.callTransport = isConnected ? callTransport : nil
     }
 }

@@ -8,5 +8,5 @@
     <string name="r_sender_network_pending">Modification du réglage sur le téléphone émetteur…</string>
     <string name="r_sender_network_failed">Modification non confirmée. Vérifiez le téléphone émetteur avant de réessayer.</string>
     <string name="r_sender_network_allow">Autorisez le contrôle du réseau à distance sur le téléphone émetteur.</string>
-    <string name="r_sender_network_setup">L’application émettrice doit être à jour et le composant audio des appels doit être actif avec les autorisations réseau.</string>
+    <string name="r_sender_network_setup">Ouvrez Partage sur le téléphone émetteur et configurez les commandes réseau.</string>
 </resources>

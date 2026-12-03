@@ -5,7 +5,6 @@ import androidx.annotation.ArrayRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 private enum class Appearance(val nightMode: Int) {
     SYSTEM(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
@@ -27,7 +26,7 @@ internal fun AppCompatActivity.showEzcallAppearance(
 ) {
     val current = appearance()
     val labels = resources.getStringArray(options)
-    MaterialAlertDialogBuilder(this).setTitle(title)
+    ModalSheetBuilder(this).setTitle(title)
         .setSingleChoiceItems(labels, current.ordinal) { dialog, index ->
             dialog.dismiss()
             if (index != current.ordinal) {

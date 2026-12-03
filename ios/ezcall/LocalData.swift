@@ -16,6 +16,9 @@ struct RelaySMS: Codable, Identifiable, Hashable {
 }
 
 struct RelayCall: Codable, Identifiable, Hashable {
+    static let historyLimit = 500
+
+    enum Disposition: String, Codable, Hashable { case rejected, blocked }
     enum State: String, Codable, Hashable {
         case ringing, dialing, active, held, ended
 
@@ -40,6 +43,7 @@ struct RelayCall: Codable, Identifiable, Hashable {
     var call_control: Bool? = nil
     var direction: String? = nil
     var duration: Int? = nil
+    var disposition: Disposition? = nil
 
     var managed: Bool? = nil
     var owner: String? = nil
@@ -49,6 +53,11 @@ struct RelayCall: Codable, Identifiable, Hashable {
     var owned: Bool { owner == "receiver" }
 
     var historyLabel: String {
+        switch disposition {
+        case .rejected: return "Declined"
+        case .blocked: return "Blocked"
+        case nil: break
+        }
         if missed == true { return "Missed" }
         if direction == "in" { return "Incoming" }
         if direction == "out" { return "Outgoing" }
@@ -59,7 +68,8 @@ struct RelayCall: Codable, Identifiable, Hashable {
 
     var ended: RelayCall {
         RelayCall(id: id, address: address, date: date, state: .ended, simulated: simulated,
-                  test_audio_confirmation: test_audio_confirmation, missed: missed, direction: direction, duration: duration)
+                  test_audio_confirmation: test_audio_confirmation, missed: missed, direction: direction, duration: duration,
+                  disposition: disposition)
     }
 }
 
@@ -108,11 +118,16 @@ struct RelayData: Codable {
     var smsWorkflow: Bool? = nil
     var smsLocal: SMSLocal? = nil
     var favoriteContacts: Set<String>? = nil
+    var callsViewedAt: Date? = nil
     private(set) var deletedCallIDs: Set<String>? = nil
     private(set) var deletedCallsAwaitingHistory: [DeletedCallMatch]? = nil
     private(set) var deletedContactKeys: Set<String>? = nil
 
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
+
+    var unreadIncomingMessageCount: Int {
+        messages.filter { $0.direction == "in" && unread($0) }.count
+    }
 
     @discardableResult
     mutating func receiveSMS(_ message: RelaySMS) -> Bool {
@@ -174,6 +189,15 @@ struct RelayData: Codable {
 
     var missedCalls: [RelayCall] {
         recentCalls.filter { $0.state == .ended && $0.missed == true }
+    }
+
+    var newIncomingCalls: [RelayCall] {
+        guard let callsViewedAt else { return [] }
+        return recentCalls.filter { call in
+            call.state == .ended && call.simulated != true &&
+            (call.direction == "in" || (call.direction == nil && call.missed == true)) &&
+            call.timestamp > callsViewedAt
+        }
     }
 
     mutating func replaceImportedCalls(_ history: [RelayCall]) {
@@ -315,6 +339,10 @@ enum LocalVault {
         query.merging([kSecAttrAccount as String: "archive"]) { _, new in new }
     }
 
+    private static var smsRequestQuery: [String: Any] {
+        query.merging([kSecAttrAccount as String: "pending-sms"]) { _, new in new }
+    }
+
     static func loadPairing(canInitialize: Bool) throws -> PairingRecord? {
         let marker = try directory().appendingPathComponent("installed")
         do {
@@ -363,6 +391,25 @@ enum LocalVault {
 
     static func removePairing() throws {
         try removeItem(query, file: dataFile())
+        clearPendingSMS()
+    }
+
+    static func savePendingSMS(_ id: String, using cacheKey: Data) throws {
+        guard let data = try AES.GCM.seal(Data(id.utf8), using: SymmetricKey(data: cacheKey)).combined
+        else { throw Failure.corrupt }
+        try saveItem(data, query: smsRequestQuery)
+    }
+
+    static func pendingSMS(using cacheKey: Data) -> String? {
+        guard let data = try? loadItem(smsRequestQuery),
+              let box = try? AES.GCM.SealedBox(combined: data),
+              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: cacheKey)),
+              let id = String(data: plain, encoding: .utf8), UUID(uuidString: id) != nil else { return nil }
+        return id
+    }
+
+    static func clearPendingSMS() {
+        _ = SecItemDelete(smsRequestQuery as CFDictionary)
     }
 
     static func removeArchive() throws {

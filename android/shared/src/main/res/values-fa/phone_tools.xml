@@ -9,7 +9,7 @@
     <string name="ez_tools_connect">برای استفاده از این ابزارها به گوشی فرستنده وصل شوید.</string>
     <string name="ez_tools_radios_opt_in">در تنظیمات اشتراک‌گذاری گوشی فرستنده، کنترل از راه دور شبکه را فعال کنید.</string>
     <string name="ez_tools_phone_opt_in">در تنظیمات اشتراک‌گذاری گوشی فرستنده، ابزارهای گوشی را فعال کنید.</string>
-    <string name="ez_tools_radio_setup">برای کنترل شبکه، مؤلفهٔ صدای تماس را در گوشی فرستنده راه‌اندازی یا دوباره راه‌اندازی کنید.</string>
+    <string name="ez_tools_radio_setup">در گوشی فرستنده، بخش اشتراک‌گذاری را باز کنید و کنترل‌های شبکه را راه‌اندازی کنید.</string>
     <string name="ez_tools_no_sims">هیچ سیم‌کارت فعالی در دسترس نیست.</string>
     <string name="ez_tools_permission">برای ارسال کد اپراتور، مجوزهای تلفن را در گوشی فرستنده بدهید.</string>
     <string name="ez_tools_sim">انتخاب سیم‌کارت</string>

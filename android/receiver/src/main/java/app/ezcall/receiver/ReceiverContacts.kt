@@ -7,11 +7,10 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.R as MaterialR
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -76,14 +75,12 @@ internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?) {
     }
     val form = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val padding = (24 * resources.displayMetrics.density).toInt()
-        setPaddingRelative(padding, padding / 2, padding, 0)
         addView(name)
         addView(phones)
     }
-    val dialog = MaterialAlertDialogBuilder(this)
+    val dialog = ModalSheetBuilder(this)
         .setTitle(if (contact == null) R.string.r_contact_add else R.string.r_contact_edit)
-        .setView(ScrollView(this).apply { addView(form) })
+        .setView(form)
         .setNegativeButton(R.string.ez_cancel, null)
         .setPositiveButton(R.string.r_contact_save, null).create()
     dialog.setOnShowListener {
@@ -101,6 +98,7 @@ internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?) {
                 save.isEnabled = false
                 cancel.isEnabled = false
                 dialog.setCancelable(false)
+                dialog.behavior.isDraggable = false
                 service.saveContact(contact, name.editText?.text.toString(), numbers) { status ->
                     if (!dialog.isShowing || isDestroyed) return@saveContact
                     if (status == "saved") dialog.dismiss()
@@ -117,6 +115,7 @@ internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?) {
                         save.isEnabled = status !in setOf("stale", "read_only")
                         cancel.isEnabled = true
                         dialog.setCancelable(true)
+                        dialog.behavior.isDraggable = true
                     }
                 }
             }

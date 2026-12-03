@@ -33,7 +33,7 @@ import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -462,7 +462,7 @@ internal class ConversationActivity : AppCompatActivity() {
         }
     private fun chooseSmsAction(title: Int, actions: List<Pair<Int, () -> Unit>>) {
         if (actions.isEmpty()) return
-        MaterialAlertDialogBuilder(this).setTitle(title)
+        ModalSheetBuilder(this).setTitle(title)
             .setItems(actions.map { getString(it.first) }.toTypedArray()) { _, index -> actions[index].second() }
             .show()
     }
@@ -481,8 +481,8 @@ internal class ConversationActivity : AppCompatActivity() {
             }
             actions += (if (key in local.blocked) R.string.sms_unblock else R.string.sms_block) to {
                 if (key in local.blocked) changeSmsLocal { it.copy(blocked = it.blocked - key) }
-                else MaterialAlertDialogBuilder(this).setMessage(R.string.sms_block_local)
-                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_block) { _, _ ->
+                else ModalSheetBuilder(this).setMessage(R.string.sms_block_local)
+                    .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_block) { _, _ ->
                         changeSmsLocal { it.copy(blocked = it.blocked + key) }
                     }.show()
             }
@@ -507,8 +507,8 @@ internal class ConversationActivity : AppCompatActivity() {
                 changeSmsLocal { it.copy(starred = if (sms.id in it.starred) it.starred - sms.id else it.starred + sms.id) }
             }
             actions += R.string.sms_delete to {
-                MaterialAlertDialogBuilder(this).setMessage(R.string.sms_delete_local)
-                    .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_delete) { _, _ ->
+                ModalSheetBuilder(this).setMessage(R.string.sms_delete_local)
+                    .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_delete) { _, _ ->
                         changeSmsLocal { it.deleting(setOf(sms.id)) }
                     }.show()
             }
@@ -520,12 +520,12 @@ internal class ConversationActivity : AppCompatActivity() {
         val local = state.data.smsLocal
         val folders = local.folders.values.distinct().sorted()
         val labels = listOf(getString(R.string.sms_inbox)) + folders + getString(R.string.sms_new_folder)
-        MaterialAlertDialogBuilder(this).setTitle(R.string.sms_folder).setItems(labels.toTypedArray()) { _, index ->
+        ModalSheetBuilder(this).setTitle(R.string.sms_folder).setItems(labels.toTypedArray()) { _, index ->
             when (index) {
                 0 -> changeSmsLocal { it.copy(folders = it.folders - key) }
                 labels.lastIndex -> {
                     val field = TextInputEditText(this).apply { hint = getString(R.string.sms_folder); maxLines = 1 }
-                    MaterialAlertDialogBuilder(this).setTitle(R.string.sms_new_folder).setView(field)
+                    ModalSheetBuilder(this).setTitle(R.string.sms_new_folder).setView(field)
                         .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
                             val name = field.text?.toString()?.trim()?.take(40).orEmpty()
                             if (name.isNotBlank()) {
@@ -545,23 +545,35 @@ internal class ConversationActivity : AppCompatActivity() {
         if (!Wire.validSmsBody(body)) { messageField.error = getString(R.string.r_validation_max); return }
         if (conversationKey(number, state.data.country) in state.data.smsLocal.blocked || !simPicker.canUse) return
         val calendar = java.util.Calendar.getInstance().apply { add(java.util.Calendar.MINUTE, 10) }
-        val picker = android.app.DatePickerDialog(this, { _, year, month, day ->
-            android.app.TimePickerDialog(this, { _, hour, minute ->
-                calendar.clear()
-                calendar.set(year, month, day, hour, minute)
-                if (calendar.timeInMillis <= System.currentTimeMillis() + 5_000) {
-                    messageField.error = getString(R.string.sms_future_time)
-                } else if (ReceiverService.current?.scheduleSms(number, body, calendar.timeInMillis, simPicker.request) == true) {
-                    submittedScheduleBody = body
-                    messageField.error = null
-                } else messageField.error = getString(R.string.r_sms_unavailable)
-            }, calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE),
-                DateFormat.is24HourFormat(phoneClockContext())).show()
-        }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH))
-        picker.datePicker.minDate = System.currentTimeMillis()
-        picker.datePicker.maxDate = System.currentTimeMillis() + 30L * 24 * 60 * 60 * 1000
-        MaterialAlertDialogBuilder(this).setMessage(R.string.sms_schedule_delay)
-            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ -> picker.show() }.show()
+        val date = android.widget.DatePicker(this).apply {
+            minDate = System.currentTimeMillis()
+            maxDate = minDate + 30L * 24 * 60 * 60 * 1000
+            updateDate(calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH),
+                calendar.get(java.util.Calendar.DAY_OF_MONTH))
+        }
+        fun pickTime() {
+            date.clearFocus()
+            val time = android.widget.TimePicker(this).apply {
+                setIs24HourView(DateFormat.is24HourFormat(phoneClockContext()))
+                hour = calendar.get(java.util.Calendar.HOUR_OF_DAY)
+                minute = calendar.get(java.util.Calendar.MINUTE)
+            }
+            ModalSheetBuilder(this).setTitle(R.string.sms_schedule).setView(time)
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
+                    time.clearFocus()
+                    calendar.clear()
+                    calendar.set(date.year, date.month, date.dayOfMonth, time.hour, time.minute)
+                    if (calendar.timeInMillis <= System.currentTimeMillis() + 5_000) {
+                        messageField.error = getString(R.string.sms_future_time)
+                    } else if (ReceiverService.current?.scheduleSms(number, body, calendar.timeInMillis, simPicker.request) == true) {
+                        submittedScheduleBody = body
+                        messageField.error = null
+                    } else messageField.error = getString(R.string.r_sms_unavailable)
+                }.show()
+        }
+        ModalSheetBuilder(this).setTitle(R.string.sms_schedule).setMessage(R.string.sms_schedule_delay).setView(date)
+            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.ez_continue) { _, _ -> pickTime() }
+            .show()
     }
 
     private fun submit() {

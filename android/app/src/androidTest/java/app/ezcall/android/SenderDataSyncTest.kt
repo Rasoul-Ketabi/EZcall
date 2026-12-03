@@ -1,16 +1,27 @@
 package app.ezcall.android
 
 import android.Manifest.permission
+import android.content.ContentProvider
+import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.content.pm.ProviderInfo
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Build
+import android.provider.CallLog.Calls
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.Data
 import android.provider.ContactsContract.RawContacts
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
@@ -25,6 +36,67 @@ class SenderDataSyncTest {
         assertEquals(4, next)
         assertEquals(frames.size, enqueueSnapshotFrames(frames, next) { sent.addAll(it) })
         assertEquals(frames, sent)
+    }
+
+    @Test @SdkSuppress(minSdkVersion = 29)
+    fun expandedCallHistoryIsSentOnTheFirstSmsPageAndOnlyToCapableReceivers() {
+        if (Build.VERSION.SDK_INT < 29) return
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefix = UUID.randomUUID().toString()
+        val provider = object : ContentProvider() {
+            override fun onCreate() = true
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+            override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+            override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+            override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
+                               args: Array<out String>?, sort: String?) = MatrixCursor(checkNotNull(projection)).apply {
+                if (uri == Calls.CONTENT_URI) {
+                    for (id in 501 downTo 1) {
+                        val kind = when (id) {
+                            501 -> Calls.REJECTED_TYPE
+                            500 -> Calls.BLOCKED_TYPE
+                            else -> Calls.INCOMING_TYPE
+                        }
+                        if (args?.contains(kind.toString()) == true) {
+                            addRow(arrayOf<Any>(id, "1234567", id * 1_000L, 0, kind, Calls.PRESENTATION_ALLOWED))
+                        }
+                    }
+                } else {
+                    for (id in 1..101) addRow(arrayOf<Any>("1234567", "Text", id * 1_000L, 1, 0, id, 1))
+                }
+            }
+        }
+        provider.attachInfo(target, ProviderInfo().apply { authority = "call_log;sms" })
+        val resolver = ContentResolver.wrap(provider)
+        val context = object : ContextWrapper(target) {
+            override fun getContentResolver() = resolver
+            override fun checkSelfPermission(permission: String) = PackageManager.PERMISSION_GRANTED
+            override fun getSharedPreferences(name: String, mode: Int) =
+                super.getSharedPreferences("$prefix-$name", mode)
+        }
+        try {
+            for (feature in listOf(Feature.CALLS, Feature.CALL_HISTORY, Feature.SMS)) feature.allow(context, true)
+            val phone = PhoneData(context)
+            fun sync(limit: Any?, version: String? = null) =
+                phone.snapshot("fixture", SmsCursor.START, null, false, true to false, true, version, callHistoryLimit(limit))
+            fun rows(snapshot: List<JSONObject>) = snapshot.filter { it.getString("type") == "calls_batch" }
+                .flatMap {
+                    val items = it.getJSONArray("items")
+                    List(items.length(), items::getJSONObject)
+                }
+            val expanded = sync(CALL_HISTORY_LIMIT)
+            assertTrue(expanded.last().getBoolean("moreSMS"))
+            assertEquals("calls_batch", expanded[1].getString("type"))
+            assertEquals(500, rows(expanded).size)
+            assertEquals(listOf("rejected", "blocked"), rows(expanded).take(2).map { it.getString("disposition") })
+            assertTrue(rows(sync(500, expanded.last().getString("callHistoryVersion"))).isEmpty())
+            assertEquals(100, rows(sync(null)).size)
+            assertEquals(100, rows(sync("500")).size)
+            assertFalse(rows(sync(null)).any { it.has("disposition") })
+        } finally {
+            target.deleteSharedPreferences("$prefix-sharing")
+        }
     }
 
     @Test fun contactWriteUsesCurrentRevisionAndSyncUsesCurrentSharing() {

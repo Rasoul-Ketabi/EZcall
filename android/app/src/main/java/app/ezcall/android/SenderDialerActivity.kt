@@ -24,7 +24,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.MaterialColors
 
 @SuppressLint("MissingPermission")
@@ -168,7 +167,7 @@ internal class SenderDialerActivity : AppCompatActivity() {
                     }
                 }.orEmpty()
             }.getOrDefault(emptyList()).distinct()
-            val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.s_native_recent)
+            val dialog = ModalSheetBuilder(this).setTitle(R.string.s_native_recent)
                 .setNegativeButton(android.R.string.cancel, null)
             if (recent.isEmpty()) dialog.setMessage(R.string.s_native_no_recent)
             else dialog.setItems(recent.toTypedArray()) { _, index -> input.setText(recent[index]) }
@@ -211,7 +210,7 @@ internal class SenderDialerActivity : AppCompatActivity() {
                             ?: runCatching { telecom.getPhoneAccount(account)?.label }.getOrNull()
                             ?: getString(R.string.ez_sim_slot, index + 1)
                     }
-                    MaterialAlertDialogBuilder(this).setTitle(R.string.s_native_sim)
+                    ModalSheetBuilder(this).setTitle(R.string.s_native_sim)
                         .setItems(names.toTypedArray()) { _, index ->
                             if (call.stateCompat == Call.STATE_SELECT_PHONE_ACCOUNT) {
                                 call.phoneAccountSelected(accounts[index], false)

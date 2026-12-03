@@ -2,8 +2,8 @@
     <string name="r_audio_codec_failed">Android no pudo iniciar el códec Opus. Continúa la llamada en el teléfono emisor.</string>
     <string name="r_audio_setup_needed">Configura el audio de llamadas en ezcall en el teléfono emisor.</string>
     <string name="r_phone_account">Llamadas en la app Teléfono</string>
-    <string name="r_phone_account_detail">Activa la cuenta de llamadas «Receptor de EasyCall»</string>
-    <string name="r_phone_account_help">Abre los ajustes de cuentas de llamadas en la app Teléfono y activa «Receptor de EasyCall» si aparece.</string>
+    <string name="r_phone_account_detail">Activa la cuenta de llamadas «EZcall»</string>
+    <string name="r_phone_account_help">Abre los ajustes de cuentas de llamadas en la app Teléfono y activa «EZcall» si aparece.</string>
     <string name="r_recipient">Para · Nombre o número de teléfono</string>
     <string name="r_read_only_sender">No se puede responder por SMS a este remitente.</string>
     <string name="r_you_message">Tú · %1$s</string>
@@ -11,7 +11,6 @@
     <string name="r_incoming_sms">Mensaje entrante, %1$s</string>
     <string name="r_call_from_sender">Llamada desde el teléfono emisor</string>
     <string name="r_enable_call_screen">Permitir llamadas en la pantalla de bloqueo</string>
-    <string name="r_receiver">Receptor</string>
     <string name="r_pair_instructions">En el teléfono Android que tiene tu SIM, selecciona «Iniciar vinculación» en ezcall. Después, escanea su código QR aquí.</string>
     <string name="r_scan_qr">Escanear QR</string>
     <string name="r_choose_qr">Elegir imagen del código QR</string>
@@ -129,7 +128,7 @@
     <string name="r_wait_sender">Esperando al teléfono emisor</string>
     <string name="r_ringing_ended">La llamada ya no está sonando.</string>
     <string name="r_dial_two_way_needed">Para hacer llamadas, activa el audio bidireccional de llamadas en EasyCall en el Android emisor.</string>
-    <string name="r_dial_microphone_needed">Para hacer llamadas, permite que EasyCall Receiver acceda al micrófono.</string>
+    <string name="r_dial_microphone_needed">Para hacer llamadas, permite que EZcall acceda al micrófono.</string>
     <string name="r_call_control_needed">Activa «Control de llamadas» en ezcall en tu teléfono Android.</string>
     <string name="r_answer_failed">Android no pudo contestar la llamada. Si el teléfono sigue sonando, puedes contestar desde él.</string>
     <string name="r_call_gone">La llamada ya no está disponible en el teléfono receptor.</string>
@@ -144,7 +143,7 @@
     <string name="r_sms_sim_error">Android no pudo enviar el SMS. Comprueba la tarjeta SIM y los permisos.</string>
     <string name="r_sms_check_sender">Android no pudo confirmar el envío del SMS. Comprueba el teléfono antes de volver a intentarlo.</string>
     <string name="r_sync_peer_failed">No se pudo completar la sincronización. Vuelve a intentarlo.</string>
-    <string name="r_receiver_name">Receptor de EasyCall</string>
+    <string name="r_receiver_name">EZcall</string>
     <string name="r_audio_test_instructions">Escucha los pitidos y luego habla para oír tu voz.</string>
     <string name="r_audio_test_heard">Oí los pitidos</string>
     <string name="r_audio_test_confirmed">Audio confirmado</string>
@@ -152,4 +151,5 @@
     <string name="r_handset_audio_title">Audio de llamada no disponible</string>
     <string name="r_handset_audio_warning">El audio de llamadas no está listo. Es posible que no oigas la llamada en este teléfono. Usa el teléfono Android emisor para el audio.</string>
     <string name="r_default_call_sim_hint">Configura la SIM predeterminada para llamadas en los ajustes del teléfono Android emisor.</string>
+    <string name="r_receiver">Receptor</string>
 </resources>

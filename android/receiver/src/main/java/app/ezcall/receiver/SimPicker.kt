@@ -4,7 +4,7 @@ import android.content.Context
 import android.view.View
 import app.ezcall.android.SimRoutes
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
 
 internal class SimPicker(context: Context, private val calls: Boolean, private val changed: () -> Unit) :
     MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle) {
@@ -40,7 +40,7 @@ internal class SimPicker(context: Context, private val calls: Boolean, private v
         val available = routes.available(calls)
         val choices = listOf(context.getString(R.string.ez_sim_default)) + available.map { it.label }
         val checked = if (selected == null) 0 else available.indexOfFirst { it.id == selected }.let { if (it < 0) -1 else it + 1 }
-        MaterialAlertDialogBuilder(context).setTitle(R.string.ez_sim_choose)
+        ModalSheetBuilder(context).setTitle(R.string.ez_sim_choose)
             .setSingleChoiceItems(choices.toTypedArray(), checked) { dialog, which ->
                 selected = available.getOrNull(which - 1)?.id
                 dialog.dismiss()

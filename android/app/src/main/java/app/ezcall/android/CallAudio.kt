@@ -320,13 +320,15 @@ internal class CallAudio(private val context: Context, private val events: Event
             Method.restore(it.getString("method", null), it.getBoolean("shizuku", false))
         }
 
-        private fun rememberMethod(context: Context, method: Method) {
-            prefs(context).edit().putBoolean("enabled", true).putString("method", method.name).remove("shizuku").apply()
+        private fun rememberMethod(context: Context, method: Method, enableAudio: Boolean) {
+            prefs(context).edit().putString("method", method.name).remove("shizuku").apply {
+                if (enableAudio) putBoolean("enabled", true)
+            }.apply()
         }
 
         private fun su() = listOf("/system/bin/su", "/system/xbin/su").firstOrNull { File(it).canExecute() }
 
-        fun offersRoot() = supportsPstnCallAudio() && su() != null
+        fun offersRoot() = su() != null
 
         fun disable(context: Context) {
             prefs(context).edit().putBoolean("enabled", false).apply()
@@ -347,13 +349,13 @@ internal class CallAudio(private val context: Context, private val events: Event
             return launchCommand(context.applicationInfo.sourceDir, port, token) + "\n"
         }
 
-        fun awaitUsb(context: Context, request: UsbAudioAuthorization.Request): Status {
+        fun awaitUsb(context: Context, request: UsbAudioAuthorization.Request, enableAudio: Boolean): Status {
             try {
                 while (usb.isPending(request, STARTUP_MS)) {
                     if (request.claimedAt != null) {
                         open(context)?.let { link ->
                             runCatching { link.socket.close() }
-                            rememberMethod(context, Method.USB)
+                            rememberMethod(context, Method.USB, enableAudio)
                             return link.status
                         }
                     }
@@ -367,9 +369,13 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         /** Starts or restarts the component for the setup screen and reports what this phone allows. */
         @Synchronized
-        fun start(context: Context, connectPort: Int?, method: Method, onRootGranted: (() -> Unit)? = null): Status {
+        fun start(context: Context, connectPort: Int?, method: Method, enableAudio: Boolean,
+                  onRootGranted: (() -> Unit)? = null): Status {
             return launch(context, connectPort, method, interactive = true, onRootGranted = onRootGranted).let {
-                it.socket.use { _ -> it.status }
+                it.socket.use { _ ->
+                    rememberMethod(context, method, enableAudio)
+                    it.status
+                }
             }
         }
 
@@ -387,10 +393,7 @@ internal class CallAudio(private val context: Context, private val events: Event
                 if (!interactive) open(context)?.let { return it }
                 throw ComponentNotReady()
             }
-            reuseOrStop(context, method, restart = interactive && method == Method.SHIZUKU)?.let {
-                rememberMethod(context, method)
-                return it
-            }
+            reuseOrStop(context, method, restart = interactive && method == Method.SHIZUKU)?.let { return it }
             val port = credentials(context).first
             val token = ByteArray(32).also(SecureRandom()::nextBytes)
             val apk = context.applicationInfo.sourceDir
@@ -407,10 +410,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             check(prefs(context).edit().putString("token", hex(token)).commit())
             repeat(24) {
                 Thread.sleep(250)
-                open(context)?.let {
-                    rememberMethod(context, method)
-                    return it
-                }
+                open(context)?.let { return it }
             }
             throw ComponentNotReady()
         }

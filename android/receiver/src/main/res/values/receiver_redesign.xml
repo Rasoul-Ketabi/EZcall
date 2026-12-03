@@ -1,10 +1,12 @@
 <resources>
     <string name="r_pair_intro">Receive calls and texts from the Android phone with your SIM.</string>
-    <string name="r_call_brand">ezcall Receiver</string>
+    <string name="r_call_brand">EZcall</string>
     <string name="r_calling">Calling…</string>
     <string name="r_history_outgoing">Outgoing</string>
     <string name="r_history_incoming">Incoming</string>
     <string name="r_history_missed">Missed</string>
+    <string name="r_history_declined">Declined</string>
+    <string name="r_history_blocked">Blocked</string>
     <string name="r_calling_settings">Calling</string>
     <string name="r_calls_and_alerts">Calls and alerts</string>
     <string name="r_calls_and_alerts_detail">Notifications, lock screen and microphone</string>

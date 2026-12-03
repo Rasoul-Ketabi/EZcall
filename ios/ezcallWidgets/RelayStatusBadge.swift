@@ -68,6 +68,61 @@ struct RelayStatusBadge: View {
     }
 }
 
+struct CallTransportIcon: View {
+    let transport: RelayLiveState.CallTransport
+
+    var body: some View {
+        Group {
+            if transport == .wifi {
+                Image(systemName: "wifi")
+            } else {
+                Path { path in
+                    path.addLines([CGPoint(x: 4, y: 4), CGPoint(x: 12, y: 11), CGPoint(x: 8, y: 15), CGPoint(x: 8, y: 1),
+                                   CGPoint(x: 12, y: 5), CGPoint(x: 4, y: 12)])
+                }
+                .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 16, height: 16)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(transport == .wifi ? Text("Call audio over Wi-Fi") : Text("Call audio over Bluetooth"))
+    }
+}
+
+struct RelaySignalIndicator: View {
+    let state: RelayLiveState
+    var limit = 2
+
+    @ViewBuilder
+    var body: some View {
+        let levels = Array(state.signalLevels.prefix(limit))
+        if !state.isConnected {
+            RelayStatusBadge(state: state).connectionIcon
+        } else if levels.isEmpty {
+            Image(systemName: "waveform")
+                .font(.footnote.weight(.semibold))
+                .accessibilityLabel(RelayStatusBadge(state: state).connection)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(levels.indices, id: \.self) { index in
+                    if let level = levels[index] {
+                        RelaySignalBars(level: level)
+                    } else {
+                        Image(systemName: "questionmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .frame(width: 14.5, height: 10)
+                    }
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Android Cellular Signal"))
+            .accessibilityValue(Text(verbatim: levels.map { level in
+                level.map { "\($0)/4" } ?? String(localized: "Unavailable")
+            }.joined(separator: ", ")))
+        }
+    }
+}
+
 struct RelaySignalBars: View {
     let level: Int
 

@@ -869,7 +869,6 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             Looper.prepareMainLooper()
             AudioProcessContext.install()
             val server = CallAudioServer(token)
-            if (Process.myUid() == 0 && !server.canIntercept()) exitProcess(4)
             val listener = try {
                 ServerSocket(port, 4, InetAddress.getLoopbackAddress())
             } catch (_: IOException) {

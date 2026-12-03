@@ -2,8 +2,12 @@
 <resources>
     <string name="s_sender_network_group">Red</string>
     <string name="s_sender_network_allow">Internet</string>
-    <string name="s_sender_network_help">El teléfono vinculado puede cambiar los datos móviles y el punto de acceso o apagar el Wi-Fi. Requiere audio de llamadas activo.</string>
+    <string name="s_sender_network_help">El teléfono vinculado puede controlar los datos móviles, el punto de acceso y apagar el Wi-Fi. Configura los controles de red para conceder acceso.</string>
     <string name="s_tools_allow">Herramientas del teléfono</string>
     <string name="s_radios_allow">Red</string>
-    <string name="s_sender_network_legacy_help">Los controles de red remotos requieren el componente del emisor. En esta versión de Android, configúralo mediante la depuración USB o Shizuku. El audio puede permanecer en el teléfono Android.</string>
+    <string name="s_sender_network_setup">Configurar los controles de red</string>
+    <string name="s_sender_network_setup_detail">Usa Shizuku, la depuración USB o la depuración inalámbrica, si está disponible, para conceder acceso a los ajustes de red de Android. El audio de las llamadas puede quedarse en este teléfono.</string>
+    <string name="s_sender_network_starting">Iniciando el componente del emisor…</string>
+    <string name="s_default_sms_sim">SIM predeterminada para SMS</string>
+    <string name="s_default_call_sim_system">Para las llamadas, elige la SIM predeterminada en los ajustes de Android.</string>
 </resources>

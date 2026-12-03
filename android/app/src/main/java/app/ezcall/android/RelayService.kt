@@ -32,6 +32,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telecom.VideoProfile
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import android.util.Base64
 import android.util.Log
@@ -120,7 +121,14 @@ internal class RelayService : Service() {
     private val phoneToolsWorker = Executors.newSingleThreadExecutor()
     private val phoneTools = SenderPhoneTools(this)
     private var radioStatus: JSONObject? = null
-    private var radioCommand: Pair<ReceiverLink, String>? = null
+    internal class RadioCommand(val receiver: String, val id: String, val reconnectable: Boolean) {
+        var awaitingAcknowledgement = false
+
+        fun acceptsAcknowledgement(link: ReceiverLink, requestID: String) =
+            reconnectable && awaitingAcknowledgement && receiver == link.id && id == requestID
+    }
+
+    private var radioCommand: RadioCommand? = null
     private var phoneCommand: String? = null
     private var phoneSession: Pair<ReceiverLink, String>? = null
     private var transport: Peripheral? = null
@@ -376,7 +384,7 @@ internal class RelayService : Service() {
                     val linkType = intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO)
                     transport?.onAclDisconnected(device, linkType)
                 }
-                TelephonyManager.ACTION_PHONE_STATE_CHANGED -> handleCall(intent)
+                TelephonyManager.ACTION_PHONE_STATE_CHANGED, ACTION_SUBSCRIPTION_PHONE_STATE -> handleCall(intent)
                 Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> handleSms(intent)
             }
         }
@@ -405,14 +413,24 @@ internal class RelayService : Service() {
             SenderInCallService.listeners.add(nativeCallListener)
             refreshNativeCalls()
             callAudio = CallAudio(applicationContext, audioEvents).also {
-                it.connect(launch = CallAudio.Setup.enabled(this))
+                if (CallAudio.Setup.enabled(this)) it.connect(launch = true)
+                else if (SenderNetworkControl.allowed(this) || SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)) {
+                    networkWorker.execute {
+                        if (CallAudio.Setup.method(this) != null) {
+                            runCatching { CallAudio.Setup.launch(this).socket.close() }
+                        }
+                    }
+                }
             }
             instance = this
             RelayState.cancelPairing = { finishPairing() }
             RelayState.addReceiver = ::beginPairing
             RelayState.pauseReceiver = ::pauseReceiver
             RelayState.forget = ::forgetPhone
-            RelayState.refreshAudio = { callAudio?.connect(launch = false) }
+            RelayState.refreshAudio = {
+                if (CallAudio.Setup.enabled(this)) callAudio?.connect(launch = false)
+                refreshNetwork()
+            }
             RelayState.refreshSharing = ::refreshSharing
             RelayState.useHandsetAudio = ::useHandsetAudio
             snapshotSharing = readableData()
@@ -454,7 +472,10 @@ internal class RelayService : Service() {
         try {
             val peripheral = Peripheral(this, handler, ::selectCredential,
                 onReady = ::authenticated,
-                onAudioSubscriptionChanged = { sendCapabilities(it.id) },
+                onAudioAvailabilityChanged = {
+                    sendCapabilities(it.id)
+                    if (usingNativeCalls) refreshNativeCalls(force = true, recipient = it.id)
+                },
                 onRequest = ::handleRequest,
                 onAudio = ::receiveAudio,
                 onDisconnect = ::disconnected,
@@ -504,17 +525,22 @@ internal class RelayService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
             addAction(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(events, actions, Context.RECEIVER_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(events, actions)
         registered = true
+        val callActions = IntentFilter(ACTION_SUBSCRIPTION_PHONE_STATE).apply {
+            addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, events, callActions, permission.MODIFY_PHONE_STATE, null,
+            ContextCompat.RECEIVER_EXPORTED)
         val status = IntentFilter(ACTION_SMS_SENT).apply {
             addDataScheme("xcall-sms")
         }
         ContextCompat.registerReceiver(this, smsSent, status, ContextCompat.RECEIVER_NOT_EXPORTED)
         smsReceiverRegistered = true
+        runCatching { smsOutbox.arm() }
     }
 
     private fun startVisible(connected: Boolean = false) {
@@ -533,6 +559,7 @@ internal class RelayService : Service() {
         val main = PendingIntent.getActivity(this, 0, target, PendingIntent.FLAG_IMMUTABLE)
         val bluetoothOff = hasBluetoothPermissions(this) && getSystemService(BluetoothManager::class.java).adapter?.isEnabled == false
         val status = when {
+            control != null -> R.string.s_relay_open_call_audio
             connected -> R.string.s_relay_notice_connected
             bluetoothOff -> R.string.s_relay_wait_bt
             else -> R.string.s_relay_notice_wait
@@ -559,8 +586,8 @@ internal class RelayService : Service() {
 
     private fun callAudioControl(connected: Boolean) = call?.takeIf {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
-            (it.state == "active" && (audioCall == it.id || audioRetry?.first == it.id) ||
-                !usingNativeCalls && it.state == "ringing" && supportsPstnCallAudio() && CallAudio.Setup.enabled(this))
+            supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
+            it.canShowHandsetAudio(relayedCall?.takeIf { id -> owner.claim?.call == id }, legacyRinging = !usingNativeCalls)
     }
 
     private fun useHandsetAudio(id: String) {
@@ -631,6 +658,9 @@ internal class RelayService : Service() {
             startVisible(connected = true)
             sendCapabilities(link.id)
             publishSenderStatus(link.id)
+            radioCommand?.takeIf { it.acceptsAcknowledgement(link, it.id) }?.let {
+                phoneToolResult(link, it.id, SenderPhoneTools.result("verify_link"))
+            }
             refreshNetwork()
             if (usingNativeCalls) {
                 refreshNativeCalls(force = true, recipient = link.id)
@@ -674,7 +704,7 @@ internal class RelayService : Service() {
         stopWatchingData()
         activeGeneration++
         radioStatus = null
-        radioCommand = null
+        if (stopped || radioCommand?.reconnectable != true) radioCommand = null
         phoneCommand = null
         phoneSession = null
         phoneTools.stopFinding()
@@ -818,7 +848,10 @@ internal class RelayService : Service() {
             val routes = SenderSim(this).routes
             if (routes.lines.isNotEmpty() || routes.configured != null) packet.put("sim_routes", routes.packet())
         }
-        if (allowed) for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
+        if (allowed) {
+            packet.put("network_ready", networkStatus?.opt("network_ready"))
+            for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
+        }
         val serialized = packet.toString()
         if (receiver != null) transport?.sendTo(receiver, packet)
         else if (serialized != lastSenderStatus && transport?.send(packet) == true) lastSenderStatus = serialized
@@ -893,29 +926,46 @@ internal class RelayService : Service() {
     private fun usePhoneTool(link: ReceiverLink, id: String, request: JSONObject) {
         val generation = activeGeneration
         val action = request.opt("action") as? String ?: return
-        val command = link to id
         when (action) {
             "airplane", "airplane_ack", "bt_tether", "data_sim", "network_type" -> {
                 val ack = action == "airplane_ack"
+                val pending = radioCommand
                 if (!SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS) ||
                     (!ack && request.opt("confirmed") != true) ||
-                    (ack && radioCommand != command)) return phoneToolResult(link, id, SenderPhoneTools.result("unsupported"))
+                    (ack && pending?.acceptsAcknowledgement(link, id) != true)) {
+                    return phoneToolResult(link, id, SenderPhoneTools.result("unsupported"))
+                }
                 if (!ack && (radioCommand != null || networkCommand != null)) {
                     return phoneToolResult(link, id, SenderPhoneTools.result("busy"))
                 }
+                val command = if (ack) checkNotNull(pending) else {
+                    RadioCommand(link.id, id, action == "airplane" && request.opt("enabled") == true)
+                }
+                command.awaitingAcknowledgement = false
                 radioCommand = command
                 radioStatus = null
                 publishSenderStatus()
                 networkWorker.execute {
                     val result = requestRadio(request, generation, link) ?: SenderPhoneTools.result("unknown")
                     handler.post {
-                        if (generation != activeGeneration || stopped) return@post
-                        phoneToolResult(link, id, result)
-                        if (result.optString("outcome") != "verify_link") {
+                        if (stopped || radioCommand !== command ||
+                            (generation != activeGeneration && !command.reconnectable)) return@post
+                        val waitingForLink = result.optString("outcome") == "verify_link"
+                        val recipient = if (command.reconnectable) {
+                            transport?.links()?.firstOrNull { it.id == command.receiver }
+                        } else link
+                        if (ack && transport?.isCurrent(link) != true && result.optString("outcome") == "unknown") {
+                            command.awaitingAcknowledgement = true
+                            recipient?.let { phoneToolResult(it, id, SenderPhoneTools.result("verify_link")) }
+                            return@post
+                        }
+                        command.awaitingAcknowledgement = waitingForLink
+                        recipient?.let { phoneToolResult(it, id, result) }
+                        if (!waitingForLink) {
                             radioCommand = null
                             refreshNetwork()
                         } else handler.postDelayed({
-                            if (radioCommand == command) {
+                            if (radioCommand === command) {
                                 radioCommand = null
                                 refreshNetwork()
                             }
@@ -1132,7 +1182,7 @@ internal class RelayService : Service() {
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
                 sync(link, id, since, contactsVersion, message.optInt("smsWorkflow") == 1,
                     message.optBoolean("callHistory"), (message.opt("callHistoryVersion") as? String)
-                        ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) })
+                        ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }, callHistoryLimit(message.opt("callHistoryLimit")))
             }
             "contact_save" -> saveContact(link, id, message)
             "call_control" -> controlNativeCall(callId, receiver, message.opt("action") as? String)
@@ -1757,7 +1807,7 @@ internal class RelayService : Service() {
     private var contactWritePending = false
 
     private fun sync(link: ReceiverLink, id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
-                     wantCallHistory: Boolean, callHistoryVersion: String?) {
+                     wantCallHistory: Boolean, callHistoryVersion: String?, callHistoryLimit: Int) {
         if (snapshots.containsKey(link)) {
             sendSyncError(link, id)
             return
@@ -1769,7 +1819,8 @@ internal class RelayService : Service() {
         snapshots[link] = snapshot
         worker.execute {
             val result = runCatching {
-                PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion)
+                PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion,
+                    callHistoryLimit)
             }.getOrNull()
             handler.post {
                 if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return@post
@@ -1793,7 +1844,7 @@ internal class RelayService : Service() {
                 sharing == readableData() && (!callHistory || readableCallHistory()) && channel.enqueue(link.id, batch)
             }
             val now = SystemClock.elapsedRealtime()
-            if (next != before) lastEnqueued = now
+            if (next != before || channel.snapshotPaused(link.id)) lastEnqueued = now
             val sharingChanged = sharing != readableData() || callHistory && !readableCallHistory()
             if (next != frames.size && !sharingChanged && now - lastEnqueued < 60_000) {
                 handler.postDelayed(::enqueueMore, 500)
@@ -1946,6 +1997,7 @@ internal class RelayService : Service() {
     }
 
     private fun handleCall(intent: Intent) {
+        val sim = carrierCallSubscription(intent) ?: return
         if (usingNativeCalls || nativeCalls.enabled()) {
             refreshNativeCalls()
             if (usingNativeCalls) return
@@ -1958,7 +2010,7 @@ internal class RelayService : Service() {
         }
         val number = if (Feature.CALLER.active(this))
             intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER).orEmpty().take(80) else ""
-        val sim = SimRoutes.subscriptionID(intent.getIntExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, -1))
+        if (call?.sim?.let { it != sim } == true) return
         when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
                 pendingDial?.let {
@@ -2356,7 +2408,7 @@ internal class RelayService : Service() {
             if (channel.sendForget(receiver, PhoneData.packet("unpair", id))) {
                 handler.postDelayed({
                     if (pendingForget[link] == id) channel.disconnectReceiver(receiver)
-                }, 5_000)
+                }, 20_000)
             } else channel.disconnectReceiver(receiver)
         } else channel?.disconnectReceiver(receiver)
         releaseReceiverAudio(receiver)
@@ -2427,6 +2479,7 @@ internal class RelayService : Service() {
         }
 
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
+        internal const val ACTION_SUBSCRIPTION_PHONE_STATE = "android.intent.action.SUBSCRIPTION_PHONE_STATE"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is on the sending phone."
         private const val SIM_UNAVAILABLE = "Choose an available SIM on the sending phone."
         private const val INITIAL_RETRY_MS = 1_000L
@@ -2439,6 +2492,11 @@ internal class RelayService : Service() {
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 
         internal fun smsAddress(address: String) = dialable(address)?.takeIf(SMS_ADDRESS::matches)
+
+        // Telecom also reports aggregate call state for internet calls, without a SIM subscription.
+        internal fun carrierCallSubscription(intent: Intent) = SimRoutes.subscriptionID(
+            intent.getIntExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, intent.getIntExtra("subscription", -1))
+        )
 
         internal fun sentSmsProviderRow(value: String?): Long? {
             val uri = value?.let(Uri::parse) ?: return null
@@ -2468,6 +2526,9 @@ internal class RelayService : Service() {
         internal fun nextRetryDelay(current: Long) = (current * 2).coerceAtMost(30_000L)
     }
 }
+
+internal fun RelayService.Call.canShowHandsetAudio(routedCall: String?, legacyRinging: Boolean) =
+    state == "active" && id == routedCall || state == "ringing" && legacyRinging
 
 internal class RelayBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

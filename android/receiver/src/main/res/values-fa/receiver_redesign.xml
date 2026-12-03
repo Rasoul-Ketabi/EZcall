@@ -1,10 +1,12 @@
 <resources>
     <string name="r_pair_intro">تماس‌ها و پیامک‌های گوشی اندرویدی دارای سیم‌کارتتان را دریافت کنید.</string>
-    <string name="r_call_brand">گیرندهٔ ezcall</string>
+    <string name="r_call_brand">EZcall</string>
     <string name="r_calling">در حال تماس…</string>
     <string name="r_history_outgoing">خروجی</string>
     <string name="r_history_incoming">ورودی</string>
     <string name="r_history_missed">بی‌پاسخ</string>
+    <string name="r_history_declined">ردشده</string>
+    <string name="r_history_blocked">مسدودشده</string>
     <string name="r_calling_settings">تماس</string>
     <string name="r_calls_and_alerts">تماس‌ها و اعلان‌ها</string>
     <string name="r_calls_and_alerts_detail">اعلان‌ها، صفحهٔ قفل و میکروفون</string>
