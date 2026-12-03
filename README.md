@@ -10,17 +10,17 @@
 
 With ezcall you can **make outgoing calls**, **answer incoming calls**, **send SMS** and **receive SMS** on the same iPhone or second Android phone, all using the Android Sender’s SIM. ezcall also syncs a copy of your Android contacts. The phones communicate over Bluetooth Low Energy. Linking and everyday use work without a server, account or Internet connection. Android runs a visible background relay that reconnects automatically after pairing. Support is optional and every relay feature is free.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03-2/ezcall-sender-0.1.53-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03-2/ezcall-receiver-0.1.37-release.apk
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-sender-0.1.56-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-receiver-0.1.39-release.apk
 [join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## Downloads
 
 | Device | Release file | Requirements |
 | --- | --- | --- |
-| Android with the SIM | [Sender 0.1.53 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
-| Second Android phone | [Receiver 0.1.37 · APK][download-receiver] | Android 12+ and BLE |
-| iPhone | [Join EasyCall Relay on TestFlight][join-testflight] | iOS 17+ and the TestFlight app |
+| Android with the SIM | [Sender 0.1.56 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
+| Second Android phone | [Receiver 0.1.39 · APK][download-receiver] | Android 10+ and BLE |
+| iPhone | [Join EasyCall Relay on TestFlight][join-testflight] | iOS 16+ and the TestFlight app |
 
 Open the APK on the phone that will perform that role and follow Android’s installer prompts. Each component has its own version. The release includes SHA-256 checksums. Sender 0.1.9 changed its Android application ID. If upgrading from 0.1.8, pair the new Sender and repeat optional call-audio setup. [Release notes and checksums](https://github.com/ehsatn/EZcall/releases/latest)
 
@@ -40,8 +40,8 @@ The app uses its own calls, SMS and contacts views. Without call control, an inc
 
 | Platform | Stack | Primary guides |
 | --- | --- | --- |
-| Android 8+ Sender, Android 12+ Receiver | Kotlin, Android BLE GATT server for the sender, central for the receiver, and foreground services | [BLE overview](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview) · [Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) · [GATT server](https://developer.android.com/reference/android/bluetooth/BluetoothGattServer) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) · [SMS APIs](https://developer.android.com/reference/android/provider/Telephony.Sms) · [Contacts Provider](https://developer.android.com/identity/providers/contacts-provider) |
-| iOS 17+ | SwiftUI, Core Bluetooth central/restoration and local notifications | [Central programming guide](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/PerformingCommonCentralRoleTasks/PerformingCommonCentralRoleTasks.html) · [Bluetooth background execution](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) · [Restoration limits](https://developer.apple.com/library/archive/qa/qa1962/_index.html) · [Local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app) · [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) |
+| Android 8+ Sender, Android 10+ Receiver | Kotlin, Android BLE GATT server for the sender, central for the receiver, and foreground services | [BLE overview](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview) · [Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) · [GATT server](https://developer.android.com/reference/android/bluetooth/BluetoothGattServer) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) · [SMS APIs](https://developer.android.com/reference/android/provider/Telephony.Sms) · [Contacts Provider](https://developer.android.com/identity/providers/contacts-provider) |
+| iOS 16+ | SwiftUI, Core Bluetooth central/restoration and local notifications | [Central programming guide](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/PerformingCommonCentralRoleTasks/PerformingCommonCentralRoleTasks.html) · [Bluetooth background execution](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) · [Restoration limits](https://developer.apple.com/library/archive/qa/qa1962/_index.html) · [Local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app) · [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) |
 
 - [Bluetooth protocol and test vectors](docs/protocol-v1.md)
 - [Security design and device tests](docs/security.md)
