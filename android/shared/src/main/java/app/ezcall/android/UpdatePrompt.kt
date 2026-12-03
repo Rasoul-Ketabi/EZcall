@@ -1,13 +1,13 @@
 package app.ezcall.android
 
 import android.annotation.SuppressLint
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.content.FileProvider
@@ -248,7 +248,7 @@ internal class UpdatePrompt(
         }
         progress.setOnCancelListener { cancel() }
         progress.show()
-        progress.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener { cancel(); progress.dismiss() }
+        progress.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener { cancel(); progress.dismiss() }
         dialog = progress
         worker = task
         task.start()

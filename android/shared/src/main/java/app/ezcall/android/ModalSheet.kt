@@ -111,6 +111,12 @@ internal class ModalSheetDialog(owner: Context) : BottomSheetDialog(owner) {
         buttons[which] = button(label, which == DialogInterface.BUTTON_POSITIVE) {
             dismiss()
             onClick?.onClick(this, which)
+        }.apply {
+            id = when (which) {
+                DialogInterface.BUTTON_POSITIVE -> android.R.id.button1
+                DialogInterface.BUTTON_NEGATIVE -> android.R.id.button2
+                else -> android.R.id.button3
+            }
         }
     }
 
