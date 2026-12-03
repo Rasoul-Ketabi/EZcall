@@ -151,4 +151,5 @@
     <string name="r_handset_audio_title">صدای تماس در دسترس نیست</string>
     <string name="r_handset_audio_warning">صدای تماس آماده نیست و ممکن است صدا را روی این گوشی نشنوید. برای مکالمه از گوشی اندرویدی فرستنده استفاده کنید.</string>
     <string name="r_default_call_sim_hint">سیم‌کارت پیش‌فرض تماس را در تنظیمات گوشی اندرویدی فرستنده انتخاب کنید.</string>
+    <string name="r_receiver">گیرنده</string>
 </resources>

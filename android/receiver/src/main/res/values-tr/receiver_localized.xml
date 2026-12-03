@@ -151,4 +151,5 @@
     <string name="r_handset_audio_title">Arama sesi kullanılamıyor</string>
     <string name="r_handset_audio_warning">Arama sesi hazır değil. Bu telefonda aramayı duyamayabilirsiniz. Ses için gönderici Android telefonu kullanın.</string>
     <string name="r_default_call_sim_hint">Gönderici Android telefonun ayarlarında varsayılan arama SIM kartını seçin.</string>
+    <string name="r_receiver">Alıcı</string>
 </resources>

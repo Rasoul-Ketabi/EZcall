@@ -151,4 +151,5 @@
     <string name="r_handset_audio_title">صوت المكالمة غير متاح</string>
     <string name="r_handset_audio_warning">صوت المكالمة غير جاهز. قد لا تسمع المكالمة على هذا الهاتف. استخدم هاتف Android المُرسِل للصوت.</string>
     <string name="r_default_call_sim_hint">اضبط شريحة الاتصال الافتراضية في الإعدادات على هاتف Android المُرسِل.</string>
+    <string name="r_receiver">المستقبِل</string>
 </resources>
