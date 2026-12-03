@@ -10,7 +10,7 @@
     <string name="ez_tools_connect">Connect to the sending phone to use these tools.</string>
     <string name="ez_tools_radios_opt_in">Allow remote radio controls in Sharing on the sending phone.</string>
     <string name="ez_tools_phone_opt_in">Allow Phone Tools in Sharing on the sending phone.</string>
-    <string name="ez_tools_radio_setup">Start or restart the call audio component on the sending phone to use network controls.</string>
+    <string name="ez_tools_radio_setup">Open Sharing on the sending phone and set up network controls.</string>
     <string name="ez_tools_no_sims">No active SIMs are available.</string>
     <string name="ez_tools_permission">Allow Phone permissions on the sending phone to send a carrier code.</string>
     <string name="ez_tools_sim">Choose SIM</string>

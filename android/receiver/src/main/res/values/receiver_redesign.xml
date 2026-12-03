@@ -5,6 +5,8 @@
     <string name="r_history_outgoing">Outgoing</string>
     <string name="r_history_incoming">Incoming</string>
     <string name="r_history_missed">Missed</string>
+    <string name="r_history_declined">Declined</string>
+    <string name="r_history_blocked">Blocked</string>
     <string name="r_calling_settings">Calling</string>
     <string name="r_calls_and_alerts">Calls and alerts</string>
     <string name="r_calls_and_alerts_detail">Notifications, lock screen and microphone</string>

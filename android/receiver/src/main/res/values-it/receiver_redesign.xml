@@ -23,4 +23,6 @@
     <string name="r_rate_stores_unavailable">Le schede pubbliche sugli store non sono disponibili. Puoi inviare un commento o consultare la beta.</string>
     <string name="r_open_beta">Apri la beta per iPhone</string>
     <string name="r_support_intro">Aiuta altri a scoprire ezcall o sostieni il suo sviluppo.</string>
+    <string name="r_history_declined">Rifiutata</string>
+    <string name="r_history_blocked">Bloccata</string>
 </resources>

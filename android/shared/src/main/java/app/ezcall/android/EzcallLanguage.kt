@@ -11,7 +11,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.app.LocaleManagerCompat
 import androidx.core.os.LocaleListCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.util.Locale
 
 private val languages = linkedMapOf(
@@ -54,7 +53,7 @@ internal fun AppCompatActivity.showEzcallLanguage(title: String) {
     val tags = languages.keys.toList()
     val labels = languages.values.toTypedArray()
     val current = tags.indexOf(resources.configuration.locales[0].language).coerceAtLeast(0)
-    MaterialAlertDialogBuilder(this).setTitle(title)
+    ModalSheetBuilder(this).setTitle(title)
         .setSingleChoiceItems(labels, current) { dialog, index ->
             dialog.dismiss()
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags[index]))

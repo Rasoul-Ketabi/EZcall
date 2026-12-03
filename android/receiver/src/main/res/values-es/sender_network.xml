@@ -8,5 +8,5 @@
     <string name="r_sender_network_pending">Cambiando el ajuste en el teléfono emisor…</string>
     <string name="r_sender_network_failed">Cambio sin confirmar. Comprueba el teléfono emisor antes de volver a intentarlo.</string>
     <string name="r_sender_network_allow">Permite el control remoto de la red en el teléfono emisor.</string>
-    <string name="r_sender_network_setup">Requiere que la aplicación emisora esté actualizada y que el componente de audio de llamadas esté en ejecución con permisos de red.</string>
+    <string name="r_sender_network_setup">Abre Compartir en el teléfono emisor y configura los controles de red.</string>
 </resources>

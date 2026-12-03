@@ -50,12 +50,22 @@ internal fun enqueueSnapshotFrames(frames: List<JSONObject>, start: Int, enqueue
 internal class PhoneData(private val context: Context) {
     fun snapshot(id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
                  sharing: Pair<Boolean, Boolean>, callHistory: Boolean = false,
-                 callHistoryVersion: String? = null): List<JSONObject> {
+                 callHistoryVersion: String? = null, callHistoryLimit: Int = LEGACY_CALL_HISTORY_LIMIT): List<JSONObject> {
         val begin = packet("sync_begin", id)
         val end = packet("sync_end", id)
         val country = context.getSystemService(TelephonyManager::class.java)?.simCountryIso
         if (country?.length == 2) begin.put("country", country)
         val result = mutableListOf(begin)
+        if (callHistory) {
+            check(Feature.CALLS.active(context) && Feature.CALL_HISTORY.active(context))
+            runCatching { callHistory(callHistoryLimit) }.getOrNull()?.let { calls ->
+                val version = versionOf(calls)
+                if (version != callHistoryVersion) {
+                    batch("calls_batch", id, calls, result)
+                    end.put("callHistoryVersion", version)
+                }
+            }
+        }
         if (sharing.first) {
             check(Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS))
             val inbox = SenderSmsInbox(context)
@@ -82,16 +92,6 @@ internal class PhoneData(private val context: Context) {
                 }
             }
         }
-        if (callHistory && !end.optBoolean("moreSMS")) {
-            check(Feature.CALLS.active(context) && Feature.CALL_HISTORY.active(context))
-            runCatching { callHistory() }.getOrNull()?.let { calls ->
-                val version = versionOf(calls)
-                if (version != callHistoryVersion) {
-                    batch("calls_batch", id, calls, result)
-                    end.put("callHistoryVersion", version)
-                }
-            }
-        }
         result.add(end)
         return result
     }
@@ -105,14 +105,16 @@ internal class PhoneData(private val context: Context) {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun callHistory(): List<JSONObject> {
+    private fun callHistory(limit: Int): List<JSONObject> {
         val columns = arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE, Calls.DURATION, Calls.TYPE, Calls.NUMBER_PRESENTATION)
-        val kinds = arrayOf(Calls.INCOMING_TYPE, Calls.OUTGOING_TYPE, Calls.MISSED_TYPE)
-        val selection = "${Calls.TYPE} IN (?, ?, ?) AND ${Calls.DATE} >= 0"
+        val kinds = mutableListOf(Calls.INCOMING_TYPE, Calls.OUTGOING_TYPE, Calls.MISSED_TYPE)
+        if (limit == CALL_HISTORY_LIMIT) kinds += listOf(Calls.REJECTED_TYPE, Calls.BLOCKED_TYPE)
+        val markers = kinds.joinToString(", ") { "?" }
+        val selection = "${Calls.TYPE} IN ($markers) AND ${Calls.DATE} >= 0"
         return context.contentResolver.query(Calls.CONTENT_URI, columns, selection, kinds.map(Int::toString).toTypedArray(),
             "${Calls.DATE} DESC, ${Calls._ID} DESC")?.use { cursor ->
             buildList {
-                while (size < 100 && cursor.moveToNext()) {
+                while (size < limit && cursor.moveToNext()) {
                     val date = cursor.getLong(2)
                     if (date >= 4_102_444_800_000L) continue
                     val kind = cursor.getInt(4)
@@ -120,7 +122,11 @@ internal class PhoneData(private val context: Context) {
                     add(JSONObject().put("id", "history:${cursor.getLong(0)}").put("address", number.limitText(80))
                         .put("date", date).put("state", "ended").put("duration", cursor.getLong(3).coerceIn(0, 604_800))
                         .put("direction", if (kind == Calls.OUTGOING_TYPE) "out" else "in")
-                        .put("missed", kind == Calls.MISSED_TYPE))
+                        .put("missed", kind == Calls.MISSED_TYPE).put("disposition", when (kind) {
+                            Calls.REJECTED_TYPE -> "rejected"
+                            Calls.BLOCKED_TYPE -> "blocked"
+                            else -> null
+                        }))
                 }
             }
         } ?: error("Call history is unavailable")

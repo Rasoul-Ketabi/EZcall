@@ -29,6 +29,7 @@ import app.ezcall.android.PairKey
 import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.ReceiverTestStep
 import app.ezcall.android.SenderNetwork
+import app.ezcall.android.CALL_HISTORY_LIMIT
 import app.ezcall.android.SimRoutes
 import app.ezcall.android.SmsCursor
 import app.ezcall.android.TEST_ECHO_SEQUENCE
@@ -323,7 +324,8 @@ internal class ReceiverService : Service() {
             else state.data.smsCursor ?: SmsCursor.START
         val request = Snapshot(id(), cursor)
         val body = JSONObject().put("watch", true).put("smsCursor", cursor?.encode())
-        if (sharesCallHistory) body.put("callHistory", true).put("callHistoryVersion", state.data.callHistoryVersion)
+        if (sharesCallHistory) body.put("callHistory", true).put("callHistoryLimit", CALL_HISTORY_LIMIT)
+            .put("callHistoryVersion", state.data.callHistoryVersion)
         if (smsWorkflow && cursor != null) body.put("smsWorkflow", 1)
         if (cursor != null) body.put("contactsVersion", state.data.contactsVersion)
         if (!send("sync", request.id, body)) return
@@ -1065,8 +1067,8 @@ internal class ReceiverService : Service() {
             }
             "calls_batch" -> if (stage.begun && sharesCallHistory && !stage.callsRevoked) {
                 val items = packet.optJSONArray("items") ?: return finishSync("Sync failed. Try again.")
-                val calls = items.read(100) { it.call() }
-                if (calls.size != items.length() || stage.calls.size + calls.size > 100 || calls.any {
+                val calls = items.read(CALL_HISTORY_LIMIT) { it.call() }
+                if (calls.size != items.length() || stage.calls.size + calls.size > CALL_HISTORY_LIMIT || calls.any {
                     !it.id.startsWith("history:") || it.date !in 0 until 4_102_444_800_000L ||
                         it.state != "ended" || it.simulated || it.kind == null || it.duration == null
                 }) return finishSync("Sync failed. Try again.")

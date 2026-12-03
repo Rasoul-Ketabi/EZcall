@@ -2,8 +2,12 @@
 <resources>
     <string name="s_sender_network_group">Rete</string>
     <string name="s_sender_network_allow">Internet</string>
-    <string name="s_sender_network_help">Il telefono abbinato può attivare o disattivare dati mobili e hotspot e spegnere il Wi-Fi. L’audio chiamate deve essere attivo.</string>
+    <string name="s_sender_network_help">Il telefono abbinato può gestire i dati mobili e l’hotspot e spegnere il Wi-Fi. Configura i controlli di rete per concedere l’accesso.</string>
     <string name="s_tools_allow">Strumenti del telefono</string>
     <string name="s_radios_allow">Rete</string>
-    <string name="s_sender_network_legacy_help">Il controllo remoto della rete richiede il componente del mittente. Su questa versione di Android puoi configurarlo tramite il debug USB o Shizuku. L’audio delle chiamate può restare sul telefono Android.</string>
+    <string name="s_sender_network_setup">Configura i controlli di rete</string>
+    <string name="s_sender_network_setup_detail">Usa Shizuku, il debug USB o il debug wireless, se disponibile, per consentire l’accesso alle impostazioni di rete di Android. L’audio delle chiamate può restare su questo telefono.</string>
+    <string name="s_sender_network_starting">Avvio del componente del mittente…</string>
+    <string name="s_default_sms_sim">SIM predefinita per gli SMS</string>
+    <string name="s_default_call_sim_system">Per le chiamate, scegli la SIM predefinita nelle impostazioni di Android.</string>
 </resources>

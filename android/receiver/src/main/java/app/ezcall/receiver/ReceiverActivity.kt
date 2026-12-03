@@ -28,7 +28,6 @@ import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
@@ -44,7 +43,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
-import androidx.appcompat.widget.PopupMenu
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
@@ -68,14 +66,14 @@ import app.ezcall.android.showEzcallLanguage
 import com.google.android.material.R as MaterialR
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDragHandleView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
+import app.ezcall.android.ModalSheetDialog
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.progressindicator.LinearProgressIndicator
@@ -200,7 +198,7 @@ open class ReceiverActivity : AppCompatActivity() {
         if (granted) {
             openScanner()
         } else {
-            MaterialAlertDialogBuilder(this).setMessage(R.string.r_scan_camera_permission)
+            ModalSheetBuilder(this).setMessage(R.string.r_scan_camera_permission)
                 .setPositiveButton(R.string.r_choose_qr) { _, _ -> choosePhoto() }
                 .setNeutralButton(R.string.ez_settings) { _, _ -> openAppSettings() }
                 .setNegativeButton(android.R.string.cancel, null).show()
@@ -224,7 +222,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var finishSetupAlerts: MaterialButton
     private var openingQR = false
     private var listData: ReceiverData? = null
-    private var callHistoryDetails: Pair<String, BottomSheetDialog>? = null
+    private var callHistoryDetails: Pair<String, ModalSheetDialog>? = null
     private var listAttempts: List<SmsAttempt>? = null
     private var renderedTab: Destination? = null
     private var callPanelContents: List<Any?>? = null
@@ -352,11 +350,15 @@ open class ReceiverActivity : AppCompatActivity() {
                 typeface = Typeface.create(typeface, 500, false)
             }
             addView(brandWordmark)
-            addView(label(getString(R.string.r_receiver), R.style.TextAppearance_ezcall_LabelMedium,
+            addView(label("R", R.style.TextAppearance_ezcall_LabelMedium,
                 MaterialR.attr.colorOnPrimaryContainer).apply {
-                background = rounded(color(MaterialR.attr.colorPrimaryContainer), 20)
-                setPaddingRelative(dp(14), dp(4), dp(14), dp(4))
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+                contentDescription = getString(R.string.r_receiver)
+                gravity = Gravity.CENTER
+                minWidth = dp(28)
+                minHeight = dp(28)
+                setPaddingRelative(dp(7), dp(2), dp(7), dp(2))
+                background = rounded(color(MaterialR.attr.colorPrimaryContainer), 9)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         }
         toolbarBrand = brand
         addView(brand, Toolbar.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
@@ -368,31 +370,12 @@ open class ReceiverActivity : AppCompatActivity() {
                 actionView = toolbarSettings
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
-            menu.add(DIRECTORY_MENU, DIRECTORY_SYNC, 0, R.string.r_sync).setOnMenuItemClickListener {
-                ReceiverService.current?.sync()
-                true
-            }
-            menu.add(DIRECTORY_MENU, DIRECTORY_SMS, 1, R.string.sms_options).setOnMenuItemClickListener {
-                smsOptions()
-                true
-            }
-            menu.add(DIRECTORY_MENU, DIRECTORY_READ, 2, R.string.sms_mark_all_read).setOnMenuItemClickListener {
-                val data = state.data
-                markSmsLocal(data.messages.filter { data.smsLocal.unread(it) &&
-                    conversationKey(it.address, data.country) !in data.smsLocal.blocked }.mapTo(mutableSetOf()) { it.id }, true)
-                true
-            }
-            menu.add(DIRECTORY_MENU, DIRECTORY_ARCHIVED, 3, R.string.sms_archived).setOnMenuItemClickListener {
-                setSmsFilter("archived")
-                true
-            }
-            menu.add(DIRECTORY_MENU, DIRECTORY_BLOCKED, 4, R.string.sms_blocked).setOnMenuItemClickListener {
-                setSmsFilter("blocked")
-                true
-            }
-            menu.add(DIRECTORY_MENU, DIRECTORY_SETTINGS, 5, R.string.ez_settings).setOnMenuItemClickListener {
-                showSettings(true)
-                true
+            menu.add(DIRECTORY_MENU, 0, 0, androidx.appcompat.R.string.abc_action_menu_overflow_description).apply {
+                actionView = iconButton(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material,
+                    getString(androidx.appcompat.R.string.abc_action_menu_overflow_description), ::showDirectoryActions).apply {
+                    layoutParams = ViewGroup.LayoutParams(dp(48), dp(48))
+                }
+                setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             }
             menu.setGroupVisible(DIRECTORY_MENU, false)
         }
@@ -660,6 +643,36 @@ open class ReceiverActivity : AppCompatActivity() {
         list.setSelection(0)
     }
 
+    private fun showDirectoryActions() {
+        val messages = activeTab == Destination.MESSAGES
+        val selected = messages && selectingSms
+        val dialog = ModalSheetBuilder(this).setTitle(activeTab.title)
+            .setNegativeButton(R.string.ez_close, null).create()
+        val actions = column()
+        fun action(title: Int, enabled: Boolean = true, run: () -> Unit) {
+            actions.addView(dialog.menuButton(getString(title)) {
+                dialog.dismiss()
+                run()
+            }.apply { isEnabled = enabled }, fullWidth())
+        }
+        if (state.connected && !selected) action(R.string.r_sync, !state.syncing) { ReceiverService.current?.sync() }
+        if (messages) {
+            action(if (selected) R.string.sms_manage_selected else R.string.sms_options, run = ::smsOptions)
+            if (!selected) {
+                action(R.string.sms_mark_all_read) {
+                    val data = state.data
+                    markSmsLocal(data.messages.filter { data.smsLocal.unread(it) &&
+                        conversationKey(it.address, data.country) !in data.smsLocal.blocked }.mapTo(mutableSetOf()) { it.id }, true)
+                }
+                action(R.string.sms_archived) { setSmsFilter("archived") }
+                action(R.string.sms_blocked) { setSmsFilter("blocked") }
+            }
+        }
+        if (!selected) action(R.string.ez_settings) { showSettings(true) }
+        dialog.setBody(actions)
+        dialog.show()
+    }
+
     private fun renderDirectoryTools() {
         val contacts = activeTab == Destination.CONTACTS
         val messages = activeTab == Destination.MESSAGES
@@ -673,18 +686,6 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         toolbar.menu.setGroupVisible(0, !open && !settingsBack.isEnabled)
         toolbar.menu.setGroupVisible(DIRECTORY_MENU, open)
-        toolbar.menu.findItem(DIRECTORY_SYNC).apply {
-            isVisible = open && state.connected && !selected
-            isEnabled = !state.syncing
-        }
-        toolbar.menu.findItem(DIRECTORY_SMS).apply {
-            isVisible = open && messages
-            setTitle(if (selected) R.string.sms_manage_selected else R.string.sms_options)
-        }
-        toolbar.menu.findItem(DIRECTORY_READ).isVisible = open && messages && !selected
-        toolbar.menu.findItem(DIRECTORY_ARCHIVED).isVisible = open && messages && !selected
-        toolbar.menu.findItem(DIRECTORY_BLOCKED).isVisible = open && messages && !selected
-        toolbar.menu.findItem(DIRECTORY_SETTINGS).isVisible = open && !selected
         selectionBack.isEnabled = selected
         if (selected) {
             toolbar.setNavigationIcon(R.drawable.ic_close)
@@ -1396,7 +1397,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 if (unarchive) R.string.sms_unarchive else R.string.sms_archive,
                 R.string.sms_mark_read, R.string.sms_mark_unread, R.string.sms_delete, R.string.sms_done
             )
-            MaterialAlertDialogBuilder(this).setTitle(R.string.sms_manage_selected)
+            ModalSheetBuilder(this).setTitle(R.string.sms_manage_selected)
                 .setItems(actions.map(::getString).toTypedArray()) { _, index ->
                     when (actions[index]) {
                         R.string.sms_pin, R.string.sms_unpin -> {
@@ -1407,8 +1408,8 @@ open class ReceiverActivity : AppCompatActivity() {
                         }
                         R.string.sms_mark_read -> { markSmsLocal(ids, true); endSmsSelection() }
                         R.string.sms_mark_unread -> { markSmsLocal(ids, false); endSmsSelection() }
-                        R.string.sms_delete -> MaterialAlertDialogBuilder(this).setMessage(R.string.sms_delete_local)
-                            .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.sms_delete) { _, _ ->
+                        R.string.sms_delete -> ModalSheetBuilder(this).setMessage(R.string.sms_delete_local)
+                            .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_delete) { _, _ ->
                                 if (changeSmsLocal { it.deleting(ids) }) endSmsSelection()
                             }.show()
                         else -> endSmsSelection()
@@ -1422,7 +1423,7 @@ open class ReceiverActivity : AppCompatActivity() {
         choices += local.folders.values.distinct().sorted().map { ("folder:" + it) to it }
         choices += "#select" to getString(R.string.sms_select_conversations)
         if (state.canScheduleSms || state.schedules != null) choices += "#scheduled" to getString(R.string.sms_scheduled)
-        MaterialAlertDialogBuilder(this).setTitle(R.string.sms_options)
+        ModalSheetBuilder(this).setTitle(R.string.sms_options)
             .setItems(choices.map { it.second }.toTypedArray()) { _, index ->
                 when (val choice = choices[index].first) {
                     "#select" -> { selectingSms = true; render(); renderRows() }
@@ -1450,15 +1451,18 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun showSmsSchedules() {
         val service = ReceiverService.current ?: return
         service.requestSmsSchedules()
-        val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.sms_scheduled)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setSingleChoiceItems(emptyArray<CharSequence>(), -1, null).create()
-        var rows = emptyList<ScheduledMessage>()
+        val scheduleList = column()
+        val dialog = ModalSheetBuilder(this).setTitle(R.string.sms_scheduled).setView(scheduleList)
+            .setNegativeButton(android.R.string.cancel, null).create()
         val renderSchedules = {
-            rows = state.schedules.orEmpty()
-            val labels = if (rows.isEmpty()) arrayOf(getString(if (state.scheduleBusy) R.string.sms_schedule_loading
-                else if (state.schedules == null) R.string.r_sender_disconnected else R.string.sms_schedule_empty))
-            else rows.map {
+            scheduleList.removeAllViews()
+            val rows = state.schedules.orEmpty()
+            if (rows.isEmpty()) {
+                scheduleList.addView(label(getString(if (state.scheduleBusy) R.string.sms_schedule_loading
+                    else if (state.schedules == null) R.string.r_sender_disconnected else R.string.sms_schedule_empty),
+                    R.style.TextAppearance_ezcall_BodyMedium), fullWidth())
+            }
+            rows.forEach {
                 val status = when (it.state) {
                     "scheduled" -> R.string.sms_scheduled
                     "sending" -> R.string.r_sending
@@ -1467,19 +1471,23 @@ open class ReceiverActivity : AppCompatActivity() {
                     "canceled" -> R.string.sms_schedule_canceled
                     else -> R.string.r_send_unconfirmed
                 }
-                "${receiverNumberDisplay(it.address)} · ${scheduleDate(it.at)}\n${getString(status)}"
-            }.toTypedArray()
-            dialog.listView.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
+                val title = "${receiverNumberDisplay(it.address)} · ${scheduleDate(it.at)}\n${getString(status)}"
+                val item = if (it.state == "scheduled") {
+                    dialog.menuButton(title) {
+                        ModalSheetBuilder(this).setMessage(R.string.sms_cancel_schedule)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ -> service.cancelSmsSchedule(it.id) }
+                            .show()
+                    }
+                } else label(title, R.style.TextAppearance_ezcall_BodyMedium).apply {
+                    setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
+                    minimumHeight = dp(48)
+                }
+                scheduleList.addView(item, fullWidth())
+            }
         }
         dialog.setOnDismissListener { state.listeners.remove(renderSchedules) }
         dialog.show()
-        dialog.listView.setOnItemClickListener { _, _, index, _ ->
-            val row = rows.getOrNull(index)?.takeIf { it.state == "scheduled" } ?: return@setOnItemClickListener
-            MaterialAlertDialogBuilder(this).setMessage(R.string.sms_cancel_schedule)
-                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok) { _, _ ->
-                    service.cancelSmsSchedule(row.id)
-                }.show()
-        }
         state.listeners.add(renderSchedules)
         renderSchedules()
     }
@@ -1497,6 +1505,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     CallKind.OUTGOING -> getString(R.string.r_history_outgoing)
                     CallKind.INCOMING -> getString(R.string.r_history_incoming)
                     CallKind.MISSED -> getString(R.string.r_history_missed)
+                    CallKind.REJECTED -> getString(R.string.r_history_declined)
+                    CallKind.BLOCKED -> getString(R.string.r_history_blocked)
                     null -> ""
                 }
                 Row(if (title == call.address) receiverNumberDisplay(title) else title,
@@ -1638,7 +1648,7 @@ open class ReceiverActivity : AppCompatActivity() {
                         setOnClickListener {
                             val enabled = isChecked
                             isChecked = state.senderInternet == true
-                            MaterialAlertDialogBuilder(this@ReceiverActivity)
+                            ModalSheetBuilder(this@ReceiverActivity)
                                 .setTitle(R.string.r_enable_internet)
                                 .setMessage(R.string.ez_tools_confirm_radio)
                                 .setNegativeButton(R.string.ez_cancel, null)
@@ -1706,6 +1716,12 @@ open class ReceiverActivity : AppCompatActivity() {
                 setOnClickListener { confirmForget() }
             }
             addView(forgetSettings, fullWidth(top = 8))
+            packageManager.getPackageInfo(packageName, 0).versionName?.let { version ->
+                addView(label(getString(R.string.ez_installed_version, version),
+                    R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
+                    gravity = Gravity.CENTER
+                }, fullWidth(top = 16))
+            }
         }
         alertsContent = buildAlerts()
         audioTestInstructions = buildAudioTestInstructions()
@@ -1905,7 +1921,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun shareCallAudioReport() {
         val report = lastCallAudioReport()
         if (report == null) {
-            MaterialAlertDialogBuilder(this).setMessage(R.string.r_call_audio_report_empty)
+            ModalSheetBuilder(this).setMessage(R.string.r_call_audio_report_empty)
                 .setPositiveButton(android.R.string.ok, null).show()
             return
         }
@@ -1946,7 +1962,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun openAppSettings() {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
         runCatching { startActivity(intent) }.onFailure {
-            MaterialAlertDialogBuilder(this).setMessage(R.string.r_settings_unavailable)
+            ModalSheetBuilder(this).setMessage(R.string.r_settings_unavailable)
                 .setPositiveButton(android.R.string.ok, null).show()
         }
     }
@@ -1978,10 +1994,9 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun confirmForget() {
-        MaterialAlertDialogBuilder(this).setTitle(R.string.r_forget_sender_title)
-            .setIcon(R.drawable.ic_link)
+        ModalSheetBuilder(this).setTitle(R.string.r_forget_sender_title)
             .setMessage(R.string.r_remove_details)
-            .setNegativeButton(R.string.ez_cancel, null).setPositiveButton(R.string.ez_forget) { _, _ ->
+            .setNegativeButton(R.string.ez_cancel, null).setDestructiveButton(R.string.ez_forget) { _, _ ->
                 val running = ReceiverService.current
                 if (running != null) running.forget()
                 else runCatching { pairKey.forget(); ReceiverVault(this).clear() }.onSuccess {
@@ -1991,22 +2006,21 @@ open class ReceiverActivity : AppCompatActivity() {
                     state.data = ReceiverData()
                     state.detail = getString(R.string.r_pair_removed)
                 }.onFailure {
-                    MaterialAlertDialogBuilder(this).setMessage(R.string.r_remove_failed)
+                    ModalSheetBuilder(this).setMessage(R.string.r_remove_failed)
                         .setPositiveButton(android.R.string.ok, null).show()
                 }
                 if (!state.paired && !pairKey.exists()) {
                     statusOverride = null
                     showSettings(false)
                 } else render()
-            }.show().getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
-            .setTextColor(color(androidx.appcompat.R.attr.colorError))
+            }.show()
     }
 
     private fun openPhoneAccounts() {
         val opened = RelayConnectionService.register(this) && runCatching {
             startActivity(Intent(android.telecom.TelecomManager.ACTION_CHANGE_PHONE_ACCOUNTS))
         }.isSuccess
-        if (!opened) MaterialAlertDialogBuilder(this).setMessage(R.string.r_phone_account_help)
+        if (!opened) ModalSheetBuilder(this).setMessage(R.string.r_phone_account_help)
             .setPositiveButton(android.R.string.ok, null).show()
     }
 
@@ -2022,7 +2036,7 @@ open class ReceiverActivity : AppCompatActivity() {
         contact.name.ifBlank { contact.numbers.firstOrNull()?.let(::receiverNumberDisplay) ?: getString(R.string.r_unknown) }
 
     private fun contactActions(contact: ReceivedContact) {
-        val dialog = BottomSheetDialog(this)
+        val dialog = ModalSheetDialog(this)
         val phoneNumbers = contact.numbers.filter { receiverDialNumber(it) != null }
         val textNumbers = contact.numbers.filter { smsRecipient(it) != null }
         val name = contact.name.takeIf(String::isNotBlank)
@@ -2031,7 +2045,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 dialog.dismiss()
                 action(numbers.single())
             } else if (numbers.isNotEmpty()) {
-                MaterialAlertDialogBuilder(this).setTitle(title).setItems(numbers.map(::receiverNumberDisplay).toTypedArray()) { _, index ->
+                ModalSheetBuilder(this).setTitle(title).setItems(numbers.map(::receiverNumberDisplay).toTypedArray()) { _, index ->
                     dialog.dismiss()
                     action(numbers[index])
                 }.setNegativeButton(android.R.string.cancel, null).show()
@@ -2041,27 +2055,21 @@ open class ReceiverActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPaddingRelative(dp(24), 0, dp(24), dp(24))
             addView(BottomSheetDragHandleView(this@ReceiverActivity), fullWidth())
-            addView(iconButton(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material, getString(R.string.r_contact_options)) {}.apply {
-                setOnClickListener {
-                    PopupMenu(this@ReceiverActivity, this).apply {
-                        val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
-                            R.string.r_contact_unfavorite else R.string.r_contact_favorite
-                        menu.add(favorite).setOnMenuItemClickListener {
-                            if (ReceiverService.current?.favoriteContact(contact) != true) {
-                                MaterialAlertDialogBuilder(this@ReceiverActivity).setMessage(R.string.r_contact_failed)
-                                    .setPositiveButton(android.R.string.ok, null).show()
-                            }
-                            true
+            addView(iconButton(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material, getString(R.string.r_contact_options)) {
+                val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
+                    R.string.r_contact_unfavorite else R.string.r_contact_favorite
+                val actions = if (state.canWriteContacts && contact.revision != null && !state.contactPending)
+                    arrayOf(getString(favorite), getString(R.string.r_contact_edit)) else arrayOf(getString(favorite))
+                ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.r_contact_options)
+                    .setItems(actions) { _, index ->
+                        if (index == 1) {
+                            dialog.dismiss()
+                            editReceiverContact(contact)
+                        } else if (ReceiverService.current?.favoriteContact(contact) != true) {
+                            ModalSheetBuilder(this@ReceiverActivity).setMessage(R.string.r_contact_failed)
+                                .setPositiveButton(android.R.string.ok, null).show()
                         }
-                        if (state.canWriteContacts && contact.revision != null && !state.contactPending) {
-                            menu.add(R.string.r_contact_edit).setOnMenuItemClickListener {
-                                dialog.dismiss()
-                                editReceiverContact(contact)
-                                true
-                            }
-                        }
-                    }.show()
-                }
+                    }.setNegativeButton(android.R.string.cancel, null).show()
             }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { gravity = Gravity.END })
             addView(FrameLayout(this@ReceiverActivity).apply {
                 background = rounded(color(MaterialR.attr.colorPrimaryContainer), 48)
@@ -2101,15 +2109,14 @@ open class ReceiverActivity : AppCompatActivity() {
                 })
             }, fullWidth(top = 16))
         }
-        dialog.setContentView(ScrollView(this).apply { addView(content) })
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.setContentView(NestedScrollView(this).apply { addView(content) })
         dialog.show()
     }
 
     private fun numberActions(number: String, name: String?, callID: String? = null) {
         if (callID != null && state.data.recentCalls.none { it.id == callID }) return
         val contactName = name?.takeIf(String::isNotBlank)
-        val dialog = BottomSheetDialog(this)
+        val dialog = ModalSheetDialog(this)
         if (callID != null) {
             callHistoryDetails = callID to dialog
             dialog.setOnDismissListener { if (callHistoryDetails?.second === dialog) callHistoryDetails = null }
@@ -2138,8 +2145,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 }.apply { isEnabled = smsRecipient(number) != null }, actionWidth())
             }, fullWidth(top = 12))
         }
-        dialog.setContentView(ScrollView(this).apply { addView(content) })
-        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        dialog.setContentView(NestedScrollView(this).apply { addView(content) })
         dialog.show()
     }
 
@@ -2281,7 +2287,7 @@ open class ReceiverActivity : AppCompatActivity() {
                         if (audioIssue != null) {
                             failure = getString(audioIssue)
                             if (audioIssue == R.string.r_dial_microphone_needed && !shouldShowRequestPermissionRationale(permission.RECORD_AUDIO)) {
-                                MaterialAlertDialogBuilder(this).setMessage(audioIssue)
+                                ModalSheetBuilder(this).setMessage(audioIssue)
                                     .setPositiveButton(R.string.ez_settings) { _, _ -> openAppSettings() }
                                     .setNegativeButton(android.R.string.cancel, null).show()
                             }
@@ -2296,7 +2302,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 if (state.audioMode == "two_way") microphone(place) else place(false)
             }
             if (state.audioMode != "two_way" && !handsetCallAudioAcknowledged(this)) {
-                MaterialAlertDialogBuilder(this).setTitle(R.string.r_handset_audio_title)
+                ModalSheetBuilder(this).setTitle(R.string.r_handset_audio_title)
                     .setMessage(R.string.r_handset_audio_warning)
                     .setPositiveButton(R.string.r_call) { _, _ ->
                         acknowledgeHandsetCallAudio(this)
@@ -2767,11 +2773,5 @@ open class ReceiverActivity : AppCompatActivity() {
         private const val MIC = 105
         private const val SETTINGS = 106
         private const val DIRECTORY_MENU = 1
-        private const val DIRECTORY_SYNC = 107
-        private const val DIRECTORY_SMS = 108
-        private const val DIRECTORY_READ = 109
-        private const val DIRECTORY_SETTINGS = 110
-        private const val DIRECTORY_ARCHIVED = 111
-        private const val DIRECTORY_BLOCKED = 112
     }
 }

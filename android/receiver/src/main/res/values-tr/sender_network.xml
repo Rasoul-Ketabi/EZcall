@@ -8,5 +8,5 @@
     <string name="r_sender_network_pending">Gönderen telefondaki ayar değiştiriliyor…</string>
     <string name="r_sender_network_failed">Değişiklik doğrulanmadı. Tekrar denemeden önce gönderen telefonu kontrol edin.</string>
     <string name="r_sender_network_allow">Gönderen telefonda uzaktan ağ denetimine izin verin.</string>
-    <string name="r_sender_network_setup">Gönderen uygulamanın güncel olması ve arama sesi bileşeninin ağ izinleriyle çalışması gerekir.</string>
+    <string name="r_sender_network_setup">Gönderen telefonda Paylaşım bölümünü açın ve ağ denetimlerini kurun.</string>
 </resources>

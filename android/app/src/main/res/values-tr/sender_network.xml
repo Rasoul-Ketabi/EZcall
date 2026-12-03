@@ -2,8 +2,12 @@
 <resources>
     <string name="s_sender_network_group">Ağ</string>
     <string name="s_sender_network_allow">İnternet</string>
-    <string name="s_sender_network_help">Eşleştirilen telefon mobil veriyi ve erişim noktasını açıp kapatabilir, Wi-Fi’yi kapatabilir. Arama sesi etkin olmalı.</string>
+    <string name="s_sender_network_help">Eşleştirilen telefon mobil veriyi ve erişim noktasını açıp kapatabilir, Wi-Fi’yi kapatabilir. Erişim vermek için ağ denetimlerini kurun.</string>
     <string name="s_tools_allow">Telefon araçları</string>
     <string name="s_radios_allow">Ağ</string>
-    <string name="s_sender_network_legacy_help">Uzaktan ağ denetimleri için gönderici bileşeni gerekir. Bu Android sürümünde USB hata ayıklama veya Shizuku ile kurun. Arama sesi Android telefonda kalabilir.</string>
+    <string name="s_sender_network_setup">Ağ denetimlerini kur</string>
+    <string name="s_sender_network_setup_detail">Android ağ ayarlarına erişim vermek için Shizuku, USB hata ayıklama veya varsa kablosuz hata ayıklamayı kullanın. Arama sesi bu telefonda kalabilir.</string>
+    <string name="s_sender_network_starting">Gönderen bileşeni başlatılıyor…</string>
+    <string name="s_default_sms_sim">Varsayılan SMS SIM kartı</string>
+    <string name="s_default_call_sim_system">Aramalar için varsayılan SIM kartı Android Ayarları’ndan seçin.</string>
 </resources>

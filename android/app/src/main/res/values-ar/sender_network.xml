@@ -2,8 +2,12 @@
 <resources>
     <string name="s_sender_network_group">الشبكة</string>
     <string name="s_sender_network_allow">الإنترنت</string>
-    <string name="s_sender_network_help">يمكن للهاتف المقترن تبديل بيانات الهاتف ونقطة الاتصال وإيقاف Wi-Fi. يلزم تشغيل صوت المكالمات.</string>
+    <string name="s_sender_network_help">يمكن للهاتف المقترن تبديل بيانات الهاتف ونقطة الاتصال وإيقاف Wi-Fi. امنح الوصول من إعداد أدوات التحكم في الشبكة.</string>
     <string name="s_tools_allow">أدوات الهاتف</string>
     <string name="s_radios_allow">الشبكة</string>
-    <string name="s_sender_network_legacy_help">تتطلب أدوات التحكم في الشبكة عن بُعد مكوّن الإرسال. على هذا الإصدار من Android، أعدّه عبر تصحيح أخطاء USB أو Shizuku. يمكن أن يبقى صوت المكالمات على هاتف Android.</string>
+    <string name="s_sender_network_setup">إعداد أدوات التحكم في الشبكة</string>
+    <string name="s_sender_network_setup_detail">استخدم Shizuku أو تصحيح أخطاء USB أو التصحيح اللاسلكي حيث يتوفر لمنح الوصول إلى إعدادات شبكة Android. يمكن أن يبقى صوت المكالمات على هذا الهاتف.</string>
+    <string name="s_sender_network_starting">جارٍ تشغيل مكوّن المُرسِل…</string>
+    <string name="s_default_sms_sim">شريحة SIM الافتراضية للرسائل</string>
+    <string name="s_default_call_sim_system">للمكالمات، اختر شريحة SIM الافتراضية في إعدادات Android.</string>
 </resources>

@@ -1,5 +1,6 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.CALL_HISTORY_LIMIT
 import app.ezcall.android.SmsCursor
 import android.content.Context
 import android.telephony.PhoneNumberUtils
@@ -12,7 +13,7 @@ internal data class ReceivedCall(val id: String, val address: String, val date: 
                                  val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
                                  val control: RemoteCallControl? = null, val sim: Int? = null,
                                  val controlOffered: Boolean? = null, val duration: Int? = null)
-internal enum class CallKind { INCOMING, OUTGOING, MISSED }
+internal enum class CallKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
                                 val row: Long? = null, val read: Boolean? = null) {
     fun matchesSentCopy(copy: ReceivedSms, country: String): Boolean =
@@ -140,6 +141,8 @@ internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
         optBoolean("test_audio_confirmation"), optBoolean("test_audio_diagnostics"),
         when {
             saved -> CallKind.entries.firstOrNull { it.name == optString("kind") }
+            optString("direction") == "in" && optString("disposition") == "rejected" -> CallKind.REJECTED
+            optString("direction") == "in" && optString("disposition") == "blocked" -> CallKind.BLOCKED
             optBoolean("missed") -> CallKind.MISSED
             optString("direction") == "in" -> CallKind.INCOMING
             optString("direction") == "out" -> CallKind.OUTGOING
@@ -188,7 +191,7 @@ internal class ReceiverVault(context: Context) {
             value.optBoolean("smsWorkflow"), SmsLocal.decode(value.optJSONObject("smsLocal")),
             value.optJSONArray("favoriteContacts")?.let { favorites ->
                 (0 until minOf(favorites.length(), 5_000)).mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
-            }.orEmpty(), value.optJSONArray("importedCalls")?.read(100) { it.call(saved = true) }.orEmpty(),
+            }.orEmpty(), value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
             value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
         )
     } catch (_: java.io.FileNotFoundException) {

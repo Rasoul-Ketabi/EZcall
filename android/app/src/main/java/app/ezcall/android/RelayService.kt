@@ -412,14 +412,24 @@ internal class RelayService : Service() {
             SenderInCallService.listeners.add(nativeCallListener)
             refreshNativeCalls()
             callAudio = CallAudio(applicationContext, audioEvents).also {
-                it.connect(launch = CallAudio.Setup.enabled(this))
+                if (CallAudio.Setup.enabled(this)) it.connect(launch = true)
+                else if (SenderNetworkControl.allowed(this) || SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)) {
+                    networkWorker.execute {
+                        if (CallAudio.Setup.method(this) != null) {
+                            runCatching { CallAudio.Setup.launch(this).socket.close() }
+                        }
+                    }
+                }
             }
             instance = this
             RelayState.cancelPairing = { finishPairing() }
             RelayState.addReceiver = ::beginPairing
             RelayState.pauseReceiver = ::pauseReceiver
             RelayState.forget = ::forgetPhone
-            RelayState.refreshAudio = { callAudio?.connect(launch = false) }
+            RelayState.refreshAudio = {
+                if (CallAudio.Setup.enabled(this)) callAudio?.connect(launch = false)
+                refreshNetwork()
+            }
             RelayState.refreshSharing = ::refreshSharing
             RelayState.useHandsetAudio = ::useHandsetAudio
             snapshotSharing = readableData()
@@ -828,7 +838,10 @@ internal class RelayService : Service() {
             val routes = SenderSim(this).routes
             if (routes.lines.isNotEmpty() || routes.configured != null) packet.put("sim_routes", routes.packet())
         }
-        if (allowed) for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
+        if (allowed) {
+            packet.put("network_ready", networkStatus?.opt("network_ready"))
+            for (setting in SenderNetwork.entries) packet.put(setting.field, networkStatus?.opt(setting.field))
+        }
         val serialized = packet.toString()
         if (receiver != null) transport?.sendTo(receiver, packet)
         else if (serialized != lastSenderStatus && transport?.send(packet) == true) lastSenderStatus = serialized
@@ -1159,7 +1172,7 @@ internal class RelayService : Service() {
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
                 sync(link, id, since, contactsVersion, message.optInt("smsWorkflow") == 1,
                     message.optBoolean("callHistory"), (message.opt("callHistoryVersion") as? String)
-                        ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) })
+                        ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }, callHistoryLimit(message.opt("callHistoryLimit")))
             }
             "contact_save" -> saveContact(link, id, message)
             "call_control" -> controlNativeCall(callId, receiver, message.opt("action") as? String)
@@ -1784,7 +1797,7 @@ internal class RelayService : Service() {
     private var contactWritePending = false
 
     private fun sync(link: ReceiverLink, id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
-                     wantCallHistory: Boolean, callHistoryVersion: String?) {
+                     wantCallHistory: Boolean, callHistoryVersion: String?, callHistoryLimit: Int) {
         if (snapshots.containsKey(link)) {
             sendSyncError(link, id)
             return
@@ -1796,7 +1809,8 @@ internal class RelayService : Service() {
         snapshots[link] = snapshot
         worker.execute {
             val result = runCatching {
-                PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion)
+                PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion,
+                    callHistoryLimit)
             }.getOrNull()
             handler.post {
                 if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return@post

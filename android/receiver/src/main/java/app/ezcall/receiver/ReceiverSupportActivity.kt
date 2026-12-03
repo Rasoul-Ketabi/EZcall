@@ -16,7 +16,7 @@ import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.ezcall.android.ModalSheetBuilder
 
 internal class ReceiverSupportActivity : SupportActivity() {
     private val onCall = { presentRingingCall() }
@@ -73,7 +73,7 @@ internal class ReceiverSupportActivity : SupportActivity() {
                     startActivity(Intent.createChooser(share, getString(R.string.r_recommend)))
                 })
                 addView(action(R.string.r_rate, R.string.r_rate_detail, android.R.drawable.btn_star_big_on) {
-                    MaterialAlertDialogBuilder(this@ReceiverSupportActivity)
+                    ModalSheetBuilder(this@ReceiverSupportActivity)
                         .setTitle(R.string.r_rate)
                         .setMessage(R.string.r_rate_stores_unavailable)
                         .setPositiveButton(R.string.ez_support_feedback_action) { _, _ -> feedback.performClick() }

@@ -190,7 +190,6 @@ internal object SenderRadioTools {
         val sub = SimRoutes.subscriptionID(packet.opt("sim"))
         val settings = JSONObject()
         val phonePermission = Process.myUid() == 0 || context.hasPermission("android.permission.MODIFY_PHONE_STATE")
-        val tetherPermission = Process.myUid() == 0 || context.hasPermission("android.permission.TETHER_PRIVILEGED")
         if (action == "airplane_ack") {
             val ok = synchronized(lock) {
                 if (airplaneLease?.id != id || airplaneCommandState() != true || !bluetoothOn(context)) false
@@ -207,7 +206,7 @@ internal object SenderRadioTools {
         val isub = if (phonePermission) dataSubscriptionService() else null
         dataSim(isub)?.let { settings.put("data_sim", it) }
         settings.put("can_data_sim", isub?.javaClass?.methods?.any { it.name == "setDefaultDataSubId" } == true)
-        val tether = if (tetherPermission && context.packageManager.hasSystemFeature("android.hardware.bluetooth"))
+        val tether = if (context.packageManager.hasSystemFeature("android.hardware.bluetooth"))
             SenderNetworkControl.tetheringManager(context) else null
         if (tether != null) settings.put("bt_tether", bluetoothTethering())
         if (action == "bt_tether") {
@@ -219,7 +218,7 @@ internal object SenderRadioTools {
                     val result = SenderNetworkControl.startTethering(tether, 2, null)
                     verify { result.getNow(0) == 0 && bluetoothTethering() == target }
                 } else {
-                    tether.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tether, 2)
+                    SenderNetworkControl.stopTethering(tether, 2)
                     verify { bluetoothTethering() == target }
                 }
             }.getOrDefault(false)

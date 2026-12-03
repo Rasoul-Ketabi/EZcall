@@ -17,7 +17,6 @@ import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
@@ -39,7 +38,7 @@ internal class UpdatePrompt(
     private val latest: (UpdateRole, String) -> ReleaseUpdate? = UpdateReleases::latest
 ) : DefaultLifecycleObserver {
     private val packages = activity.packageManager
-    private var dialog: AlertDialog? = null
+    private var dialog: ModalSheetDialog? = null
     private var worker: Thread? = null
     private var stagedApk: File? = null
     private var waitingForInstallPermission: ReleaseUpdate? = null
@@ -181,8 +180,8 @@ internal class UpdatePrompt(
     }
 
     private fun show(message: UpdateMessage, vararg args: Any, action: UpdateMessage? = null,
-                     onAction: () -> Unit = {}): AlertDialog {
-        val builder = MaterialAlertDialogBuilder(activity).setTitle(UpdateMessage.TITLE.text(activity))
+                     onAction: () -> Unit = {}): ModalSheetDialog {
+        val builder = ModalSheetBuilder(activity).setTitle(UpdateMessage.TITLE.text(activity))
             .setMessage(message.text(activity, *args))
         if (action == null) {
             builder.setPositiveButton(android.R.string.ok, null)
@@ -195,7 +194,7 @@ internal class UpdatePrompt(
 
     private fun <T> run(status: UpdateMessage, failure: UpdateMessage, discard: (T) -> Unit = {},
                         operation: () -> T, finished: (T) -> Unit) {
-        val progress = MaterialAlertDialogBuilder(activity).setTitle(UpdateMessage.TITLE.text(activity))
+        val progress = ModalSheetBuilder(activity).setTitle(UpdateMessage.TITLE.text(activity))
             .setMessage(status.text(activity)).setNegativeButton(android.R.string.cancel, null).create()
         val task = Thread {
             val result = try { Result.success(operation()) } catch (error: Exception) { Result.failure(error) }

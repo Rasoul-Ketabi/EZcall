@@ -5,6 +5,7 @@ import app.ezcall.android.SimLine
 import app.ezcall.android.SimRoutes
 import app.ezcall.android.SmsCursor
 import app.ezcall.android.Wire
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -35,12 +36,20 @@ class ReceiverDataTest {
         assertEquals(listOf(work, personal), system.available(calls = false))
         assertEquals(2, system.default(calls = false))
         assertEquals(1, system.copy(configured = 1).default(calls = false))
-        assertEquals(2, system.copy(configured = 2).default(calls = true))
+        assertEquals(1, system.copy(configured = 2).default(calls = true))
         assertEquals(null, SimRoutes.subscriptionID("1"))
         val unmapped = system.copy(configured = 2, callDefault = null, lines = listOf(work.copy(calls = false), personal))
         assertTrue(unmapped.needsSystemCallSim)
         assertEquals(null, unmapped.default(calls = true))
         assertEquals(2, unmapped.default(calls = false))
+    }
+
+    @Test fun declinedAndBlockedHistoryHaveDistinctKinds() {
+        val row = JSONObject().put("id", "history:42").put("state", "ended").put("direction", "in")
+        assertEquals(CallKind.INCOMING, row.call()?.kind)
+        assertEquals(CallKind.REJECTED, row.put("disposition", "rejected").call()?.kind)
+        assertEquals(CallKind.BLOCKED, row.put("disposition", "blocked").call()?.kind)
+        assertEquals(CallKind.BLOCKED, row.put("kind", "BLOCKED").call(saved = true)?.kind)
     }
 
     @Test fun senderSignalAcceptsZeroThroughFourAndHidesMissingOrInvalidLevels() {
