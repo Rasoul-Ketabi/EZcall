@@ -10,16 +10,16 @@
 
 With ezcall you can **make outgoing calls**, **answer incoming calls**, **send SMS** and **receive SMS** on the same iPhone or second Android phone, all using the Android Sender’s SIM. ezcall also syncs a copy of your Android contacts. The phones communicate over Bluetooth Low Energy. Linking and everyday use work without a server, account or Internet connection. Android runs a visible background relay that reconnects automatically after pairing. Support is optional and every relay feature is free.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03/ezcall-sender-0.1.52-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03/ezcall-receiver-0.1.36-release.apk
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03-2/ezcall-sender-0.1.53-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-2026-12-03-2/ezcall-receiver-0.1.37-release.apk
 [join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## Downloads
 
 | Device | Release file | Requirements |
 | --- | --- | --- |
-| Android with the SIM | [Sender 0.1.52 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
-| Second Android phone | [Receiver 0.1.36 · APK][download-receiver] | Android 12+ and BLE |
+| Android with the SIM | [Sender 0.1.53 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
+| Second Android phone | [Receiver 0.1.37 · APK][download-receiver] | Android 12+ and BLE |
 | iPhone | [Join EasyCall Relay on TestFlight][join-testflight] | iOS 17+ and the TestFlight app |
 
 Open the APK on the phone that will perform that role and follow Android’s installer prompts. Each component has its own version. The release includes SHA-256 checksums. Sender 0.1.9 changed its Android application ID. If upgrading from 0.1.8, pair the new Sender and repeat optional call-audio setup. [Release notes and checksums](https://github.com/ehsatn/EZcall/releases/latest)
