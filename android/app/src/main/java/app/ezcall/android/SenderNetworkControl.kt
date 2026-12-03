@@ -34,6 +34,7 @@ internal object SenderNetworkControl {
     private fun preferences(context: Context) = context.getSharedPreferences("sender_network", Context.MODE_PRIVATE)
 
     private val telephonyReady by lazy {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@lazy true
         // Unlike an app spawned by Android, the app_process component must initialize this framework explicitly.
         runCatching {
             val initializer = Class.forName("android.telephony.TelephonyFrameworkInitializer")
@@ -104,6 +105,7 @@ internal object SenderNetworkControl {
     }
 
     @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
     fun respond(context: Context, payload: ByteArray, log: (String) -> Unit): ByteArray {
         val change = if (payload.isEmpty()) null else requireNotNull(SenderNetwork.decode(payload))
         val wifi = runCatching { context.getSystemService(WifiManager::class.java) }.getOrNull()
@@ -136,9 +138,12 @@ internal object SenderNetworkControl {
                     13 -> true // WIFI_AP_STATE_ENABLED
                     else -> null
                 }
-                SenderNetwork.MOBILE_DATA -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canChangeData) {
-                    telephony?.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER)
-                } else null
+                SenderNetwork.MOBILE_DATA -> when {
+                    !canChangeData -> null
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+                        telephony?.isDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER)
+                    else -> telephony?.isDataEnabled
+                }
                 SenderNetwork.INTERNET -> if (canDisableWifi) {
                     val wifiOn = wifiEnabled() ?: return@runCatching null
                     val dataOn = state(SenderNetwork.MOBILE_DATA) ?: return@runCatching null
@@ -165,8 +170,12 @@ internal object SenderNetworkControl {
                     manager.javaClass.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(manager, 0)
                 }
                 SenderNetwork.MOBILE_DATA -> {
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-                    checkNotNull(telephony).setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, enabled)
+                    val manager = checkNotNull(telephony)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        manager.setDataEnabledForReason(TelephonyManager.DATA_ENABLED_REASON_USER, enabled)
+                    } else {
+                        manager.setDataEnabled(enabled)
+                    }
                 }
                 SenderNetwork.INTERNET, SenderNetwork.INTERNET_TOGGLE -> return setInternet(
                     enabled, ensureWifiOff = {

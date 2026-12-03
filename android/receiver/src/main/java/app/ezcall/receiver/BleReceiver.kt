@@ -23,6 +23,7 @@ import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
 import app.ezcall.android.Wire
+import app.ezcall.android.bleWriteRetryDelay
 import org.json.JSONObject
 
 @SuppressLint("MissingPermission") // The service checks Nearby devices permission before starting.
@@ -60,6 +61,12 @@ internal class BleReceiver(
     private val frames = ArrayDeque<Frame>()
     private val microphonePackets = ArrayDeque<MicrophonePacket>()
     private var frameOffset = 0
+    private var controlWriteRetries = 0
+    private var controlRetryScheduled = false
+    private val retryControlWrite = Runnable {
+        controlRetryScheduled = false
+        if (peer != null) guarded { pump() }
+    }
     private var writing: BluetoothGattCharacteristic? = null
     private var writeStarted = 0L
     private var microphoneSequence = -1L
@@ -397,7 +404,7 @@ internal class BleReceiver(
     }
 
     private fun pump() {
-        if (writing != null) return
+        if (writing != null || controlRetryScheduled) return
         if (frames.isEmpty()) return writeNextMicrophonePacket()
         val frame = frames.first()
         val target = checkNotNull(rx)
@@ -410,7 +417,14 @@ internal class BleReceiver(
         if (status != BluetoothStatusCodes.SUCCESS && frame.diagnostic == null) {
             testLog()?.add("BLE untracked control write submit failed: status=$status")
         }
+        val delay = bleWriteRetryDelay(status, Build.VERSION.SDK_INT < 33, controlWriteRetries)
+        if (delay != null) {
+            controlWriteRetries++
+            controlRetryScheduled = handler.postDelayed(retryControlWrite, delay)
+            if (controlRetryScheduled) return
+        }
         check(status == BluetoothStatusCodes.SUCCESS) { "GATT control write submit status=$status" }
+        controlWriteRetries = 0
         frameOffset = end
         writing = target
         handler.postDelayed(writeTimeout, 5_000)
@@ -472,6 +486,9 @@ internal class BleReceiver(
     private fun closePeer() {
         handler.removeCallbacks(setupTimeout)
         handler.removeCallbacks(writeTimeout)
+        handler.removeCallbacks(retryControlWrite)
+        controlRetryScheduled = false
+        controlWriteRetries = 0
         val old = peer
         peer = null
         runCatching { old?.disconnect() }

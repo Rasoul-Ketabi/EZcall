@@ -149,4 +149,7 @@
     <string name="r_audio_test_heard">Oí los pitidos</string>
     <string name="r_audio_test_confirmed">Audio confirmado</string>
     <string name="r_sender_cellular_signal">Señal del teléfono emisor: %1$d/%2$d barras</string>
+    <string name="r_handset_audio_title">Audio de llamada no disponible</string>
+    <string name="r_handset_audio_warning">El audio de llamadas no está listo. Es posible que no oigas la llamada en este teléfono. Usa el teléfono Android emisor para el audio.</string>
+    <string name="r_default_call_sim_hint">Configura la SIM predeterminada para llamadas en los ajustes del teléfono Android emisor.</string>
 </resources>

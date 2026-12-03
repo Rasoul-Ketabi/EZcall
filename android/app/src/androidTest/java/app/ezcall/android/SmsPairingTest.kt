@@ -30,12 +30,14 @@ class SmsPairingTest {
             assertNull(queue.receipt(second, request))
             assertTrue(queue.reserve(second, request))
             assertFalse(queue.reserve(first, request.uppercase()))
-            queue.confirm(second, request)
+            val canonicalID = "a".repeat(64)
+            queue.confirm(second, request, canonicalID)
 
             pairings.forget(first)
             queue.forgetReceiver(first)
             assertNull(queue.receipt(first, request))
-            assertEquals("sent", queue.receipt(second, request))
+            assertEquals("sent", queue.receipt(second, request)?.state)
+            assertEquals(canonicalID, queue.receipt(second, request)?.messageID)
         } finally {
             pairings.forget(first)
             pairings.forget(second)
@@ -75,6 +77,37 @@ class SmsPairingTest {
             queue.forgetReceiver(first)
             queue.forgetReceiver(second)
             Feature.SEND_SMS.allow(context, optedIn)
+        }
+    }
+
+    @Test fun providerRowMustComeFromAnSmsUri() {
+        assertEquals(42L, RelayService.sentSmsProviderRow("content://sms/42"))
+        assertEquals(42L, RelayService.sentSmsProviderRow("content://sms/sent/42"))
+        assertNull(RelayService.sentSmsProviderRow("content://contacts/42"))
+        assertNull(RelayService.sentSmsProviderRow("content://sms/inbox/42"))
+        assertNull(RelayService.sentSmsProviderRow("content://sms/sent/0"))
+    }
+
+    @Test fun oldDatabaseSchemaPreservesReceiptsAndAddsTheProviderIdentity() = withFixture { context ->
+        val owner = UUID.randomUUID().toString()
+        val former = UUID.randomUUID().toString()
+        val fresh = UUID.randomUUID().toString()
+        val canonicalID = "b".repeat(64)
+        context.openOrCreateDatabase("sms-requests.db", Context.MODE_PRIVATE, null, null).use { db ->
+            db.execSQL("CREATE TABLE receipts (id TEXT PRIMARY KEY NOT NULL, receiver TEXT NOT NULL, state TEXT NOT NULL, legacy INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO receipts VALUES (?, ?, 'sent', 0)", arrayOf(smsReceiptID(owner, former), owner))
+            db.version = 1
+        }
+        SenderSmsStore(context).use { store ->
+            assertEquals("sent", store.receipt(owner, former)?.state)
+            assertNull(store.receipt(owner, former)?.messageID)
+            assertFalse(store.reserve(owner, former))
+            assertTrue(store.reserve(owner, fresh))
+            store.confirm(owner, fresh, canonicalID)
+        }
+        SenderSmsStore(context).use { store ->
+            assertEquals(canonicalID, store.receipt(owner, fresh)?.messageID)
+            assertNull(store.receipt("other", fresh))
         }
     }
 

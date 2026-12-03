@@ -11,7 +11,13 @@ internal data class SimRoutes(
     val lines: List<SimLine>, val callDefault: Int?, val smsDefault: Int?, val configured: Int?
 ) {
     fun available(calls: Boolean) = lines.filter { !calls || it.calls }
-    fun default(calls: Boolean) = configured ?: (if (calls) callDefault else smsDefault) ?: available(calls).singleOrNull()?.id
+    fun default(calls: Boolean): Int? {
+        val choices = available(calls)
+        return configured?.takeIf { !calls || choices.isNotEmpty() } ?:
+            (if (calls) callDefault else smsDefault) ?: choices.singleOrNull()?.id
+    }
+
+    val needsSystemCallSim: Boolean get() = lines.size > 1 && available(true).isEmpty()
 
     fun packet() = JSONObject().put("lines", JSONArray(lines.map(SimLine::packet)))
         .put("call_default", callDefault).put("sms_default", smsDefault).put("configured", configured)

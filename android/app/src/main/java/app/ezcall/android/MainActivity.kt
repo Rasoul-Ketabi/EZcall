@@ -904,7 +904,7 @@ class MainActivity : AppCompatActivity() {
         val inGuide = detail == Detail.GUIDE
         val callsEnabled = Feature.CALLS.active(this) || Feature.CALLS in selectedSharing
         val sections = listOf(
-            R.string.s_ui_calls_group to listOf(Feature.CALLS, Feature.CALLER, Feature.CONTROL),
+            R.string.s_ui_calls_group to listOf(Feature.CALLS, Feature.CALLER, Feature.CALL_HISTORY, Feature.CONTROL),
             R.string.s_redesign_messages_contacts to (listOf(Feature.SMS, Feature.SEND_SMS, Feature.CONTACTS) +
                 listOfNotNull(Feature.CONTACT_WRITE.takeIf { !inGuide && PairKey(this).exists() }))
         )
@@ -958,7 +958,8 @@ class MainActivity : AppCompatActivity() {
         val toolsAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.PHONE)
         val radiosAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
         panel.addView(surfaceCard(stack().apply {
-            addView(sharingToggle(getString(R.string.s_sender_network_allow), getString(R.string.s_sender_network_help),
+            val networkHelp = if (supportsPstnCallAudio()) R.string.s_sender_network_help else R.string.s_sender_network_legacy_help
+            addView(sharingToggle(getString(R.string.s_sender_network_allow), getString(networkHelp),
                 visibleSummary = null, enabled = !applying, checked = SenderNetworkControl.allowed(this@MainActivity)) {
                 SenderNetworkControl.allow(this@MainActivity, it)
                 RelayState.refreshSharing?.invoke()
@@ -1034,6 +1035,7 @@ class MainActivity : AppCompatActivity() {
         val description = when (feature) {
             Feature.CALLS -> R.string.s_incoming_call_alert
             Feature.CALLER -> R.string.s_incoming_number
+            Feature.CALL_HISTORY -> R.string.s_share_call_history
             Feature.CONTROL -> R.string.s_control_description
             Feature.SMS -> R.string.s_sms_description
             Feature.SEND_SMS -> R.string.s_share_send
@@ -1644,19 +1646,21 @@ class MainActivity : AppCompatActivity() {
             rows.add(settingsRow(R.drawable.ic_link, getString(if (display.shizuku) R.string.s_audio_shizuku_restart
                 else R.string.s_audio_shizuku), getString(R.string.s_audio_shizuku_detail),
                 enabled = !display.busy, action = ::setupShizukuAudio))
-            rows.add(settingsRow(R.drawable.ic_bluetooth, getString(R.string.s_ui_wireless_method),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) rows.add(settingsRow(R.drawable.ic_bluetooth,
+                getString(R.string.s_ui_wireless_method),
                 getString(if (display.paired) R.string.s_wireless_paired else R.string.s_ui_wireless_method_detail),
                 enabled = !display.busy) {
                 if (display.canStart) setupAudio() else showWirelessInstructions()
             })
-            if (display.error == R.string.s_audio_port_missing || display.error == R.string.s_audio_failure) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                (display.error == R.string.s_audio_port_missing || display.error == R.string.s_audio_failure)) {
                 rows.add(settingsRow(R.drawable.ic_bluetooth, getString(R.string.s_audio_enter_port),
                     getString(R.string.s_audio_port_help), enabled = !display.busy, action = ::showAudioPort))
             }
             rows.add(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
                 getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio))
             panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
-            if (display.canStart) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && display.canStart) {
                 panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
                     .apply { isEnabled = !display.busy }, space())
             }
@@ -2253,7 +2257,7 @@ class MainActivity : AppCompatActivity() {
                     runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                 }
             }
-            adapter == null || !adapter.isMultipleAdvertisementSupported -> {
+            adapter == null || adapter.bluetoothLeAdvertiser == null -> {
                 addingReceiver = false
                 showLinkIssue(R.string.s_no_advertising)
             }

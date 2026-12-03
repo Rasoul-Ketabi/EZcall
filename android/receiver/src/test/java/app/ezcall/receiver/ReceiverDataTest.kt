@@ -35,7 +35,12 @@ class ReceiverDataTest {
         assertEquals(listOf(work, personal), system.available(calls = false))
         assertEquals(2, system.default(calls = false))
         assertEquals(1, system.copy(configured = 1).default(calls = false))
+        assertEquals(2, system.copy(configured = 2).default(calls = true))
         assertEquals(null, SimRoutes.subscriptionID("1"))
+        val unmapped = system.copy(configured = 2, callDefault = null, lines = listOf(work.copy(calls = false), personal))
+        assertTrue(unmapped.needsSystemCallSim)
+        assertEquals(null, unmapped.default(calls = true))
+        assertEquals(2, unmapped.default(calls = false))
     }
 
     @Test fun senderSignalAcceptsZeroThroughFourAndHidesMissingOrInvalidLevels() {
@@ -117,6 +122,29 @@ class ReceiverDataTest {
         assertEquals(listOf(newest, changed), merged.take(2))
         assertEquals(100, merged.size)
         assertFalse(merged.any { it.id == "2" })
+    }
+
+    @Test fun confirmedSmsSurvivesWithoutAProviderRowAndDeletionSurvivesWhenItAppears() {
+        val sent = ReceivedSms("provider", "1234567", "Hello", 5_000, "out")
+        val data = ReceiverData().mergeSmsPage(listOf(sent), null)
+        assertEquals(listOf(sent), data.messages)
+        val fallback = sent.copy(id = "sent:request")
+        assertEquals(listOf(fallback), ReceiverData().mergeSmsPage(listOf(fallback), null).messages)
+        val provider = sent.copy(date = 5_200, row = 10)
+        assertEquals(listOf(provider), data.mergeSmsPage(listOf(provider), null).messages)
+        val deleted = data.copy(messages = emptyList(), smsLocal = data.smsLocal.deleting(setOf(sent.id)))
+        val separate = provider.copy(id = "separate", row = 11)
+        val synced = deleted.mergeSmsPage(listOf(provider, separate), null)
+        assertEquals(listOf(separate), synced.messages)
+        assertTrue(provider.id in synced.smsLocal.deleted)
+    }
+
+    @Test fun importedHistoryMatchesOneLiveCallAndKeepsItsDuration() {
+        val live = ReceivedCall("live", "1234567", 20_000, "ended", simulated = false, kind = CallKind.OUTGOING)
+        val history = live.copy(id = "history:42", date = 19_000, duration = 60)
+        val other = live.copy(id = "other", date = 60_000)
+        val data = ReceiverData(calls = listOf(live, other), importedCalls = listOf(history))
+        assertEquals(listOf(other, history), data.recentCalls)
     }
 
     @Test fun smsSizeUsesTheSendersUtf8ByteLimit() {

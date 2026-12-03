@@ -3,6 +3,7 @@ package app.ezcall.android
 import android.Manifest.permission
 import android.content.Context
 import android.content.pm.PackageManager
+import android.provider.CallLog.Calls
 import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -12,13 +13,14 @@ import java.security.MessageDigest
 internal enum class Feature(val title: Int, val permissions: Array<String>) {
     CALLS(R.string.s_call_alerts, arrayOf(permission.READ_PHONE_STATE)),
     CALLER(R.string.s_caller_number, arrayOf(permission.READ_CALL_LOG)),
+    CALL_HISTORY(R.string.s_call_history, arrayOf(permission.READ_CALL_LOG)),
     CONTROL(R.string.s_call_control, arrayOf(permission.ANSWER_PHONE_CALLS, permission.CALL_PHONE)),
     SMS(R.string.s_text_messages, arrayOf(permission.READ_SMS, permission.RECEIVE_SMS)),
     SEND_SMS(R.string.s_send_from_receiving, arrayOf(permission.SEND_SMS)),
     CONTACTS(R.string.ez_contacts, arrayOf(permission.READ_CONTACTS)),
     CONTACT_WRITE(R.string.s_contact_write, arrayOf(permission.WRITE_CONTACTS));
 
-    val needsCallAlerts get() = this == CALLER || this == CONTROL
+    val needsCallAlerts get() = this == CALLER || this == CALL_HISTORY || this == CONTROL
 
     fun optedIn(context: Context): Boolean =
         context.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean(name, false)
@@ -47,7 +49,8 @@ internal fun enqueueSnapshotFrames(frames: List<JSONObject>, start: Int, enqueue
 
 internal class PhoneData(private val context: Context) {
     fun snapshot(id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
-                 sharing: Pair<Boolean, Boolean>): List<JSONObject> {
+                 sharing: Pair<Boolean, Boolean>, callHistory: Boolean = false,
+                 callHistoryVersion: String? = null): List<JSONObject> {
         val begin = packet("sync_begin", id)
         val end = packet("sync_end", id)
         val country = context.getSystemService(TelephonyManager::class.java)?.simCountryIso
@@ -72,20 +75,55 @@ internal class PhoneData(private val context: Context) {
             if (since == null) {
                 batch("contacts_batch", id, contacts, result)
             } else {
-                val digest = MessageDigest.getInstance("SHA-256")
-                for (contact in contacts) {
-                    digest.update(contact.toString().toByteArray())
-                    digest.update(0.toByte())
-                }
-                val version = digest.digest().joinToString("") { "%02x".format(it) }
+                val version = versionOf(contacts)
                 if (version != contactsVersion) {
                     end.put("contactsVersion", version)
                     batch("contacts_batch", id, contacts, result)
                 }
             }
         }
+        if (callHistory && !end.optBoolean("moreSMS")) {
+            check(Feature.CALLS.active(context) && Feature.CALL_HISTORY.active(context))
+            runCatching { callHistory() }.getOrNull()?.let { calls ->
+                val version = versionOf(calls)
+                if (version != callHistoryVersion) {
+                    batch("calls_batch", id, calls, result)
+                    end.put("callHistoryVersion", version)
+                }
+            }
+        }
         result.add(end)
         return result
+    }
+
+    private fun versionOf(items: List<JSONObject>): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (item in items) {
+            digest.update(item.toString().toByteArray())
+            digest.update(0.toByte())
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun callHistory(): List<JSONObject> {
+        val columns = arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE, Calls.DURATION, Calls.TYPE, Calls.NUMBER_PRESENTATION)
+        val kinds = arrayOf(Calls.INCOMING_TYPE, Calls.OUTGOING_TYPE, Calls.MISSED_TYPE)
+        val selection = "${Calls.TYPE} IN (?, ?, ?) AND ${Calls.DATE} >= 0"
+        return context.contentResolver.query(Calls.CONTENT_URI, columns, selection, kinds.map(Int::toString).toTypedArray(),
+            "${Calls.DATE} DESC, ${Calls._ID} DESC")?.use { cursor ->
+            buildList {
+                while (size < 100 && cursor.moveToNext()) {
+                    val date = cursor.getLong(2)
+                    if (date >= 4_102_444_800_000L) continue
+                    val kind = cursor.getInt(4)
+                    val number = if (cursor.getInt(5) == Calls.PRESENTATION_ALLOWED) cursor.getString(1).orEmpty() else ""
+                    add(JSONObject().put("id", "history:${cursor.getLong(0)}").put("address", number.limitText(80))
+                        .put("date", date).put("state", "ended").put("duration", cursor.getLong(3).coerceIn(0, 604_800))
+                        .put("direction", if (kind == Calls.OUTGOING_TYPE) "out" else "in")
+                        .put("missed", kind == Calls.MISSED_TYPE))
+                }
+            }
+        } ?: error("Call history is unavailable")
     }
 
     private fun batch(type: String, id: String, items: List<JSONObject>, result: MutableList<JSONObject>) {

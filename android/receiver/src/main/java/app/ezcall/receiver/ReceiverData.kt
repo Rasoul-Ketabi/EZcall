@@ -11,10 +11,15 @@ internal data class ReceivedCall(val id: String, val address: String, val date: 
                                  val simulated: Boolean, val testAudioConfirmation: Boolean = false,
                                  val testAudioDiagnostics: Boolean = false, val kind: CallKind? = null,
                                  val control: RemoteCallControl? = null, val sim: Int? = null,
-                                 val controlOffered: Boolean? = null)
+                                 val controlOffered: Boolean? = null, val duration: Int? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
-                                val row: Long? = null, val read: Boolean? = null)
+                                val row: Long? = null, val read: Boolean? = null) {
+    fun matchesSentCopy(copy: ReceivedSms, country: String): Boolean =
+        direction == "out" && copy.direction == "out" && body == copy.body &&
+            conversationKey(address, country) == conversationKey(copy.address, country) &&
+            date in (copy.date - 1_000)..(copy.date + 60_000)
+}
 internal data class ReceivedContact(val id: String, val name: String, val numbers: List<String>,
                                     val contactKey: String? = null, val revision: String? = null) {
     val favoriteKey get() = contactKey ?: id
@@ -65,7 +70,7 @@ internal fun reconcileAttempts(attempts: List<SmsAttempt>, before: List<Received
         val awaitingCopy = attempt.detail == "Sending SMS…" || attempt.detail == "SMS sent." ||
             attempt.detail == SMS_CHECKING || attempt.detail == SMS_UNCONFIRMED
         val match = if (attempt.syncedID == null && awaitingCopy) added.firstOrNull {
-            conversationKey(it.address, country) == conversationKey(attempt.sms.address, country) && it.body == attempt.sms.body
+            !it.id.startsWith("sent:") && it.matchesSentCopy(attempt.sms, country)
         } else null
         if (match == null) attempt else {
             added.remove(match)
@@ -88,8 +93,27 @@ internal data class ReceiverData(
     val contactsVersion: String? = null,
     val smsWorkflow: Boolean = false,
     val smsLocal: SmsLocal = SmsLocal(),
-    val favoriteContacts: Set<String> = emptySet()
+    val favoriteContacts: Set<String> = emptySet(),
+    val importedCalls: List<ReceivedCall> = emptyList(),
+    val smsImportComplete: Boolean = false,
+    val callHistoryVersion: String? = null
 ) {
+    val recentCalls: List<ReceivedCall> by lazy {
+        val remaining = calls.toMutableList()
+        for (history in importedCalls) {
+            if (history.address.isBlank()) continue
+            val number = conversationKey(history.address, country)
+            val index = remaining.indices.filter {
+                val live = remaining[it]
+                live.state == "ended" && conversationKey(live.address, country) == number &&
+                    (live.kind == null || (live.kind == CallKind.OUTGOING) == (history.kind == CallKind.OUTGOING)) &&
+                    kotlin.math.abs(live.date - history.date) <= 15_000
+            }.minByOrNull { kotlin.math.abs(remaining[it].date - history.date) }
+            if (index != null) remaining.removeAt(index)
+        }
+        (remaining + importedCalls).sortedByDescending { it.date }
+    }
+
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
         messages = mergeSms(messages.filterNot { it.id in smsLocal.deleted }, this.messages,
             keepHistory = cursor != null || smsWorkflow), smsCursor = cursor
@@ -114,12 +138,18 @@ internal fun JSONObject.call(saved: Boolean = false): ReceivedCall? {
     val state = optString("state").takeIf { it in setOf("ringing", "dialing", "active", "held", "ended") } ?: return null
     return ReceivedCall(id, optString("address").take(128), optLong("date"), state, optBoolean("simulated"),
         optBoolean("test_audio_confirmation"), optBoolean("test_audio_diagnostics"),
-        if (saved) CallKind.entries.firstOrNull { it.name == optString("kind") } else null,
+        when {
+            saved -> CallKind.entries.firstOrNull { it.name == optString("kind") }
+            optBoolean("missed") -> CallKind.MISSED
+            optString("direction") == "in" -> CallKind.INCOMING
+            optString("direction") == "out" -> CallKind.OUTGOING
+            else -> null
+        },
         if (!saved && optBoolean("managed")) {
             val owner = optString("owner").takeIf { it in setOf("sender", "receiver", "other") } ?: return null
             RemoteCallControl(owner, optBoolean("hold"), optBoolean("take"), optBoolean("incoming"))
         } else null, if (!saved) app.ezcall.android.SimRoutes.subscriptionID(opt("sim")) else null,
-        if (saved) null else opt("call_control") as? Boolean)
+        if (saved) null else opt("call_control") as? Boolean, optInt("duration", -1).takeIf { it in 0..604_800 })
 }
 
 internal fun JSONObject.sms(): ReceivedSms? {
@@ -158,7 +188,8 @@ internal class ReceiverVault(context: Context) {
             value.optBoolean("smsWorkflow"), SmsLocal.decode(value.optJSONObject("smsLocal")),
             value.optJSONArray("favoriteContacts")?.let { favorites ->
                 (0 until minOf(favorites.length(), 5_000)).mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
-            }.orEmpty()
+            }.orEmpty(), value.optJSONArray("importedCalls")?.read(100) { it.call(saved = true) }.orEmpty(),
+            value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
         )
     } catch (_: java.io.FileNotFoundException) {
         // A missing file is a new installation. A present but inaccessible file must survive.
@@ -169,19 +200,23 @@ internal class ReceiverVault(context: Context) {
         ReceiverData()
     }
 
+    private fun storedCalls(calls: List<ReceivedCall>) = JSONArray(calls.map {
+        JSONObject().put("id", it.id).put("address", it.address).put("date", it.date)
+            .put("state", "ended").put("kind", it.kind?.name).put("duration", it.duration)
+    })
+
     fun save(data: ReceiverData) {
         check(!unreadable)
         val value = JSONObject()
             .put("country", data.country)
             .put("smsWorkflow", data.smsWorkflow).put("smsLocal", data.smsLocal.encode())
+            .put("smsImportComplete", data.smsImportComplete)
             .put("smsCursor", data.smsCursor?.encode())
             .put("contactsVersion", data.contactsVersion)
             .put("favoriteContacts", JSONArray(data.favoriteContacts.toList()))
-            .put("calls", JSONArray(data.calls.map {
-                JSONObject().put("id", it.id).put("address", it.address)
-                    .put("date", it.date).put("state", "ended")
-                    .put("kind", it.kind?.name)
-            }))
+            .put("calls", storedCalls(data.calls))
+            .put("importedCalls", storedCalls(data.importedCalls))
+            .put("callHistoryVersion", data.callHistoryVersion)
             .put("messages", JSONArray(data.messages.map {
                 JSONObject().put("id", it.id).put("address", it.address)
                     .put("date", it.date).put("direction", it.direction).put("body", it.body)

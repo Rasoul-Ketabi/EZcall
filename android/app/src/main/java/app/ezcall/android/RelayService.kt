@@ -27,6 +27,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.ContactsContract
+import android.provider.CallLog
 import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
@@ -198,7 +199,7 @@ internal class RelayService : Service() {
 
     internal data class Call(val id: String, val address: String, val date: Long, val state: String,
                              val fromReceiver: Boolean = false, val awaitingAnswer: Boolean = false,
-                             val sim: Int? = null) {
+                             val sim: Int? = null, val direction: String? = null) {
         fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?) =
             state == "active" && id == failedId && id == relayedId && id != handsetId
 
@@ -207,7 +208,7 @@ internal class RelayService : Service() {
 
         fun packet(simulated: Boolean = false, callProgress: Boolean = false) = PhoneData.packet("call", id).put("address", address)
             .put("date", date).put("state", if (callProgress && awaitingAnswer && state == "active") "dialing" else state)
-            .put("simulated", simulated).put("sim", sim)
+            .put("simulated", simulated).put("sim", sim).put("direction", direction)
             .apply {
                 if (simulated) {
                     put("test_audio_confirmation", true)
@@ -415,6 +416,7 @@ internal class RelayService : Service() {
             RelayState.refreshSharing = ::refreshSharing
             RelayState.useHandsetAudio = ::useHandsetAudio
             snapshotSharing = readableData()
+            snapshotCallHistory = readableCallHistory()
             RelayState.simulateCall = ::startAudioTest
             if (records.isEmpty() || intent?.action == ACTION_ADD_RECEIVER) beginPairing()
             openTransport()
@@ -444,7 +446,7 @@ internal class RelayService : Service() {
             return
         }
         if (transport != null) return
-        if (!adapter.isMultipleAdvertisementSupported) {
+        if (adapter.bluetoothLeAdvertiser == null) {
             stopWith("Bluetooth LE advertising is unavailable.")
             return
         }
@@ -462,6 +464,7 @@ internal class RelayService : Service() {
                     publishLinks()
                 },
                 onError = ::recoverTransport,
+                onUnsupported = { stopWith("Bluetooth LE advertising is unavailable.") },
                 onAudioDelivery = {
                     if (simulatedCall != null) RelayState.testLog?.add(it)
                     else RelayState.lastAudioDelivery = it
@@ -784,14 +787,18 @@ internal class RelayService : Service() {
             .put("texts", texts)
             .put("incremental_sync", true)
             .put("sms_status", true)
+            .put("sms_message_id", true)
             .put("sms_workflow", 1)
             .put("sms_read_write", runCatching { SenderSmsInbox(this).canWrite() }.getOrDefault(false))
             .put("sms_schedule", Feature.SEND_SMS.active(this))
             .put("contacts", contacts)
+            .put("call_history", readableCallHistory())
             .put("contact_write", SenderContacts.allowed(this))
             .put("send_sms", Feature.SEND_SMS.active(this))
         transport?.sendTo(receiver, packet)
     }
+
+    private fun readableCallHistory() = Feature.CALLS.active(this) && Feature.CALL_HISTORY.active(this)
 
     private fun readableData() =
         (Feature.SMS.active(this) && hasPermission(permission.READ_SMS)) to Feature.CONTACTS.active(this)
@@ -960,11 +967,12 @@ internal class RelayService : Service() {
     }
 
     private var snapshotSharing = false to false
+    private var snapshotCallHistory = false
     private var dataChangePending = false
     private val watchingLinks = mutableSetOf<ReceiverLink>()
     private val notifyDataChanged = Runnable {
         dataChangePending = false
-        if (!stopped && readableData() != (false to false)) {
+        if (!stopped && (readableData() != (false to false) || readableCallHistory())) {
             val packet = JSONObject().put("type", "sync_changed")
             watchingLinks.toList().forEach { transport?.sendTo(it.id, packet) }
         }
@@ -995,6 +1003,10 @@ internal class RelayService : Service() {
                 contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, dataObserver)
                 watchingData = true
             }
+            if (readableCallHistory()) {
+                contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, dataObserver)
+                watchingData = true
+            }
         } catch (_: SecurityException) {
             stopWatchingData()
         }
@@ -1007,7 +1019,8 @@ internal class RelayService : Service() {
         dataChangePending = false
     }
     private data class OutgoingSms(val receiver: String, val id: String, val token: String,
-                                   val parts: SmsParts) {
+                                   val parts: SmsParts, val number: String, val body: String,
+                                   var providerRow: Long? = null, var confirming: Boolean = false) {
         fun matches(receiver: String, id: String) = this.receiver == receiver && this.id.equals(id, ignoreCase = true)
     }
     private var outgoingSms: OutgoingSms? = null
@@ -1020,9 +1033,25 @@ internal class RelayService : Service() {
             val sending = outgoingSms ?: return
             val (token, index) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
             if (token != sending.token || !sending.parts.record(index.toIntOrNull() ?: return, resultCode == Activity.RESULT_OK)) return
-            if (sending.parts.remaining == 0) {
+            if (resultCode == Activity.RESULT_OK) {
+                sentSmsProviderRow(intent.getStringExtra("uri"))?.let { sending.providerRow = it }
+            }
+            if (sending.parts.remaining != 0) return
+            val row = sending.providerRow
+            val error = if (sending.parts.failed) "Some or all of the SMS could not be sent. Check Android before retrying." else null
+            if (error == null && row != null && readableData().first) {
+                sending.confirming = true
+                worker.execute {
+                    val messageID = runCatching { SenderSmsInbox(this@RelayService).sentMessageID(row, sending.number, sending.body) }.getOrNull()
+                    handler.post {
+                        if (outgoingSms !== sending) return@post
+                        outgoingSms = null
+                        completeSms(sending.receiver, sending.id, null, messageID)
+                    }
+                }
+            } else {
                 outgoingSms = null
-                completeSms(sending.receiver, sending.id, if (sending.parts.failed) "Some or all of the SMS could not be sent. Check Android before retrying." else null)
+                completeSms(sending.receiver, sending.id, error)
             }
         }
     }
@@ -1035,9 +1064,11 @@ internal class RelayService : Service() {
         }
         if (!Feature.SEND_SMS.active(this)) runCatching { smsOutbox.revokePending() }
         val sharing = readableData()
-        if (snapshotSharing != sharing) {
+        val callHistory = readableCallHistory()
+        if (snapshotSharing != sharing || snapshotCallHistory != callHistory) {
             stopWatchingData()
             snapshotSharing = sharing
+            snapshotCallHistory = callHistory
             transport?.clearBulk()
             snapshots.forEach { (link, snapshot) -> sendSyncError(link, snapshot.id) }
             snapshots.clear()
@@ -1099,7 +1130,9 @@ internal class RelayService : Service() {
                     (message.opt("smsCursor") as? String)?.let(SmsCursor::decode) ?: return sendSyncError(link, id)
                 } else null
                 val contactsVersion = (message.opt("contactsVersion") as? String)?.takeIf { it.length == 64 }
-                sync(link, id, since, contactsVersion, message.optInt("smsWorkflow") == 1)
+                sync(link, id, since, contactsVersion, message.optInt("smsWorkflow") == 1,
+                    message.optBoolean("callHistory"), (message.opt("callHistoryVersion") as? String)
+                        ?.takeIf { it.matches(Regex("[a-f0-9]{64}")) })
             }
             "contact_save" -> saveContact(link, id, message)
             "call_control" -> controlNativeCall(callId, receiver, message.opt("action") as? String)
@@ -1343,8 +1376,6 @@ internal class RelayService : Service() {
             call != null || usingNativeCalls && nativeCalls.busy() || waiting != null ||
                 canceledNativeDial?.let { SystemClock.elapsedRealtime() < it.deadline } == true -> sendCallError(id, "Finish the current call on Android first.", receiver)
             !controlAllowed(permission.CALL_PHONE) -> sendCallError(id, "Allow call control in ezcall on Android.", receiver)
-            advertisedAudioMode() != CallAudio.Status.TWO_WAY ->
-                sendCallError(id, "Enable Two-way Call Audio in EasyCall on the sending Android to make calls.", receiver)
             else -> {
                 val (sim, extras) = runCatching {
                     val sender = SenderSim(this)
@@ -1356,7 +1387,9 @@ internal class RelayService : Service() {
                             putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, checkNotNull(sender.callAccount(it)))
                         }
                     }
-                }.getOrElse { return sendCallError(id, SIM_UNAVAILABLE, receiver) }
+                }.getOrElse {
+                    return sendCallError(id, "Choose an available SIM, or set the default calling SIM in Android Settings.", receiver)
+                }
                 stopSimulation(TestCallReport.Stage.PHONE_BUSY)
                 pendingDial?.let { releaseCall(it.id) }
                 if (!acquireCall(id, receiver)) return
@@ -1441,14 +1474,17 @@ internal class RelayService : Service() {
                 if (!runCatching { smsOutbox.reserve(receiver, id) }.getOrDefault(false)) {
                     return sendSmsStatus(receiver, id)
                 }
-                val sending = OutgoingSms(receiver, id, UUID.randomUUID().toString(), SmsParts.waiting(parts.size))
+                val sending = OutgoingSms(receiver, id, UUID.randomUUID().toString(), SmsParts.waiting(parts.size), number, body)
                 val callbacks = arrayListOf<PendingIntent>()
                 outgoingSms = sending
                 val sent = runCatching {
                     for (part in parts.indices) {
                         val intent = Intent(ACTION_SMS_SENT).setPackage(packageName)
                             .setData(Uri.parse("xcall-sms://sent/${sending.token}/$part"))
-                        callbacks += PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+                        // Allow the platform to return the exact SMS provider URI in its result.
+                        val flags = PendingIntent.FLAG_ONE_SHOT or
+                            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                        callbacks += PendingIntent.getBroadcast(this, 0, intent, flags)
                     }
                     manager.sendMultipartTextMessage(number, null, parts, callbacks, null)
                 }.isSuccess
@@ -1459,7 +1495,7 @@ internal class RelayService : Service() {
                     return
                 }
                 handler.postDelayed({
-                    if (outgoingSms !== sending) return@postDelayed
+                    if (outgoingSms !== sending || sending.confirming) return@postDelayed
                     outgoingSms = null
                     callbacks.forEach(PendingIntent::cancel)
                     completeSms(receiver, id, "Android could not confirm the SMS. Check Android before retrying.")
@@ -1468,30 +1504,34 @@ internal class RelayService : Service() {
         }
     }
 
-    private fun completeSms(receiver: String, id: String, error: String?) {
-        if (error == null) runCatching { smsOutbox.confirm(receiver, id) }
+    private fun completeSms(receiver: String, id: String, error: String?, messageID: String? = null) {
+        if (error == null) runCatching { smsOutbox.confirm(receiver, id, messageID) }
         if (pairings.records().none { it.id == receiver }) return
-        smsResults.getOrPut(receiver, ::SmsSendReceipts).record(id, error)
-        sendSmsResult(receiver, id, error)
+        smsResults.getOrPut(receiver, ::SmsSendReceipts).record(id, error, messageID)
+        sendSmsResult(receiver, id, error, messageID)
     }
 
     private fun sendSmsStatus(receiver: String, id: String) {
-        smsResults[receiver]?.get(id)?.let { return sendSmsResult(receiver, id, it.error) }
+        smsResults[receiver]?.get(id)?.let { return sendSmsResult(receiver, id, it.error, it.messageID) }
         val pending = outgoingSms?.matches(receiver, id) == true
         if (!pending) {
-            val state = runCatching { smsOutbox.receipt(receiver, id) }.getOrDefault("unconfirmed")
-            if (state != null) {
+            val receipt = runCatching { smsOutbox.receipt(receiver, id) }.getOrElse {
+                return sendSmsResult(receiver, id, "Android could not confirm the SMS. Check Android before retrying.")
+            }
+            if (receipt != null) {
                 return sendSmsResult(receiver, id,
-                    if (state == "sent") null else "Android could not confirm the SMS. Check Android before retrying.")
+                    if (receipt.state == "sent") null else "Android could not confirm the SMS. Check Android before retrying.",
+                    receipt.messageID)
             }
         }
         transport?.sendTo(receiver, PhoneData.packet("sms_status", id)
             .put("state", if (pending) "pending" else "unknown"))
     }
 
-    private fun sendSmsResult(receiver: String, id: String, error: String?) {
+    private fun sendSmsResult(receiver: String, id: String, error: String?, messageID: String? = null) {
         val packet = PhoneData.packet("sms_result", id).put("sent", error == null)
         if (error != null) packet.put("message", error)
+        else if (readableData().first) packet.put("message_id", messageID)
         transport?.sendTo(receiver, packet)
     }
 
@@ -1716,7 +1756,8 @@ internal class RelayService : Service() {
 
     private var contactWritePending = false
 
-    private fun sync(link: ReceiverLink, id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean) {
+    private fun sync(link: ReceiverLink, id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
+                     wantCallHistory: Boolean, callHistoryVersion: String?) {
         if (snapshots.containsKey(link)) {
             sendSyncError(link, id)
             return
@@ -1724,21 +1765,24 @@ internal class RelayService : Service() {
         val channel = transport ?: return
         val snapshot = Snapshot(id)
         val sharing = readableData()
+        val callHistory = wantCallHistory && readableCallHistory()
         snapshots[link] = snapshot
         worker.execute {
-            val result = runCatching { PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing) }.getOrNull()
+            val result = runCatching {
+                PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion)
+            }.getOrNull()
             handler.post {
                 if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return@post
                 if (result == null) {
                     snapshots.remove(link)
                     sendSyncError(link, id)
-                } else sendSnapshot(channel, link, snapshot, result, sharing)
+                } else sendSnapshot(channel, link, snapshot, result, sharing, callHistory)
             }
         }
     }
 
     private fun sendSnapshot(channel: Peripheral, link: ReceiverLink, snapshot: Snapshot,
-                             frames: List<JSONObject>, sharing: Pair<Boolean, Boolean>) {
+                             frames: List<JSONObject>, sharing: Pair<Boolean, Boolean>, callHistory: Boolean) {
         // A full contact snapshot can exceed the transport's queue even when every frame fits.
         var next = 0
         var lastEnqueued = SystemClock.elapsedRealtime()
@@ -1746,11 +1790,11 @@ internal class RelayService : Service() {
             if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return
             val before = next
             next = enqueueSnapshotFrames(frames, next) { batch ->
-                sharing == readableData() && channel.enqueue(link.id, batch)
+                sharing == readableData() && (!callHistory || readableCallHistory()) && channel.enqueue(link.id, batch)
             }
             val now = SystemClock.elapsedRealtime()
             if (next != before) lastEnqueued = now
-            val sharingChanged = sharing != readableData()
+            val sharingChanged = sharing != readableData() || callHistory && !readableCallHistory()
             if (next != frames.size && !sharingChanged && now - lastEnqueued < 60_000) {
                 handler.postDelayed(::enqueueMore, 500)
                 return
@@ -2013,7 +2057,12 @@ internal class RelayService : Service() {
         val number = address.ifBlank { previous?.address.orEmpty() }
         val update = Call(previous?.id ?: id ?: UUID.randomUUID().toString(), number,
             previous?.date ?: System.currentTimeMillis(), state, previous?.fromReceiver ?: (id != null),
-            awaitingAnswer ?: (previous?.awaitingAnswer == true && state == "active"), sim ?: previous?.sim)
+            awaitingAnswer ?: (previous?.awaitingAnswer == true && state == "active"), sim ?: previous?.sim,
+            previous?.direction ?: when (state) {
+                "ringing" -> "in"
+                "active" -> "out"
+                else -> null
+            })
             .withCallerSharing(Feature.CALLER.active(this))
         if (update == previous) return
         call = update
@@ -2390,6 +2439,14 @@ internal class RelayService : Service() {
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 
         internal fun smsAddress(address: String) = dialable(address)?.takeIf(SMS_ADDRESS::matches)
+
+        internal fun sentSmsProviderRow(value: String?): Long? {
+            val uri = value?.let(Uri::parse) ?: return null
+            if (uri.scheme != "content" || uri.authority != "sms") return null
+            val parts = uri.pathSegments
+            if (parts.size != 1 && !(parts.size == 2 && parts[0] == "sent")) return null
+            return uri.lastPathSegment?.toLongOrNull()?.takeIf { it > 0 }
+        }
 
         internal fun dialable(address: String): String? {
             val number = StringBuilder()

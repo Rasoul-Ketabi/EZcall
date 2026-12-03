@@ -3,14 +3,14 @@ package app.ezcall.android
 import java.util.Locale
 
 internal class SmsSendReceipts {
-    data class Receipt(val error: String?)
+    data class Receipt(val error: String?, val messageID: String? = null)
 
     private val results = linkedMapOf<String, Receipt>()
 
     operator fun get(id: String) = results[id.lowercase(Locale.ROOT)]
 
-    fun record(id: String, error: String?) {
-        results[id.lowercase(Locale.ROOT)] = Receipt(error)
+    fun record(id: String, error: String?, messageID: String? = null) {
+        results[id.lowercase(Locale.ROOT)] = Receipt(error, messageID)
         if (results.size > 64) results.remove(results.keys.first())
     }
 }

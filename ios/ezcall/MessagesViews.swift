@@ -234,7 +234,7 @@ struct MessagesView: View {
                         .foregroundStyle(.tertiary)
                 }
                 Text(thread.latest.body)
-                    .font(.subheadline)
+                    .font(.subheadline.weight(thread.unread ? .semibold : .regular))
                     .foregroundStyle(.secondary)
                     .lineLimit(2, reservesSpace: true)
             }
@@ -332,14 +332,14 @@ struct ConversationView: View {
         var separator = false
     }
 
-    /// The SMS just sent from this conversation, until sync brings back Android's copy.
+    /// An SMS from this conversation that still needs a send result.
     private var pending: RelayController.OutgoingSMS? {
         guard let outgoing = relay.outgoingSMS, outgoing.address == address else { return nil }
-        let synced = relay.data.messages.contains {
-            $0.address == address && $0.direction != "in" && $0.body == outgoing.body
-                && $0.timestamp > outgoing.date.addingTimeInterval(-300)
-        }
-        return synced ? nil : outgoing
+        if !outgoing.canStoreInHistory, relay.data.messages.contains(where: {
+            $0.address == address && $0.direction == "out" && $0.body == outgoing.body &&
+                $0.timestamp > outgoing.date.addingTimeInterval(-300)
+        }) { return nil }
+        return outgoing
     }
 
     private var pendingFailed: Bool {

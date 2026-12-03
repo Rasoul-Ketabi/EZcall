@@ -224,6 +224,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var finishSetupAlerts: MaterialButton
     private var openingQR = false
     private var listData: ReceiverData? = null
+    private var callHistoryDetails: Pair<String, BottomSheetDialog>? = null
     private var listAttempts: List<SmsAttempt>? = null
     private var renderedTab: Destination? = null
     private var callPanelContents: List<Any?>? = null
@@ -793,6 +794,9 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun render() {
+        callHistoryDetails?.let { (id, dialog) ->
+            if (state.data.recentCalls.none { it.id == id }) dialog.dismiss()
+        }
         if (this is IncomingCallActivity) {
             val id = intent.identifier
             val call = state.inCall?.takeIf { it.id == id }
@@ -1480,7 +1484,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val rows = when (activeTab) {
             Destination.MESSAGES -> messageRows()
             Destination.CONTACTS -> contactRows()
-            Destination.CALLS -> state.data.calls.map { call ->
+            Destination.CALLS -> state.data.recentCalls.map { call ->
                 val title = state.data.name(call.address, getString(R.string.r_unknown))
                 val detail = call.address.takeUnless { it == title || it.isBlank() }?.let(::receiverNumberDisplay).orEmpty()
                 val kind = when (call.kind) {
@@ -1490,9 +1494,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     null -> ""
                 }
                 Row(if (title == call.address) receiverNumberDisplay(title) else title,
-                    listOf(kind.ifBlank { detail }, date(call.date)).filter(String::isNotBlank).joinToString(" · "), "", R.drawable.ic_call,
+                    listOf(kind.ifBlank { detail }, date(call.date), call.duration?.takeIf { it > 0 }?.let {
+                        android.text.format.DateUtils.formatElapsedTime(it.toLong())
+                    }.orEmpty()).filter(String::isNotBlank).joinToString(" · "), "", R.drawable.ic_call,
                     day = call.date.takeIf { it > 0 }?.let(::day)) {
-                    if (call.address.isNotBlank()) numberActions(call.address, title.takeUnless { it == call.address })
+                    if (call.address.isNotBlank()) numberActions(call.address, title.takeUnless { it == call.address }, call.id)
                 }
             }
         }
@@ -2094,9 +2100,14 @@ open class ReceiverActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun numberActions(number: String, name: String?) {
+    private fun numberActions(number: String, name: String?, callID: String? = null) {
+        if (callID != null && state.data.recentCalls.none { it.id == callID }) return
         val contactName = name?.takeIf(String::isNotBlank)
         val dialog = BottomSheetDialog(this)
+        if (callID != null) {
+            callHistoryDetails = callID to dialog
+            dialog.setOnDismissListener { if (callHistoryDetails?.second === dialog) callHistoryDetails = null }
+        }
         val content = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPaddingRelative(dp(24), 0, dp(24), dp(20))
@@ -2252,29 +2263,41 @@ open class ReceiverActivity : AppCompatActivity() {
                 return@button
             }
             val number = receiverDialNumber(typed) ?: return@button
-            failure = null
-            submitting = true
-            updateActions()
-            microphone { allowed ->
-                if (dialPage === page) {
-                    submitting = false
-                    val relay = ReceiverService.current
-                    val audioIssue = relay?.outgoingAudioIssue(allowed)
-                    if (audioIssue != null) {
-                        failure = getString(audioIssue)
-                        if (audioIssue == R.string.r_dial_microphone_needed && !shouldShowRequestPermissionRationale(permission.RECORD_AUDIO)) {
-                            MaterialAlertDialogBuilder(this).setMessage(audioIssue)
-                                .setPositiveButton(R.string.ez_settings) { _, _ -> openAppSettings() }
-                                .setNegativeButton(android.R.string.cancel, null).show()
+            fun submit() {
+                failure = null
+                submitting = true
+                updateActions()
+                val place: (Boolean) -> Unit = { allowed ->
+                    if (dialPage === page) {
+                        submitting = false
+                        val relay = ReceiverService.current
+                        val audioIssue = relay?.outgoingAudioIssue(allowed)
+                        if (audioIssue != null) {
+                            failure = getString(audioIssue)
+                            if (audioIssue == R.string.r_dial_microphone_needed && !shouldShowRequestPermissionRationale(permission.RECORD_AUDIO)) {
+                                MaterialAlertDialogBuilder(this).setMessage(audioIssue)
+                                    .setPositiveButton(R.string.ez_settings) { _, _ -> openAppSettings() }
+                                    .setNegativeButton(android.R.string.cancel, null).show()
+                            }
+                        } else {
+                            request = relay?.dial(number, allowed, sim)
+                            if (request == null) failure = getString(R.string.r_dial_failed)
+                            else request?.let { startActivity(receiverCallScreen(it, number, contact?.takeIf { input.text.toString() == initial })) }
                         }
-                    } else {
-                        request = relay?.dial(number, allowed, sim)
-                        if (request == null) failure = getString(R.string.r_dial_failed)
-                        else request?.let { startActivity(receiverCallScreen(it, number, contact?.takeIf { input.text.toString() == initial })) }
+                        updateActions()
                     }
-                    updateActions()
                 }
+                if (state.audioMode == "two_way") microphone(place) else place(false)
             }
+            if (state.audioMode != "two_way" && !handsetCallAudioAcknowledged(this)) {
+                MaterialAlertDialogBuilder(this).setTitle(R.string.r_handset_audio_title)
+                    .setMessage(R.string.r_handset_audio_warning)
+                    .setPositiveButton(R.string.r_call) { _, _ ->
+                        acknowledgeHandsetCallAudio(this)
+                        submit()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null).show()
+            } else submit()
         }
         updateActions = update@{
             if (request != null && state.inCall?.id == request) {
@@ -2302,12 +2325,16 @@ open class ReceiverActivity : AppCompatActivity() {
                 state.inCall != null || state.pendingCall -> R.string.r_finish_other_call
                 carrier && state.phoneTools?.optBoolean("phone_allowed") != true -> R.string.ez_tools_phone_opt_in
                 !carrier && !state.canDial -> R.string.r_call_control_needed
-                !carrier && state.audioMode != "two_way" -> R.string.r_dial_two_way_needed
                 else -> 0
             }
-            val status = if (reason != 0) getString(reason) else failure.orEmpty()
+            val status = when {
+                reason != 0 -> getString(reason)
+                failure != null -> failure.orEmpty()
+                !carrier && state.simRoutes?.needsSystemCallSim == true -> getString(R.string.r_default_call_sim_hint)
+                else -> ""
+            }
             dialStatus.isVisible = status.isNotBlank()
-            dialStatus.setTextColor(color(if (reason == R.string.r_dial_two_way_needed || reason == 0 && failure != null) androidx.appcompat.R.attr.colorError
+            dialStatus.setTextColor(color(if (reason == 0 && failure != null) androidx.appcompat.R.attr.colorError
                 else MaterialR.attr.colorOnSurfaceVariant))
             dialStatus.updateText(status)
             simPicker.render(reason == 0)

@@ -154,6 +154,15 @@ struct EzcallApp: App {
             } message: {
                 Text([ezText(redialError), defaultCallNumber].compactMap { $0 }.joined(separator: "\n"))
             }
+            .alert("Call Audio Unavailable", isPresented: Binding(
+                get: { relay.handsetDial != nil },
+                set: { if !$0 { relay.resolveHandsetDial(continueCall: false) } }
+            )) {
+                Button("Continue Call") { relay.resolveHandsetDial(continueCall: true) }
+                Button("Cancel", role: .cancel) { relay.resolveHandsetDial(continueCall: false) }
+            } message: {
+                Text(LocalizedStringKey(RelayController.handsetAudioWarning))
+            }
             .alert("Call Back Last Missed Call", isPresented: callbackShown, presenting: pendingCallbackNumber) { number in
                 Button("Call") { relay.dial(number) }
                 Button("Cancel", role: .cancel) {}
@@ -904,8 +913,7 @@ private struct RecentsView: View {
     @State private var showStatus = false
 
     private struct CallDetail: Hashable {
-        let address: String
-        let ids: [String]
+        let ids: Set<String>
     }
 
     private struct CallGroup: Identifiable {
@@ -918,7 +926,7 @@ private struct RecentsView: View {
     private var groups: [CallGroup] {
         let calendar = Calendar.current
         var groups: [[RelayCall]] = []
-        let calls = showsMissedCalls ? relay.data.missedCalls : relay.data.calls.sorted(by: { $0.date > $1.date })
+        let calls = showsMissedCalls ? relay.data.missedCalls : relay.data.recentCalls
         for call in calls {
             if let last = groups.last?.last, last.address == call.address, last.state == .ended,
                call.state == .ended, calendar.isDate(last.timestamp, inSameDayAs: call.timestamp) {
@@ -958,7 +966,7 @@ private struct RecentsView: View {
                 }
             }
         }
-        .ezcallDestination(item: $detail) { detail in card(for: detail) }
+        .ezcallDestination(item: $detail) { detail in CallHistoryCard(relay: relay, ids: detail.ids) }
         .task(id: relay.status == .connected) {
             // Launch and short reconnects stay quiet; only a lasting problem shows the status row.
             guard relay.status != .connected else {
@@ -1035,23 +1043,33 @@ private struct RecentsView: View {
 
     private func subtitle(_ call: RelayCall, named: Bool) -> String {
         guard call.state == .ended else { return ContactCard.label(call.state) }
-        return named ? call.address : ezText("Phone")
+        let kind = ezText(call.historyLabel)
+        return named ? [kind, call.address].joined(separator: " · ") : kind
     }
 
     private func showDetail(_ group: CallGroup) {
-        detail = CallDetail(address: group.latest.address, ids: group.calls.map(\.id))
+        detail = CallDetail(ids: Set(group.calls.map(\.id)))
     }
+}
 
-    private func card(for detail: CallDetail) -> some View {
-        let contact = relay.contact(for: detail.address)
-        let calls = relay.data.calls.filter { detail.ids.contains($0.id) }.sorted { $0.date > $1.date }
-        return ContactCard(relay: relay,
-                           name: contact.flatMap { $0.name.isEmpty ? nil : $0.name },
-                           numbers: contact.map { Array(Set($0.numbers)).sorted() }
-                               ?? (detail.address.isEmpty ? [] : [detail.address]),
-                           calls: calls)
+@MainActor
+private struct CallHistoryCard: View {
+    @ObservedObject var relay: RelayController
+    @Environment(\.dismiss) private var dismiss
+    let ids: Set<String>
+
+    var body: some View {
+        let calls = relay.data.recentCalls.filter { ids.contains($0.id) }
+        if let latest = calls.first {
+            let contact = relay.contact(for: latest.address)
+            ContactCard(relay: relay, name: contact.flatMap { $0.name.isEmpty ? nil : $0.name },
+                        numbers: contact.map { Array(Set($0.numbers)).sorted() }
+                            ?? (latest.address.isEmpty ? [] : [latest.address]),
+                        calls: calls)
+        } else {
+            Color.clear.task { dismiss() }
+        }
     }
-
 }
 
 private extension EzcallApp {
@@ -1273,6 +1291,10 @@ private struct KeypadView: View {
     @ViewBuilder private var lineSelector: some View {
         if !isCarrierMode {
             SimLinePicker(routes: relay.senderStatus?.sim_routes, calls: true, selected: $sim)
+            if let routes = relay.senderStatus?.sim_routes, routes.lines.count > 1, routes.available(calls: true).isEmpty {
+                Text("Set the default calling SIM in Settings on the sending Android phone.")
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            }
         } else if relay.carrierSession == nil, !carrierLines.isEmpty {
             Menu {
                 ForEach(carrierLines) { line in
@@ -1688,7 +1710,7 @@ private struct ContactsView: View {
 
     private var contactList: some View {
         let visible = visibleContacts
-        let matchingCalls = searchesCalls && !search.isEmpty ? relay.data.calls.filter {
+        let matchingCalls = searchesCalls && !search.isEmpty ? relay.data.recentCalls.filter {
             relay.name(for: $0.address).localizedCaseInsensitiveContains(search)
                 || $0.address.localizedCaseInsensitiveContains(search)
         }.sorted { $0.date > $1.date } : []
@@ -1712,8 +1734,7 @@ private struct ContactsView: View {
                         Section("Calls") {
                             ForEach(matchingCalls) { call in
                                 NavigationLink {
-                                    ContactCard(relay: relay, name: relay.contactName(for: call.address),
-                                                numbers: call.address.isEmpty ? [] : [call.address], calls: [call])
+                                    CallHistoryCard(relay: relay, ids: [call.id])
                                 } label: {
                                     HStack {
                                         Avatar(name: relay.contactName(for: call.address), size: 44)

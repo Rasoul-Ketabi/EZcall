@@ -65,6 +65,7 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     "Sending SMS…" -> getString(R.string.r_sending)
     SMS_CHECKING -> getString(R.string.ez_sms_checking)
     "Choose an available SIM on the sending phone." -> getString(R.string.ez_sim_unavailable)
+    "Choose an available SIM, or set the default calling SIM in Android Settings." -> getString(R.string.r_default_call_sim_hint)
     "Some or all of the SMS could not be sent. Check Android before retrying." -> getString(R.string.r_sms_some_unsent)
     "Sync could not finish. Try again." -> getString(R.string.r_sync_peer_failed)
     "Sync failed. Try again." -> getString(R.string.r_sync_failed)
@@ -91,4 +92,13 @@ internal fun Context.receiverNotice(notice: String): String = when (notice) {
     else -> if (notice.endsWith(unconfirmedSms)) {
         receiverNotice(notice.removeSuffix(unconfirmedSms)) + " " + getString(R.string.r_sms_uncertain_suffix)
     } else notice
+}
+
+internal fun handsetCallAudioAcknowledged(context: android.content.Context): Boolean =
+    context.getSharedPreferences("call_warnings", android.content.Context.MODE_PRIVATE)
+        .getBoolean("handset_audio", false)
+
+internal fun acknowledgeHandsetCallAudio(context: android.content.Context) {
+    context.getSharedPreferences("call_warnings", android.content.Context.MODE_PRIVATE)
+        .edit().putBoolean("handset_audio", true).apply()
 }

@@ -5,4 +5,5 @@
     <string name="s_sender_network_help">El teléfono vinculado puede cambiar los datos móviles y el punto de acceso o apagar el Wi-Fi. Requiere audio de llamadas activo.</string>
     <string name="s_tools_allow">Herramientas del teléfono</string>
     <string name="s_radios_allow">Red</string>
+    <string name="s_sender_network_legacy_help">Los controles de red remotos requieren el componente del emisor. En esta versión de Android, configúralo mediante la depuración USB o Shizuku. El audio puede permanecer en el teléfono Android.</string>
 </resources>
