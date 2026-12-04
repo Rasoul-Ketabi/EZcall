@@ -2,10 +2,9 @@ import AuthenticationServices
 import SwiftUI
 
 final class CredentialProviderViewController: ASCredentialProviderViewController {
-    @available(iOS 18.0, *)
     override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
         let identity = credentialRequest.credentialIdentity
-        guard credentialRequest.type == .oneTimeCode, let id = identity.recordIdentifier,
+        guard #available(iOS 18.0, *), credentialRequest.type == .oneTimeCode, let id = identity.recordIdentifier,
               let domain = domain(of: identity.serviceIdentifier),
               let entry = RelayPasscodeStore.current().first(where: { $0.id == id && $0.domain == domain }) else {
             cancel(.credentialIdentityNotFound)
@@ -14,7 +13,6 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         complete(entry)
     }
 
-    @available(iOS 18.0, *)
     override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
         provideCredentialWithoutUserInteraction(for: credentialRequest)
     }
