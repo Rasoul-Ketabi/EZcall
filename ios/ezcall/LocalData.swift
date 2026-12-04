@@ -229,10 +229,14 @@ struct RelayData: Codable {
         }
     }
 
-    var recentCalls: [RelayCall] {
+    var senderRecentCalls: [RelayCall] {
         let duplicates = Set(importedCallMatches.values)
-        let active = calls.filter { !duplicates.contains($0.id) } + (importedCalls ?? [])
-        guard let keptCalls, !keptCalls.isEmpty else { return active.sorted { $0.date > $1.date } }
+        return (calls.filter { !duplicates.contains($0.id) } + (importedCalls ?? [])).sorted { $0.date > $1.date }
+    }
+
+    var recentCalls: [RelayCall] {
+        let active = senderRecentCalls
+        guard let keptCalls, !keptCalls.isEmpty else { return active }
         let keptIDs = Set(keptCalls.map(\.id))
         return (keptCalls + active.filter { !keptIDs.contains(Self.keptCallID($0)) })
             .sorted { $0.date > $1.date }

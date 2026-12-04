@@ -581,13 +581,15 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private var widgetCalls: some Sequence<RelayCall> {
-        data.recentCalls.lazy.filter {
+        data.senderRecentCalls.lazy.filter {
             $0.state == .ended && $0.simulated != true && $0.disposition != .blocked
         }
     }
 
     private var widgetMessages: some Sequence<RelaySMS> {
-        data.messages.lazy.filter { !self.isWidgetMessageBlocked($0.address) }
+        data.messages.lazy.filter {
+            self.data.keptMessageIDs?.contains($0.id) != true && !self.isWidgetMessageBlocked($0.address)
+        }
     }
 
     private func isWidgetMessageBlocked(_ address: String) -> Bool {
@@ -994,7 +996,9 @@ final class RelayController: NSObject, ObservableObject {
         guard !changed.isEmpty else { return }
         for sms in changed {
             local.overrides[sms.id] = read && sms.direction != "in" ? nil : read
-            if local.mirrorRead && sms.direction == "in" && sms.row != nil { local.pending.insert(sms.id) }
+            if local.mirrorRead, sms.direction == "in", data.keptMessageIDs?.contains(sms.id) != true {
+                local.pending.insert(sms.id)
+            }
         }
         next.smsLocal = local
         if saveLocalData(next) {

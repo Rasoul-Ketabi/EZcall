@@ -164,7 +164,7 @@ struct SiriContactQuery: EntityStringQuery {
         guard relay.isPaired else { return [] }
         let local = await fetchPhoneContacts()
         guard relay.isPaired, UIApplication.shared.isProtectedDataAvailable else { return [] }
-        return (local + relay.data.visibleContacts).compactMap { contact in
+        return (local + relay.data.contacts).compactMap { contact in
             let name = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, !contact.numbers.isEmpty else { return nil }
             return SiriContact(id: contact.id, name: name)
