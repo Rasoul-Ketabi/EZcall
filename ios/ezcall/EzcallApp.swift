@@ -28,6 +28,10 @@ struct EzcallApp: App {
     @State private var searchListID = UUID()
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
+    @State private var composeRecipient: String?
+    @State private var composeText = ""
+    @State private var pendingDefaultMessage: String?
+    @State private var messageFallbackRecipient: String?
     @State private var choosingCallRecipient = false
     @State private var pendingCallback: Callback?
     @State private var pendingWidgetAction: WidgetConnection.HistoryAction?
@@ -41,6 +45,7 @@ struct EzcallApp: App {
         let number: String
         let deadline: ContinuousClock.Instant
         var requiresIdle = false
+        var fromDefaultCalling = false
     }
 
     private struct Callback {
@@ -79,6 +84,9 @@ struct EzcallApp: App {
                 showsMissedCalls = false
                 contactQuery = ""
                 composingMessage = false
+                composeRecipient = nil
+                composeText = ""
+                pendingDefaultMessage = nil
                 choosingCallRecipient = false
                 pendingCallback = nil
                 pendingWidgetAction = nil
@@ -88,6 +96,7 @@ struct EzcallApp: App {
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
                 openWidgetActionIfReady()
+                openDefaultMessageIfReady()
             }
         }
     }
@@ -100,6 +109,7 @@ struct EzcallApp: App {
             openSMSNotificationIfReady()
             openSiriDestinationIfReady()
             openWidgetActionIfReady()
+            openDefaultMessageIfReady()
             presentVisibleCall()
         } else if phase == .background {
             scheduleRefresh()
@@ -111,7 +121,8 @@ struct EzcallApp: App {
             if updateRequired {
                 RequiredUpdateView()
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
+                        if let call = relay.phoneCall, call.id == minimizedCall,
+                           !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
                     }
             } else {
                 availableContent
@@ -133,6 +144,8 @@ struct EzcallApp: App {
             pendingCallback = nil
             pendingWidgetAction = nil
             relay.widgetHistoryIntent = nil
+            pendingDefaultMessage = nil
+            messageFallbackRecipient = nil
         }
         .environment(\.locale, language.locale)
         .environment(\.layoutDirection, language.direction)
@@ -162,9 +175,30 @@ struct EzcallApp: App {
                 dialRecentIfReady()
             }
             .alert("Couldn’t Redial", isPresented: $showRedialError) {
+                if let number = defaultCallNumber {
+                    Button("Use iPhone Phone") {
+                        if let url = URL(string: "telephony:\(number)") { UIApplication.shared.open(url) }
+                    }
+                }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text([ezText(redialError), defaultCallNumber].compactMap { $0 }.joined(separator: "\n"))
+            }
+            .alert(messageFallbackRecipient?.contains("@") == true
+                   ? LocalizedStringKey("Use Messages for Email Addresses")
+                   : LocalizedStringKey("Link Your Android to Send SMS"), isPresented: Binding(
+                get: { messageFallbackRecipient != nil },
+                set: { if !$0 { messageFallbackRecipient = nil } }
+            ), presenting: messageFallbackRecipient) { recipient in
+                Button("Open Messages") {
+                    var destination = URLComponents()
+                    destination.scheme = "sms"
+                    destination.path = recipient
+                    if let url = destination.url { UIApplication.shared.open(url) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { recipient in
+                Text(recipient)
             }
             .alert("Call Audio Unavailable", isPresented: Binding(
                 get: { relay.handsetDial != nil },
@@ -208,11 +242,15 @@ struct EzcallApp: App {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openWidgetActionIfReady()
+                openDefaultMessageIfReady()
+                dialRecentIfReady()
             }
             .onChange(of: setupComplete) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openWidgetActionIfReady()
+                openDefaultMessageIfReady()
+                dialRecentIfReady()
             }
     }
 
@@ -289,24 +327,32 @@ struct EzcallApp: App {
             }
         } else {
             if let id = relay.phoneCall?.id { minimizedCall = id }
-            composingMessage = false
             tab = .messages
             messagePath = [MessageDestination(address: address)]
         }
     }
 
     private func openURL(_ url: URL) {
-        if #available(iOS 18.2, *), url.scheme?.lowercased() == "tel" {
-            guard !updateRequired, let number = DialLink.number(from: url) else { return }
-            relay.start()
-            defaultCallNumber = number
-            guard relay.isPaired else {
-                showRedialFailure("Link your Android to ezcall, then try again.")
+        if #available(iOS 18.2, *) {
+            switch url.scheme?.lowercased() {
+            case "tel":
+                guard !updateRequired, let number = DialLink.number(from: url) else { return }
+                if pendingRedial?.fromDefaultCalling == true, pendingRedial?.number == number { return }
+                relay.start()
+                pendingCallback = nil
+                pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12),
+                                              requiresIdle: true, fromDefaultCalling: true)
+                dialRecentIfReady()
                 return
+            case "im":
+                guard !updateRequired, let recipient = DialLink.messageRecipient(from: url) else { return }
+                if composingMessage, composeRecipient == recipient { return }
+                pendingDefaultMessage = recipient
+                openDefaultMessageIfReady()
+                return
+            default:
+                break
             }
-            pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), requiresIdle: true)
-            dialRecentIfReady()
-            return
         }
         if let action = WidgetConnection.HistoryAction(url: url) {
             pendingWidgetAction = action
@@ -322,7 +368,6 @@ struct EzcallApp: App {
         case .messages:
             settings = false
             messagePath = []
-            composingMessage = false
             tab = .messages
         case .status:
             settings = true
@@ -331,8 +376,33 @@ struct EzcallApp: App {
         }
     }
 
+    private func openDefaultMessageIfReady() {
+        guard !updateRequired, scenePhase == .active, UIApplication.shared.isProtectedDataAvailable,
+              !composingMessage, let recipient = pendingDefaultMessage else { return }
+        if settings {
+            settings = false
+            return
+        }
+        if recipient.contains("@") || !relay.isPaired || !setupComplete {
+            pendingDefaultMessage = nil
+            messageFallbackRecipient = recipient
+            return
+        }
+        pendingDefaultMessage = nil
+        if let id = relay.phoneCall?.id { minimizedCall = id }
+        composeRecipient = recipient
+        composingMessage = true
+    }
+
+    private func composerDismissed() {
+        composeRecipient = nil
+        composeText = ""
+        openDefaultMessageIfReady()
+        openSiriDestinationIfReady()
+    }
+
     private var visibleCallID: UUID? {
-        guard let id = relay.phoneCall?.id, id != minimizedCall else { return nil }
+        guard let id = relay.phoneCall?.id, id != minimizedCall, !relay.systemCallUIIDs.contains(id) else { return nil }
         return id
     }
 
@@ -360,7 +430,8 @@ struct EzcallApp: App {
                     }
                     .buttonStyle(.plain)
                 }
-                if let call = relay.phoneCall, call.id == minimizedCall { ongoingBar(call) }
+                if let call = relay.phoneCall, call.id == minimizedCall,
+                   !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
                 if let call = relay.availableHandsetCall {
                     takeCallButton(call)
                         .padding(.horizontal)
@@ -377,10 +448,21 @@ struct EzcallApp: App {
             }
             .sheet(isPresented: $settings, onDismiss: {
                 phoneToolDestination = nil
+                openDefaultMessageIfReady()
                 openSiriDestinationIfReady()
             }) {
                 NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
             }
+            .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
+                NavigationStack {
+                    NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
+                }
+            }
+            .environment(\.openSMSForward, { text in
+                guard !composingMessage else { return }
+                composeText = text
+                composingMessage = true
+            })
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
                 if relay.notice == RelayController.outgoingMicrophoneRequired {
                     Button("Open Settings") {
@@ -427,7 +509,6 @@ struct EzcallApp: App {
 
     private func redial(_ activity: NSUserActivity) {
         guard !updateRequired else { return }
-        defaultCallNumber = nil
         let handle: INPersonHandle?
         switch activity.interaction?.intent {
         case let intent as INStartCallIntent:
@@ -458,8 +539,17 @@ struct EzcallApp: App {
         guard !updateRequired, let redial = pendingRedial else { return }
         if ContinuousClock.now >= redial.deadline {
             pendingRedial = nil
-            showRedialFailure("Connect to Android and turn on Call control, then try again.")
+            showRedialFailure("Connect to Android and turn on Call control, then try again.",
+                              fallbackNumber: redial.fromDefaultCalling ? redial.number : nil)
             return
+        }
+        if redial.fromDefaultCalling {
+            guard scenePhase == .active, UIApplication.shared.isProtectedDataAvailable else { return }
+            guard relay.isPaired, setupComplete else {
+                pendingRedial = nil
+                showRedialFailure("Link your Android to ezcall, then try again.", fallbackNumber: redial.number)
+                return
+            }
         }
         guard relay.isPaired, relay.status == .connected, relay.canDial else { return }
         if redial.requiresIdle, relay.phoneCall != nil {
@@ -470,12 +560,12 @@ struct EzcallApp: App {
         if relay.audioMode == .twoWay, RelayMicrophonePermission.current == .undetermined,
            UIApplication.shared.applicationState != .active { return }
         pendingRedial = nil
-        defaultCallNumber = nil
-        relay.dial(redial.number)
+        relay.dial(redial.number, prefersSystemUI: redial.fromDefaultCalling)
     }
 
-    private func showRedialFailure(_ message: String) {
+    private func showRedialFailure(_ message: String, fallbackNumber: String? = nil) {
         redialError = message
+        defaultCallNumber = fallbackNumber
         showRedialError = true
     }
 
@@ -542,7 +632,7 @@ struct EzcallApp: App {
                 .id(searchListID)
         case .messages:
             NavigationStack(path: $messagePath) {
-                MessagesView(relay: relay, composing: $composingMessage, composerDismissed: openSiriDestinationIfReady,
+                MessagesView(relay: relay, composing: $composingMessage,
                              showCalls: inSidebar ? nil : { tab = lastCallTab })
                     .homeActions(settings: openSettings)
             }

@@ -1,5 +1,16 @@
 import Contacts
 import SwiftUI
+
+private struct SMSForwardActionKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openSMSForward: ((String) -> Void)? {
+        get { self[SMSForwardActionKey.self] }
+        set { self[SMSForwardActionKey.self] = newValue }
+    }
+}
 import UIKit
 import UniformTypeIdentifiers
 
@@ -17,7 +28,6 @@ struct MessagesView: View {
     @State private var filter = "inbox"
     @State private var deletingAddress: String?
 
-    let composerDismissed: () -> Void
     let showCalls: (() -> Void)?
     @FocusState private var searching: Bool
 
@@ -138,9 +148,6 @@ struct MessagesView: View {
                 }
             }
         }
-        .sheet(isPresented: $composing, onDismiss: composerDismissed) {
-            NavigationStack { NewMessageView(relay: relay) }
-        }
         .refreshable { await relay.refresh() }
     }
 
@@ -254,11 +261,7 @@ struct ConversationView: View {
     @State private var confirmRetry = false
     @State private var confirmBlock = false
     @State private var deleting: String?
-    @State private var forward: ForwardDraft?
-    private struct ForwardDraft: Identifiable {
-        let id = UUID()
-        let text: String
-    }
+    @Environment(\.openSMSForward) private var openSMSForward
     @State private var scrollPosition: String?
 
     init(relay: RelayController, address: String, messageID: String? = nil) {
@@ -403,9 +406,6 @@ struct ConversationView: View {
         .onChange(of: threadIDs) { [threadIDs] current in
             if !blocked { relay.markSMS(current.subtracting(threadIDs), read: true, manual: false) }
         }
-        .sheet(item: $forward) { draft in
-            NavigationStack { NewMessageView(relay: relay, initialText: draft.text) }
-        }
         .confirmationDialog("Delete from This iPhone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible) {
@@ -512,7 +512,7 @@ struct ConversationView: View {
                         if let code = SMSCode.extract(row.body) { copyCode(code) }
                         else { UIPasteboard.general.string = row.body }
                     } label: { Label("Copy", systemImage: "doc.on.doc") }
-                    Button { forward = ForwardDraft(text: row.body) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
+                    Button { openSMSForward?(row.body) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
                     if !row.pending {
                         if let sms = relay.data.messages.first(where: { $0.id == row.id }), row.received {
                             let unread = relay.data.unread(sms)
@@ -626,11 +626,17 @@ private struct BubbleShape: Shape {
 @MainActor
 struct NewMessageView: View {
     @ObservedObject var relay: RelayController
-    var initialText = ""
     @Environment(\.dismiss) private var dismiss
-    @State private var recipient = ""
+    @State private var recipient: String
     @State private var choosing = false
     @FocusState private var recipientFocused: Bool
+    let initialText: String
+
+    init(relay: RelayController, initialText: String = "", initialRecipient: String = "") {
+        self.relay = relay
+        self.initialText = initialText
+        _recipient = State(initialValue: initialRecipient)
+    }
 
     private struct Suggestion: Identifiable {
         let id: String
@@ -692,7 +698,7 @@ struct NewMessageView: View {
                 }
             }
         }
-        .onAppear { recipientFocused = true }
+        .onAppear { recipientFocused = recipient.isEmpty }
     }
 
     private var recipientField: some View {

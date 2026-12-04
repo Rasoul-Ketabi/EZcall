@@ -2,9 +2,19 @@ import Foundation
 
 enum DialLink {
     static func number(from url: URL) -> String? {
-        guard url.scheme?.lowercased() == "tel", url.absoluteString.utf8.count <= 256,
-              let value = url.absoluteString.dropFirst(4).removingPercentEncoding else { return nil }
-        return number(from: value)
+        value(from: url, scheme: "tel").flatMap(number(from:))
+    }
+
+    static func messageRecipient(from url: URL) -> String? {
+        guard let value = value(from: url, scheme: "im") else { return nil }
+        if let number = number(from: value) { return number }
+        let email = #"\A[A-Za-z0-9_+%-]+(?:\.[A-Za-z0-9_+%-]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\z"#
+        return value.range(of: email, options: .regularExpression) == nil ? nil : value
+    }
+
+    private static func value(from url: URL, scheme: String) -> String? {
+        guard url.scheme?.lowercased() == scheme, url.absoluteString.utf8.count <= 256 else { return nil }
+        return url.absoluteString.dropFirst(scheme.count + 1).removingPercentEncoding
     }
 
     static func number(from value: String) -> String? {

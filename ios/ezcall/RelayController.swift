@@ -327,7 +327,7 @@ final class RelayController: NSObject, ObservableObject {
     }
     @Published private(set) var connectionPaused = UserDefaults.standard.bool(forKey: "ezcall.connectionPaused")
     @Published private(set) var canDial = false
-    @Published private(set) var handsetDial: (number: String, sim: Int?)?
+    @Published private(set) var handsetDial: (number: String, sim: Int?, prefersSystemUI: Bool)?
 
     var needsHandsetAudioWarning: Bool {
         audioMode != .twoWay && !UserDefaults.standard.bool(forKey: Self.handsetAudioWarningKey)
@@ -338,7 +338,7 @@ final class RelayController: NSObject, ObservableObject {
         handsetDial = nil
         guard continueCall else { return }
         UserDefaults.standard.set(true, forKey: Self.handsetAudioWarningKey)
-        dial(request.number, sim: request.sim)
+        dial(request.number, sim: request.sim, prefersSystemUI: request.prefersSystemUI)
     }
     @Published private(set) var audioMode = AudioMode.off
     @Published private(set) var callAudioActive = false
@@ -423,6 +423,7 @@ final class RelayController: NSObject, ObservableObject {
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var requestingOutgoingMicrophone = false
     private var outgoingCallIDs = Set<UUID>()
+    private(set) var systemCallUIIDs = Set<UUID>()
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
     private var audioChannel: CBCharacteristic?
     private var pendingAudioWrites: [(packet: Data, readyAt: ContinuousClock.Instant, expires: ContinuousClock.Instant)] = []
@@ -837,7 +838,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     /// Places a call on Android's SIM through the iOS call interface.
-    func dial(_ number: String, sim: Int? = nil) {
+    func dial(_ number: String, sim: Int? = nil, prefersSystemUI: Bool = false) {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, phoneCall == nil, !requestingOutgoingMicrophone else { return }
         guard !CarrierEntry.isCode(trimmed) else {
@@ -850,7 +851,7 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         if needsHandsetAudioWarning {
-            if handsetDial == nil { handsetDial = (trimmed, sim) }
+            if handsetDial == nil { handsetDial = (trimmed, sim, prefersSystemUI) }
             return
         }
         if audioMode == .twoWay, RelayMicrophonePermission.current == .undetermined,
@@ -859,7 +860,7 @@ final class RelayController: NSObject, ObservableObject {
             requestMicrophone { [weak self] in
                 guard let self else { return }
                 self.requestingOutgoingMicrophone = false
-                if self.microphone == .granted { self.dial(trimmed, sim: sim) }
+                if self.microphone == .granted { self.dial(trimmed, sim: sim, prefersSystemUI: prefersSystemUI) }
                 else { self.report(Self.outgoingMicrophoneRequired) }
             }
             return
@@ -867,6 +868,7 @@ final class RelayController: NSObject, ObservableObject {
         if let message = outgoingAudioProblem { report(message); return }
         let id = UUID()
         outgoingCallIDs.insert(id)
+        if prefersSystemUI { systemCallUIIDs.insert(id) }
         prepareOutgoingDial(id, number: trimmed, sim: sim)
         requestOutgoingCall(id, number: trimmed)
     }
@@ -1239,7 +1241,7 @@ final class RelayController: NSObject, ObservableObject {
             let canNotify = alerts == .authorized || alerts == .provisional || alerts == .ephemeral
             if needsHandsetAudioWarning && (appIsActive || canNotify) {
                 if handsetDial == nil {
-                    handsetDial = (number, nil)
+                    handsetDial = (number, nil, true)
                     if !appIsActive {
                         alert(ezText("Open EasyCall to continue this call using the Android phone for audio."),
                               title: ezText("Call Audio Unavailable"), id: "handset-audio-warning")
@@ -1248,6 +1250,7 @@ final class RelayController: NSObject, ObservableObject {
                 return false
             }
             if let message = outgoingAudioProblem { report(message); return false }
+            systemCallUIIDs.insert(id)
             prepareOutgoingDial(id, number: number)
         }
         guard outgoingDial?.id == id, outgoingDial?.sent == false, phoneCall?.id == id else { return false }
@@ -1274,7 +1277,9 @@ final class RelayController: NSObject, ObservableObject {
 
     func phoneCallEnded(_ id: UUID) {
         // CallKit can end its presentation while the Android SIM call is still live.
-        guard phoneCall?.id == id, outgoingDial?.id != id else { return }
+        guard outgoingDial?.id != id else { return }
+        systemCallUIIDs.remove(id)
+        guard phoneCall?.id == id else { return }
         phoneCall = nil
         let callID = id.uuidString.lowercased()
         if activeCall?.id == callID, activeCall?.call_control == false { return }
