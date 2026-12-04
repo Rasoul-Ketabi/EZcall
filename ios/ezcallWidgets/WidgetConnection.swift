@@ -215,6 +215,12 @@ enum WidgetConnection {
             if snapshot.needsWidgetReload(since: previous) {
                 WidgetCenter.shared.reloadTimelines(ofKind: kind)
             }
+            if #available(iOS 17, *) {
+                for tool in PhoneToolDestination.standaloneSwitches
+                    where previous?.pairingID != snapshot.pairingID || tool.switchValue(in: previousStatus) != tool.switchValue(in: state) {
+                    WidgetCenter.shared.reloadTimelines(ofKind: tool.homeWidgetKind)
+                }
+            }
             if #available(iOS 18, *), previousStatus?.hotspotEnabled != state.hotspotEnabled {
                 ControlCenter.shared.reloadControls(ofKind: hotspotControlKind)
             }

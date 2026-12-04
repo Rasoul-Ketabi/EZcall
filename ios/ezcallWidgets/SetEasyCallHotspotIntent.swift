@@ -38,7 +38,7 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     private func apply() async throws {
         let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         guard let destination = PhoneToolDestination(rawValue: tool),
-              PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
+              PhoneToolDestination.standaloneSwitches.contains(destination) else { throw unavailable }
 
         #if EZCALL_WIDGET
         throw unavailable

@@ -21,6 +21,9 @@ private struct EzcallWidgetBundle<HomeWidget: Widget>: WidgetBundle {
         if #available(iOS 16.2, *) {
             RelayStatusWidget()
         }
+        if #available(iOS 17, *) {
+            StandalonePhoneTools().body
+        }
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
             AndroidBatteryControl()
@@ -44,12 +47,96 @@ private protocol PhoneToolControlTarget {
 private enum PhoneToolTarget {
     enum Overview: PhoneToolControlTarget { static let tool = PhoneToolDestination.overview }
     enum Internet: PhoneToolControlTarget { static let tool = PhoneToolDestination.internet }
+    enum WiFi: PhoneToolControlTarget { static let tool = PhoneToolDestination.wifi }
+    enum Hotspot: PhoneToolControlTarget { static let tool = PhoneToolDestination.hotspot }
     enum MobileNetwork: PhoneToolControlTarget { static let tool = PhoneToolDestination.mobileNetwork }
     enum BluetoothTethering: PhoneToolControlTarget { static let tool = PhoneToolDestination.bluetoothTethering }
     enum Airplane: PhoneToolControlTarget { static let tool = PhoneToolDestination.airplane }
     enum Find: PhoneToolControlTarget { static let tool = PhoneToolDestination.find }
     enum Ringer: PhoneToolControlTarget { static let tool = PhoneToolDestination.ringer }
     enum Carrier: PhoneToolControlTarget { static let tool = PhoneToolDestination.carrier }
+}
+
+@available(iOS 17, *)
+private struct StandalonePhoneTools: WidgetBundle {
+    var body: some Widget {
+        PhoneToolHomeWidget<PhoneToolTarget.WiFi>()
+        PhoneToolHomeWidget<PhoneToolTarget.MobileNetwork>()
+        PhoneToolHomeWidget<PhoneToolTarget.Hotspot>()
+        PhoneToolHomeWidget<PhoneToolTarget.BluetoothTethering>()
+        PhoneToolHomeWidget<PhoneToolTarget.Internet>()
+        PhoneToolHomeWidget<PhoneToolTarget.Airplane>()
+        PhoneToolHomeWidget<PhoneToolTarget.Ringer>()
+        PhoneToolHomeWidget<PhoneToolTarget.Find>()
+    }
+}
+
+@available(iOS 17, *)
+private struct PhoneToolHomeWidget<Target: PhoneToolControlTarget>: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: Target.tool.homeWidgetKind, provider: ShortcutProvider()) { entry in
+            PhoneToolHomeView(tool: Target.tool, snapshot: entry.snapshot)
+        }
+        .configurationDisplayName(Text(String(localized: Target.tool.title)))
+        .description("Control the sending phone from your Home Screen.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+@available(iOS 17, *)
+private struct PhoneToolHomeView: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+    let tool: PhoneToolDestination
+    let snapshot: WidgetConnection.Snapshot?
+
+    var body: some View {
+        let value = tool.switchValue(in: snapshot?.status)
+        Group {
+            if let value, let pairingID = snapshot?.pairingID {
+                Button(intent: SetWidgetPhoneToolIntent(tool, enabled: !value, pairingID: pairingID)) {
+                    tile(value)
+                        .invalidatableContent()
+                }
+                .buttonStyle(.plain)
+            } else {
+                tile(value)
+            }
+        }
+        .containerBackground(for: .widget) {
+            if value == true && renderingMode == .fullColor {
+                Color(uiColor: .systemBlue).opacity(0.16)
+            } else {
+                Color(uiColor: .secondarySystemGroupedBackground)
+            }
+        }
+        .widgetURL(WidgetDestination.status.url)
+    }
+
+    private func tile(_ value: Bool?) -> some View {
+        let symbol = switch tool {
+        case .wifi where value == false: "wifi.slash"
+        case .hotspot: PhoneToolDestination.hotspotSymbol(enabled: value == true)
+        case .ringer where value == false: "bell.slash"
+        default: tool.symbol
+        }
+        let title = Text(String(localized: tool.title))
+        let state = value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable")
+        return VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: symbol)
+                .font(.title2.weight(.semibold))
+                .widgetAccentable()
+                .accessibilityHidden(true)
+            Spacer(minLength: 4)
+            title.font(.headline).lineLimit(2)
+            state.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        }
+        .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(state)
+    }
 }
 
 @available(iOS 18, *)

@@ -213,7 +213,7 @@ for control in [homePhoneControl, hotspotControl, controlCenterSwitch] {
     expect(control, "IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication")
 }
 expect(hotspotControl, "RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)")
-expectOrder(homePhoneControl, "PhoneToolDestination.homeWidgetSwitches.contains(destination)",
+expectOrder(homePhoneControl, "PhoneToolDestination.standaloneSwitches.contains(destination)",
             "try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)")
 let widgetPhoneAction = method(relay, "func applyWidgetPhoneTool(")
 expectOrder(widgetPhoneAction, "defer { publishRelayStatus() }",

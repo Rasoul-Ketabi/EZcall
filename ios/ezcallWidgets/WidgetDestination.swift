@@ -13,9 +13,11 @@ enum PhoneToolDestination: String, Identifiable {
 
     var id: String { rawValue }
     var kind: String { "ezcall.phone-tools.\(rawValue)" }
+    var homeWidgetKind: String { "\(kind).home" }
 
     static let switches: [Self] = [.internet, .mobileNetwork, .bluetoothTethering, .airplane, .find, .ringer]
     static let homeWidgetSwitches: [Self] = [.hotspot, .bluetoothTethering, .ringer, .find, .airplane]
+    static let standaloneSwitches: [Self] = [.wifi] + homeWidgetSwitches + [.mobileNetwork, .internet]
     static func hotspotSymbol(enabled: Bool) -> String { enabled ? "personalhotspot" : "personalhotspot.slash" }
 
     func switchValue(in state: RelayLiveState?) -> Bool? {
