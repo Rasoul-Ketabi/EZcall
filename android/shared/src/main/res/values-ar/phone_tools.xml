@@ -58,9 +58,7 @@
     <string name="ez_tools_alarm_muted">ارفع مستوى صوت التنبيه على الهاتف المُرسِل.</string>
     <string name="ez_tools_alarm_dnd">قد يمنع وضع عدم الإزعاج تشغيل الصوت.</string>
     <string name="ez_tools_unconfirmed">تعذّر تأكيد النتيجة. تحقّق من الهاتف المُرسِل قبل إعادة المحاولة.</string>
-    <string name="s_tools_allow">أدوات الهاتف</string>
     <string name="s_tools_allow_detail">اسمح للجهاز المُستقبِل المقترن بإرسال رموز شركة الاتصالات وتشغيل التنبيه وتغيير وضع الرنين.</string>
-    <string name="s_radios_allow">الشبكة</string>
     <string name="s_radios_allow_detail">شارك حالة الشريحة والإشارة. اسمح للجهاز المُستقبِل المقترن بتغيير شريحة البيانات والشبكة المفضلة ومشاركة الاتصال عبر بلوتوث ووضع الطيران.</string>
     <string name="s_tools_permissions">أذونات الهاتف</string>
     <string name="s_tools_permissions_detail">اسمح بالوصول إلى حالة الشريحة ورموز شركة الاتصالات للأدوات التي فعّلتها.</string>

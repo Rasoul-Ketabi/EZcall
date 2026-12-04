@@ -16,7 +16,7 @@ import android.os.Build
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
-import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import androidx.annotation.RequiresApi
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -77,8 +77,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                         owner = start(output, attempt, mode == AudioBridge.MODE_REDIRECT, trial?.first, fastCapture)
                     }
                     AudioBridge.STOP -> {
-                        require(payload.isEmpty())
-                        owner?.let(::stop)
+                        val restore = AudioBridge.stopRestoresHandset(payload)
+                        synchronized(this) {
+                            owner?.let(::stop)
+                            if (restore && media == null) handset.resumeHandset()
+                        }
                         owner = null
                     }
                     AudioBridge.RECEIVER_READY -> {
@@ -113,7 +116,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     }
                     AudioBridge.SHUTDOWN -> {
                         log("Shutdown requested")
-                        synchronized(this) { media?.close() }
+                        synchronized(this) {
+                            media?.close()
+                            handset.resumeHandset()
+                        }
                         SenderRadioTools.restorePendingAirplane()
                         exitProcess(0)
                     }
@@ -266,8 +272,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     synchronized(this@CallAudioServer) {
                         if (readiness == next) {
                             if (fastCapture && (!handset.microphoneMuted() || !handset.playbackMuted())) {
-                                mediaFailed(AudioBridge.HANDSET_ISOLATION_FAILED, HandsetIsolationException())
-                                return@synchronized
+                                val isolation = runCatching { handset.keepSilentUntilIdle() }
+                                if (isolation.isFailure) {
+                                    mediaFailed(AudioBridge.HANDSET_ISOLATION_FAILED, checkNotNull(isolation.exceptionOrNull()))
+                                    return@synchronized
+                                }
                             }
                             val actualMode = probeMode()
                             val reason = when {
@@ -732,23 +741,28 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private var micMutedByRelay = false
         private var idleCheck: ScheduledFuture<*>? = null
 
+        @Suppress("DEPRECATION") // The helper observes carrier call state independently of Wi-Fi routing.
         fun keepSilentUntilIdle() = runCatching {
-            val telecom = checkNotNull(AudioProcessContext.context.getSystemService(TelecomManager::class.java))
-            check(telecom.isInCall) { "Couldn't verify the active telephony call" }
+            val telephony = checkNotNull(AudioProcessContext.context.getSystemService(TelephonyManager::class.java))
+            check(telephony.callState != TelephonyManager.CALL_STATE_IDLE) { "The cellular call already ended" }
             if (idleCheck == null) {
                 idleCheck = routeChecks.scheduleWithFixedDelay({
                     synchronized(this@CallAudioServer) {
-                        if (runCatching { !telecom.isInCall }.getOrDefault(false)) {
-                            idleCheck?.cancel(false)
-                            idleCheck = null
-                            restore()
+                        if (runCatching { telephony.callState == TelephonyManager.CALL_STATE_IDLE }.getOrDefault(false)) {
+                            resumeHandset()
                         }
                     }
                 }, 400, 400, TimeUnit.MILLISECONDS)
             }
             silence(muteMic = true)
-            check(playbackMuted()) { "Couldn't verify handset call playback was muted" }
+            check(microphoneMuted() && playbackMuted()) { "Couldn't verify handset call audio was isolated" }
         }.getOrElse { throw HandsetIsolationException(it) }
+
+        fun resumeHandset() {
+            idleCheck?.cancel(false)
+            idleCheck = null
+            restore()
+        }
 
         fun activate(redirect: Boolean): Int {
             val manager = checkNotNull(audio)

@@ -321,7 +321,6 @@ internal class RelayService : Service() {
                 transport?.setAudioActive(false)
                 if (reason == AudioBridge.HANDSET_ISOLATION_FAILED) {
                     sendAudioState(callId, reason)
-                    owner.claim?.takeIf { it.call == callId }?.let { hangUp(callId, it.receiver) }
                     return@post
                 }
                 if ((restart || failed) && canRetryAudio(callId)) {
@@ -599,7 +598,6 @@ internal class RelayService : Service() {
 
     private fun callAudioControl(connected: Boolean) = call?.takeIf {
         connected && handsetAudioCall != it.id && Feature.CONTROL.active(this) &&
-            !(owner.claim?.call == it.id && transport?.supportsLanPcm() == true) &&
             supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
             it.canShowHandsetAudio(relayedCall?.takeIf { id -> owner.claim?.call == id }, legacyRinging = !usingNativeCalls)
     }
@@ -1774,7 +1772,10 @@ internal class RelayService : Service() {
         clearAudioRetry()
         closeLanAudio()
         if (audioCall == null) {
-            if (!restart) lastAudioOffer?.let { sendAudioState(it.call, reason) }
+            if (!restart) {
+                lastAudioOffer?.let { sendAudioState(it.call, reason) }
+                callAudio?.end()
+            }
             return
         }
         restartAudioAfterStop = restart
@@ -1783,7 +1784,7 @@ internal class RelayService : Service() {
         audioReadiness = 0
         audioCommitted = false
         transport?.setAudioActive(false)
-        callAudio?.end(reason)
+        callAudio?.end(reason, restoreHandset = !restart)
     }
 
     private fun releaseCallSetupWakeLock() {

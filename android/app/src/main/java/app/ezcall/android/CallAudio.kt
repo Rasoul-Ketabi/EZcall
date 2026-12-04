@@ -108,7 +108,9 @@ internal class CallAudio(private val context: Context, private val events: Event
         }
     }
 
-    fun end(reason: String? = null) = post { endStream(reason) }
+    fun end(reason: String? = null, restoreHandset: Boolean = true) = post {
+        endStream(reason, restoreHandset = restoreHandset)
+    }
 
     fun setReceiverReady(readiness: Int) = post {
         val current = link ?: return@post
@@ -153,7 +155,7 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun close() {
         post {
-            endStream(null)
+            endStream(null, restoreHandset = true)
             link?.let(::drop)
         }
         control.shutdown()
@@ -273,12 +275,14 @@ internal class CallAudio(private val context: Context, private val events: Event
         return true
     }
 
-    private fun endStream(reason: String?, routeFailed: Boolean = false) {
-        val current = stream ?: return
+    private fun endStream(reason: String?, routeFailed: Boolean = false, restoreHandset: Boolean = false) {
+        val current = stream
         stream = null
-        link?.let {
-            runCatching { AudioBridge.write(it.output, AudioBridge.STOP) }
+        if (current != null || restoreHandset) link?.let {
+            val payload = if (restoreHandset) byteArrayOf(AudioBridge.RESTORE_HANDSET) else ByteArray(0)
+            runCatching { AudioBridge.write(it.output, AudioBridge.STOP, payload) }
         }
+        if (current == null) return
         synchronized(current) {
             current.open = false
             current.encoder?.release()
