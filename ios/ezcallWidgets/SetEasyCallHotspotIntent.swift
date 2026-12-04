@@ -1,4 +1,5 @@
 import AppIntents
+import CoreFoundation
 
 struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
     let localizedStringResource: LocalizedStringResource
@@ -15,27 +16,41 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     @Parameter(title: "Phone tool")
     var tool: String
 
+    @Parameter(title: "On")
+    var enabled: Bool
+
+    @Parameter(title: "Linked Android")
+    var pairingID: String
+
     init() {}
-    init(_ destination: PhoneToolDestination) {
+    init(_ destination: PhoneToolDestination, enabled: Bool, pairingID: String) {
         tool = destination.rawValue
+        self.enabled = enabled
+        self.pairingID = pairingID
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        try await setPhoneTool()
-        return .result()
-    }
-
-    @MainActor
-    private func setPhoneTool() async throws {
         let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
-        #if EZCALL_WIDGET
-        throw unavailable
-        #else
         guard let destination = PhoneToolDestination(rawValue: tool),
               PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
-        try await RelayController.shared.setPhoneToolFromControl(destination, enabled: nil)
+
+        #if !EZCALL_WIDGET
+        RelayController.shared.start()
+        RelayController.shared.protectedDataBecameAvailable()
         #endif
+        guard let activePairing = WidgetConnection.current?.pairingID,
+              pairingID.isEmpty || pairingID == activePairing else { return .result() }
+        _ = try WidgetConnection.updatePhoneRequests(for: activePairing) {
+            $0.enqueue(destination.rawValue, enabled: enabled)
+        }
+        #if EZCALL_WIDGET
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             WidgetConnection.phoneRequestsChanged, nil, nil, true)
+        #else
+        RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)
+        #endif
+        return .result()
     }
 }
 

@@ -1,6 +1,21 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Applying change": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در حال اعمال تغییر" } }
+      }
+    },
+    "Change unconfirmed": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "تغییر تأیید نشد" } }
+      }
+    },
+    "Waiting for Android": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "در انتظار اتصال به اندروید" } }
+      }
+    },
     "Call": {
       "extractionState": "manual",
       "localizations": {

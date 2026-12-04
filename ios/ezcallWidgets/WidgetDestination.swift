@@ -15,7 +15,7 @@ enum PhoneToolDestination: String, Identifiable {
     var kind: String { "ezcall.phone-tools.\(rawValue)" }
 
     static let switches: [Self] = [.internet, .mobileNetwork, .bluetoothTethering, .airplane, .find, .ringer]
-    static let homeWidgetSwitches: [Self] = [.hotspot, .ringer, .find, .airplane]
+    static let homeWidgetSwitches: [Self] = [.hotspot, .bluetoothTethering, .ringer, .find, .airplane]
 
     func switchValue(in state: RelayLiveState?) -> Bool? {
         let controls = state?.phoneControls

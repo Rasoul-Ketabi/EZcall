@@ -198,6 +198,7 @@ private struct ShortcutEntry: TimelineEntry {
     var appearance = SmallWidgetAppearance.status
     var call: WidgetConnection.History.Record? = nil
     var message: WidgetConnection.History.Record? = nil
+    var phoneRequests: [String: WidgetConnection.PhoneRequests.Request] = [:]
 
     static let preview = WidgetConnection.Snapshot(
         status: RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
@@ -237,6 +238,7 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
         guard context.family != .systemSmall else {
             return Timeline(entries: [entry], policy: .never)
         }
+        entry.phoneRequests = WidgetConnection.phoneRequests(for: entry.snapshot?.pairingID)?.requests ?? [:]
         let nextCheck = entry.date.addingTimeInterval(30 * 60)
         guard WidgetConnection.allowsPreviews(await UNUserNotificationCenter.current().notificationSettings()) else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
@@ -244,7 +246,8 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
         guard let history = WidgetConnection.history else {
             return Timeline(entries: [entry], policy: .never)
         }
-        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance)
+        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance,
+                                     phoneRequests: entry.phoneRequests)
         let position = configuration.historyPosition.index
         entry.call = history.record(at: position, in: .calls)
         entry.message = history.record(at: position, in: .messages)
@@ -365,7 +368,7 @@ private struct CallsMessagesWidgetView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                phoneTools(size: 44, state: state)
+                phoneTools(size: 36, state: state)
             }
             .font(.caption.weight(.semibold))
         } else {
@@ -400,6 +403,7 @@ private struct CallsMessagesWidgetView: View {
     private func statusLink(_ state: RelayLiveState?) -> some View {
         if supportsLinks {
             Link(destination: WidgetDestination.status.url) { connectionTitle(state) }
+                .buttonStyle(.plain)
         } else {
             connectionTitle(state)
         }
@@ -407,7 +411,9 @@ private struct CallsMessagesWidgetView: View {
 
     private func connectionTitle(_ state: RelayLiveState?) -> some View {
         Group {
-            if let state {
+            if state?.isConnected != true, entry.phoneRequests.values.contains(where: { !$0.failed }) {
+                Label("Waiting for Android", systemImage: "hourglass")
+            } else if let state {
                 RelayStatusBadge(state: state).connection
             } else if isLarge {
                 Label("Status Unavailable", systemImage: "questionmark.circle")
@@ -433,21 +439,40 @@ private struct CallsMessagesWidgetView: View {
     @ViewBuilder
     private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
         let label = Text(String(localized: tool.title))
+        let request = entry.phoneRequests[tool.rawValue]
         if #available(iOS 17, *) {
-            Toggle(isOn: value == true, intent: SetWidgetPhoneToolIntent(tool)) {
+            let pairingID = entry.snapshot?.pairingID ?? ""
+            let lastValue = value ?? entry.snapshot?.lastPhoneValues?[tool.rawValue]
+            let target = request.flatMap { $0.failed ? nil : $0.enabled } ?? (lastValue != true)
+            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID)) {
                 phoneToolIcon(tool, value: value, size: size)
+                    .overlay(alignment: .topTrailing) {
+                        if let request {
+                            Image(systemName: request.failed ? "exclamationmark.circle.fill" : "hourglass")
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(3)
+                                .background(.regularMaterial, in: Circle())
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .invalidatableContent()
             }
-            .toggleStyle(.button)
-            .buttonBorderShape(.circle)
-            .controlSize(.mini)
+            .buttonStyle(.plain)
             .accessibilityLabel(label)
-            .accessibilityValue(value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable"))
+            .accessibilityValue(phoneToolStatus(request, value: value))
         } else {
             phoneToolIcon(tool, value: nil, size: size)
                 .accessibilityLabel(label)
                 .accessibilityValue(Text("Unavailable"))
         }
+    }
+
+    private func phoneToolStatus(_ request: WidgetConnection.PhoneRequests.Request?, value: Bool?) -> Text {
+        if let request {
+            if request.failed { return Text("Change unconfirmed") }
+            return entry.snapshot?.status.isConnected == true ? Text("Applying change") : Text("Waiting for Android")
+        }
+        return value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable")
     }
 
     @ViewBuilder
@@ -576,7 +601,10 @@ private struct CallsMessagesWidgetView: View {
     private func callCard(_ record: WidgetConnection.History.Record) -> some View {
         card {
             HStack(spacing: isLarge ? 12 : 6) {
-                recordSummary(record, detail: Text(LocalizedStringKey(record.detail)), section: .calls)
+                Link(destination: WidgetDestination.calls.url) {
+                    recordSummary(record, detail: Text(LocalizedStringKey(record.detail)), section: .calls)
+                        .contentShape(Rectangle())
+                }
                 VStack(spacing: 4) {
                     callAction(.calls, record: record)
                     callAction(.messages, record: record)
