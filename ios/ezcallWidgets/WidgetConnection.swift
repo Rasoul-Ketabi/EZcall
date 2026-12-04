@@ -29,6 +29,7 @@ enum WidgetConnection {
             previous?.status.isConnected != status.isConnected ||
             previous?.status.batteryPercent != status.batteryPercent ||
             previous?.status.hotspotEnabled != status.hotspotEnabled ||
+            previous?.status.wifiEnabled != status.wifiEnabled ||
             previous?.status.internetEnabled != status.internetEnabled ||
             previous?.status.signalLevels != status.signalLevels ||
             previous?.status.phoneControls != status.phoneControls ||
@@ -221,7 +222,7 @@ enum WidgetConnection {
                 ControlCenter.shared.reloadControls(ofKind: PhoneToolDestination.power.kind)
             }
             if #available(iOS 18, *) {
-                for tool in PhoneToolDestination.switches where tool.switchValue(in: previousStatus) != tool.switchValue(in: state) {
+                for tool in [.wifi] + PhoneToolDestination.switches where tool.switchValue(in: previousStatus) != tool.switchValue(in: state) {
                     ControlCenter.shared.reloadControls(ofKind: tool.kind)
                 }
             }

@@ -544,6 +544,7 @@ final class RelayController: NSObject, ObservableObject {
                               batteryPercent: senderStatus?.batteryPercent,
                               internetEnabled: senderStatus?.internetSharingEnabled,
                               hotspotEnabled: senderStatus?.hotspotEnabled,
+                              wifiEnabled: senderStatus?.wifiEnabled,
                               cellularSignals: senderStatus?.cellularSignals, phoneControls: senderStatus?.phoneControls,
                               callTransport: includeCallTransport ? audioCallID.flatMap { callTransport(for: $0) } : nil)
     }

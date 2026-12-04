@@ -9,7 +9,7 @@ enum WidgetDestination: String {
 }
 
 enum PhoneToolDestination: String, Identifiable {
-    case overview, power, internet, hotspot, mobileNetwork, bluetoothTethering, airplane, find, ringer, carrier
+    case overview, power, internet, hotspot, wifi, mobileNetwork, bluetoothTethering, airplane, find, ringer, carrier
 
     var id: String { rawValue }
     var kind: String { "ezcall.phone-tools.\(rawValue)" }
@@ -23,6 +23,7 @@ enum PhoneToolDestination: String, Identifiable {
         switch self {
         case .internet: return controls?.internet
         case .hotspot: return state?.hotspotEnabled
+        case .wifi: return state?.wifiEnabled
         case .mobileNetwork: return controls?.mobileData
         case .bluetoothTethering: return controls?.bluetoothTethering
         case .airplane: return controls?.airplane
@@ -38,6 +39,7 @@ enum PhoneToolDestination: String, Identifiable {
         case .power: "Android Battery"
         case .internet: "Enable Internet"
         case .hotspot: "Hotspot"
+        case .wifi: "Sending Phone Wi-Fi"
         case .mobileNetwork: "Mobile data"
         case .bluetoothTethering: "Bluetooth tethering"
         case .airplane: "Airplane mode"
@@ -52,6 +54,7 @@ enum PhoneToolDestination: String, Identifiable {
         case .overview: "iphone"
         case .power: "battery.75percent"
         case .internet, .hotspot: "personalhotspot"
+        case .wifi: "wifi"
         case .mobileNetwork: "antenna.radiowaves.left.and.right"
         case .bluetoothTethering: "point.3.connected.trianglepath.dotted"
         case .airplane: "airplane"

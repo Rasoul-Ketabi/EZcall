@@ -86,6 +86,7 @@ struct RelayStatusWidget: Widget {
             HStack(alignment: .top, spacing: 8) {
                 metric("Internet", value: switchLabel(state.internetEnabled))
                 metric("Mobile data", value: switchLabel(state.phoneControls?.mobileData))
+                metric("Wi-Fi", value: switchLabel(state.wifiEnabled))
                 metric("Hotspot", value: switchLabel(state.hotspotEnabled))
                 metric("iPhone Bluetooth", value: switchLabel(bluetoothPower(state.bluetooth)))
             }

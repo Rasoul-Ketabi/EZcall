@@ -111,13 +111,21 @@ struct PhoneToolsView: View {
 
     private var busy: Bool { relay.phoneToolPending || relay.networkPending }
     private var status: PhoneToolsStatus? { relay.senderStatus?.phone_tools }
+    private var scrollTarget: PhoneToolDestination? {
+        switch focus {
+        case .overview: nil
+        case .power, .internet: focus
+        case .wifi: relay.status == .connected ? focus : nil
+        default: status == nil ? nil : focus
+        }
+    }
 
     var body: some View {
         ScrollViewReader { reader in
             Form {
                 powerSection
                 internetSection
-                if relay.status == .connected { wifiSection }
+                if relay.status == .connected { wifiSection.id(PhoneToolDestination.wifi) }
                 if relay.phoneToolPending || relay.phoneToolResult != nil {
                     Section {
                         if relay.phoneToolPending {
@@ -143,9 +151,8 @@ struct PhoneToolsView: View {
                 }
             }
             .tint(Color.primary)
-            .task(id: status == nil && focus != .power && focus != .internet ? nil : focus) {
-                guard focus != .overview else { return }
-                reader.scrollTo(focus, anchor: .top)
+            .task(id: scrollTarget) {
+                if let scrollTarget { reader.scrollTo(scrollTarget, anchor: .top) }
             }
         }
         .navigationTitle("Phone Tools")

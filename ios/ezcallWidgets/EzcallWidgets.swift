@@ -24,6 +24,7 @@ private struct EzcallWidgetBundle<HomeWidget: Widget>: WidgetBundle {
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
             AndroidBatteryControl()
+            SenderWiFiControl()
             PhoneToolControl<PhoneToolTarget.Overview>()
             PhoneToolSwitch<PhoneToolTarget.Internet>()
             PhoneToolSwitch<PhoneToolTarget.MobileNetwork>()
@@ -118,6 +119,29 @@ private struct AndroidBatteryControl: ControlWidget {
     }
 }
 
+@available(iOS 18, *)
+private struct SenderWiFiControl: ControlWidget {
+    private let tool = PhoneToolDestination.wifi
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: tool.kind, provider: Provider()) { enabled in
+            ControlWidgetButton(action: OpenPhoneToolIntent(tool)) {
+                switch enabled {
+                case true?: Label("Wi-Fi On", systemImage: "wifi")
+                case false?: Label("Wi-Fi Off", systemImage: "wifi.slash")
+                case nil: Label("Unavailable", systemImage: "wifi.exclamationmark")
+                }
+            }
+        }
+        .displayName(tool.title)
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: Bool? { true }
+        func currentValue() async throws -> Bool? { WidgetConnection.snapshot?.wifiEnabled }
+    }
+}
+
 @available(iOS 17, *)
 private struct EzcallWidgets: Widget {
     var body: some WidgetConfiguration {
@@ -202,7 +226,7 @@ private struct ShortcutEntry: TimelineEntry {
 
     static let preview = WidgetConnection.Snapshot(
         status: RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
-                               internetEnabled: true, hotspotEnabled: true, cellularSignals: [4, 2],
+                               internetEnabled: true, hotspotEnabled: true, wifiEnabled: true, cellularSignals: [4, 2],
                                phoneControls: .init(internet: true, mobileData: true, bluetoothTethering: false,
                                                     airplane: false, finding: false, ringer: true)),
         activity: .init(unreadMessages: 3, newCalls: 2)
@@ -356,6 +380,7 @@ private struct CallsMessagesWidgetView: View {
                     statusLink()
                     HStack(spacing: 5) {
                         mobileDataStatus
+                        wifiStatus
                         if let state {
                             if !state.signalLevels.isEmpty { RelaySignalIndicator(state: state) }
                             RelayStatusBadge(state: state).compactBattery
@@ -374,6 +399,7 @@ private struct CallsMessagesWidgetView: View {
                 statusLink()
                 Spacer(minLength: 0)
                 mobileDataStatus
+                wifiStatus
                 if family == .systemSmall { hotspotMark }
                 if isLarge, let enabled = state?.internetEnabled {
                     HStack(spacing: 4) {
@@ -423,6 +449,17 @@ private struct CallsMessagesWidgetView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .accessibilityLabel(Text("Mobile data"))
+                .accessibilityValue(enabled ? Text("On") : Text("Off"))
+        }
+    }
+
+    @ViewBuilder
+    private var wifiStatus: some View {
+        if let enabled = entry.snapshot?.status.wifiEnabled {
+            Image(systemName: enabled ? "wifi" : "wifi.slash")
+                .foregroundStyle(enabled ? Color.primary : Color.secondary)
+                .fixedSize()
+                .accessibilityLabel(Text("Sending Phone Wi-Fi"))
                 .accessibilityValue(enabled ? Text("On") : Text("Off"))
         }
     }
