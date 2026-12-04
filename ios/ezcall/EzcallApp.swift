@@ -451,7 +451,7 @@ struct EzcallApp: App {
                 openDefaultMessageIfReady()
                 openSiriDestinationIfReady()
             }) {
-                NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
+                settingsNavigation
             }
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
                 NavigationStack {
@@ -641,6 +641,13 @@ struct EzcallApp: App {
 
     private func openSettings() {
         settings = true
+    }
+
+    private var settingsNavigation: some View {
+        NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
+            .environment(\.locale, language.locale)
+            .environment(\.layoutDirection, language.direction)
+            .multilineTextAlignment(.leading)
     }
 
     private func openPhoneToolIfReady() {
