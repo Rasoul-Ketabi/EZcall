@@ -193,7 +193,8 @@ expectOrder(networkControl, "let target = enabled ?? !current", "requestSenderNe
 expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)",
             "waitForSenderControl(target) { setting.value(in: senderStatus) }")
 let phoneControl = method(relay, "func setPhoneToolFromControl(")
-expectOrder(phoneControl, "if tool == .hotspot", "setSenderNetworkFromControl(.hotspot, enabled: requestedValue)")
+expectOrder(phoneControl, "if tool == .hotspot",
+            "setSenderNetworkFromControl(.hotspot, enabled: requestedValue, pairingID: pairingID)")
 expectOrder(phoneControl, "try await prepareSenderControl", "let enabled = requestedValue ?? !current")
 expectOrder(phoneControl, "let enabled = requestedValue ?? !current", "usePhoneTool(command)")
 expectOrder(phoneControl, "usePhoneTool(command)", "waitForSenderControl(enabled) { tool.switchValue(in: liveStatusState) }")
