@@ -66,14 +66,7 @@ struct RelayStatusWidget: Widget {
         let badge = RelayStatusBadge(state: state)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                badge.connectionIcon.accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("EasyCall")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    badge.connection.font(.subheadline.weight(.semibold))
-                }
-                .accessibilityElement(children: .combine)
+                Text("EasyCall").font(.subheadline.weight(.semibold))
                 if let transport = state.callTransport {
                     CallTransportIcon(transport: transport)
                         .font(.caption.weight(.semibold))
@@ -82,22 +75,28 @@ struct RelayStatusWidget: Widget {
                 badge.hotspotIcon.accessibilityHidden(true)
                 badge.compactBattery
             }
-            details(state)
+            details(state, extended: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
-    private func details(_ state: RelayLiveState) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if state.showsHotspot {
+    private func details(_ state: RelayLiveState, extended: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                metric("Internet", value: switchLabel(state.internetEnabled))
+                metric("Mobile data", value: switchLabel(state.phoneControls?.mobileData))
                 metric("Hotspot", value: switchLabel(state.hotspotEnabled))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                metric("iPhone Bluetooth", value: switchLabel(bluetoothPower(state.bluetooth)))
             }
-            metric("Internet", value: switchLabel(state.internetEnabled))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            metric("iPhone Bluetooth", value: switchLabel(bluetoothPower(state.bluetooth)))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if extended, let controls = state.phoneControls {
+                HStack(alignment: .top, spacing: 8) {
+                    if let enabled = controls.bluetoothTethering { metric("Bluetooth tethering", value: switchLabel(enabled)) }
+                    if let enabled = controls.airplane { metric("Airplane mode", value: switchLabel(enabled)) }
+                    if let enabled = controls.finding { metric("Find phone", value: switchLabel(enabled)) }
+                    if let enabled = controls.ringer { metric("Ringer", value: switchLabel(enabled)) }
+                }
+            }
         }
     }
 
@@ -108,6 +107,7 @@ struct RelayStatusWidget: Widget {
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

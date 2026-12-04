@@ -1,19 +1,19 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Applying change": {
+    "Open EasyCall": {
       "localizations": {
-        "fa": { "stringUnit": { "state": "translated", "value": "در حال اعمال تغییر" } }
+        "fa": { "stringUnit": { "state": "translated", "value": "باز کردن ایزی‌کال" } }
       }
     },
-    "Change unconfirmed": {
+    "See EasyCall status and open Calls or Messages.": {
       "localizations": {
-        "fa": { "stringUnit": { "state": "translated", "value": "تغییر تأیید نشد" } }
+        "fa": { "stringUnit": { "state": "translated", "value": "وضعیت ایزی‌کال را ببینید و تماس‌ها یا پیام‌ها را باز کنید." } }
       }
     },
-    "Waiting for Android": {
+    "Mobile data": {
       "localizations": {
-        "fa": { "stringUnit": { "state": "translated", "value": "در انتظار اتصال به اندروید" } }
+        "fa": { "stringUnit": { "state": "translated", "value": "اینترنت سیم‌کارت" } }
       }
     },
     "Call": {

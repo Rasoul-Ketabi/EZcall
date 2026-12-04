@@ -211,17 +211,17 @@ for control in [homePhoneControl, hotspotControl, controlCenterSwitch] {
 }
 expect(hotspotControl, "RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)")
 expectOrder(homePhoneControl, "PhoneToolDestination.homeWidgetSwitches.contains(destination)",
-            "WidgetConnection.updatePhoneRequests(for: activePairing)")
-expectOrder(homePhoneControl, "$0.enqueue(destination.rawValue, enabled: enabled)",
-            "RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)")
-let widgetQueue = method(relay, "func processWidgetPhoneRequests(")
-expectOrder(widgetQueue, "handshake == .authenticated", "setPhoneToolFromControl(tool, enabled: request.enabled)")
-expectOrder(widgetQueue, "tool.switchValue(in: liveStatusState) == request.enabled",
-            "$0.finish(tool.rawValue, request: request, failed: !confirmed)")
+            "try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)")
+let widgetAction = method(relay, "func applyWidgetPhoneTool(")
+expectOrder(widgetAction, "defer { publishRelayStatus() }",
+            "try await setPhoneToolFromControl(tool, enabled: enabled, pairingID: pairingID)")
+let prepareControl = method(relay, "private func prepareSenderControl(")
+expectOrder(prepareControl, "handshake == .authenticated", "try verifyWidgetPairing(pairingID)")
 let widgets = try String(contentsOfFile: "ios/ezcallWidgets/EzcallWidgets.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
 let widgetSwitch = method(widgets, "private func phoneTool(")
-expectOrder(widgetSwitch, "if #available(iOS 17, *) {", "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID))")
+expectOrder(widgetSwitch, "if #available(iOS 17, *), let pairingID = entry.snapshot?.pairingID {",
+            "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID))")
 expect(method(widgets, "private var widgetTapURL:"), "if #available(iOS 17, *) { return singleShortcut.map(destination)?.url }")
 expect(method(widgets, "private func statusLink("), "Link(destination: WidgetDestination.status.url)")
 let historyIntent = method(phoneIntents, "struct OpenWidgetHistoryIntent: AppIntent", at: "")

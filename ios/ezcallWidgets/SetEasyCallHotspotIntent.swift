@@ -1,5 +1,4 @@
 import AppIntents
-import CoreFoundation
 
 struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
     let localizedStringResource: LocalizedStringResource
@@ -7,7 +6,7 @@ struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
 
 @available(iOS 17, *)
 struct SetWidgetPhoneToolIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Set Android phone control"
+    static let title: LocalizedStringResource = "Set EasyCall phone control"
     static let isDiscoverable = false
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
@@ -19,7 +18,7 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     @Parameter(title: "On")
     var enabled: Bool
 
-    @Parameter(title: "Linked Android")
+    @Parameter(title: "EasyCall pairing")
     var pairingID: String
 
     init() {}
@@ -31,26 +30,21 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        try await apply()
+        return .result()
+    }
+
+    @MainActor
+    private func apply() async throws {
         let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         guard let destination = PhoneToolDestination(rawValue: tool),
               PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
 
-        #if !EZCALL_WIDGET
-        RelayController.shared.start()
-        RelayController.shared.protectedDataBecameAvailable()
-        #endif
-        guard let activePairing = WidgetConnection.current?.pairingID,
-              pairingID.isEmpty || pairingID == activePairing else { return .result() }
-        _ = try WidgetConnection.updatePhoneRequests(for: activePairing) {
-            $0.enqueue(destination.rawValue, enabled: enabled)
-        }
         #if EZCALL_WIDGET
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             WidgetConnection.phoneRequestsChanged, nil, nil, true)
+        throw unavailable
         #else
-        RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)
+        try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)
         #endif
-        return .result()
     }
 }
 

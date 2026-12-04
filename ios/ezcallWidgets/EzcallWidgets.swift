@@ -87,7 +87,7 @@ private struct PhoneToolSwitch<Target: PhoneToolControlTarget>: ControlWidget {
 
     struct Provider: ControlValueProvider {
         var previewValue: Bool? { false }
-        func currentValue() async throws -> Bool? { Target.tool.switchValue(in: WidgetConnection.snapshot) }
+        func currentValue() async throws -> Bool? { WidgetConnection.phoneValue(Target.tool) }
     }
 }
 
@@ -143,7 +143,7 @@ private struct LegacyEzcallWidgets: Widget {
 private extension WidgetConfiguration {
     func callsMessagesWidget() -> some WidgetConfiguration {
         configurationDisplayName("Calls & Messages")
-            .description("See Android connection, hotspot and battery status, and open Calls or Messages.")
+            .description("See EasyCall status and open Calls or Messages.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
     }
 }
@@ -198,7 +198,6 @@ private struct ShortcutEntry: TimelineEntry {
     var appearance = SmallWidgetAppearance.status
     var call: WidgetConnection.History.Record? = nil
     var message: WidgetConnection.History.Record? = nil
-    var phoneRequests: [String: WidgetConnection.PhoneRequests.Request] = [:]
     var nextCheck: Date { date.addingTimeInterval(30 * 60) }
 
     static let preview = WidgetConnection.Snapshot(
@@ -241,15 +240,13 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
         guard context.family != .systemSmall else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
         }
-        entry.phoneRequests = WidgetConnection.phoneRequests(for: entry.snapshot?.pairingID)?.requests ?? [:]
         guard WidgetConnection.allowsPreviews(await UNUserNotificationCenter.current().notificationSettings()) else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         guard let history = WidgetConnection.history else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
         }
-        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance,
-                                     phoneRequests: entry.phoneRequests)
+        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance)
         let position = configuration.historyPosition.index
         entry.call = history.record(at: position, in: .calls)
         entry.message = history.record(at: position, in: .messages)
@@ -337,7 +334,7 @@ private struct CallsMessagesWidgetView: View {
                 VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
                     status
                     if isLarge {
-                        phoneTools(size: 52, state: entry.snapshot?.status)
+                        phoneTools(size: 52)
                     }
                     if !redactionReasons.contains(.privacy), entry.call != nil || entry.message != nil {
                         if isLarge {
@@ -360,9 +357,10 @@ private struct CallsMessagesWidgetView: View {
         if family == .systemMedium {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
-                    statusLink(state)
-                    if let state {
-                        HStack(spacing: 5) {
+                    statusLink()
+                    HStack(spacing: 5) {
+                        mobileDataStatus
+                        if let state {
                             RelaySignalIndicator(state: state)
                                 .accessibilityHidden(state.signalLevels.isEmpty)
                             RelayStatusBadge(state: state).compactBattery
@@ -370,7 +368,7 @@ private struct CallsMessagesWidgetView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                phoneTools(size: 36, state: state)
+                phoneTools(size: 36)
             }
             .font(.caption.weight(.semibold))
         } else {
@@ -379,8 +377,9 @@ private struct CallsMessagesWidgetView: View {
                     RelaySignalIndicator(state: state)
                         .accessibilityHidden(state.signalLevels.isEmpty)
                 }
-                statusLink(state)
+                statusLink()
                 Spacer(minLength: 0)
+                mobileDataStatus
                 if family == .systemSmall, state?.showsHotspot == true {
                     hotspotMark
                 }
@@ -402,36 +401,46 @@ private struct CallsMessagesWidgetView: View {
     }
 
     @ViewBuilder
-    private func statusLink(_ state: RelayLiveState?) -> some View {
+    private func statusLink() -> some View {
         if supportsLinks {
-            Link(destination: WidgetDestination.status.url) { connectionTitle(state) }
+            Link(destination: WidgetDestination.status.url) { appStatusTitle }
                 .buttonStyle(.plain)
         } else {
-            connectionTitle(state)
+            appStatusTitle
         }
     }
 
-    private func connectionTitle(_ state: RelayLiveState?) -> some View {
+    private var appStatusTitle: some View {
         Group {
-            if state?.isConnected != true, entry.phoneRequests.values.contains(where: { !$0.failed }) {
-                Label("Waiting for Android", systemImage: "hourglass")
-            } else if let state {
-                RelayStatusBadge(state: state).connection
-            } else if isLarge {
-                Label("Status Unavailable", systemImage: "questionmark.circle")
-                    .foregroundStyle(.secondary)
+            if entry.snapshot == nil {
+                Text("Open EasyCall").foregroundStyle(.secondary)
             } else {
-                Text("Status Unavailable").foregroundStyle(.secondary)
+                Text("EasyCall")
             }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }
 
-    private func phoneTools(size: CGFloat, state: RelayLiveState?) -> some View {
+    @ViewBuilder
+    private var mobileDataStatus: some View {
+        if let enabled = phoneValue(.mobileNetwork) {
+            Image(systemName: PhoneToolDestination.mobileNetwork.symbol)
+                .foregroundStyle(enabled ? Color.green : Color.secondary)
+                .accessibilityLabel(Text("Mobile data"))
+                .accessibilityValue(enabled ? Text("On") : Text("Off"))
+        }
+    }
+
+    private func phoneValue(_ tool: PhoneToolDestination) -> Bool? {
+        guard let snapshot = entry.snapshot else { return nil }
+        return snapshot.phoneValue(tool.rawValue, current: tool.switchValue(in: snapshot.status))
+    }
+
+    private func phoneTools(size: CGFloat) -> some View {
         HStack(spacing: isLarge ? 10 : 6) {
             ForEach(PhoneToolDestination.homeWidgetSwitches) { tool in
-                phoneTool(tool, value: tool.switchValue(in: state), size: size)
+                phoneTool(tool, value: phoneValue(tool), size: size)
                     .frame(maxWidth: isLarge ? .infinity : nil)
             }
         }
@@ -441,40 +450,20 @@ private struct CallsMessagesWidgetView: View {
     @ViewBuilder
     private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
         let label = Text(String(localized: tool.title))
-        let request = entry.phoneRequests[tool.rawValue]
-        if #available(iOS 17, *) {
-            let pairingID = entry.snapshot?.pairingID ?? ""
-            let lastValue = value ?? entry.snapshot?.lastPhoneValues?[tool.rawValue]
-            let target = request.flatMap { $0.failed ? nil : $0.enabled } ?? (lastValue != true)
+        if #available(iOS 17, *), let pairingID = entry.snapshot?.pairingID {
+            let target = value != true
             Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID)) {
                 phoneToolIcon(tool, value: value, size: size)
-                    .overlay(alignment: .topTrailing) {
-                        if let request {
-                            Image(systemName: request.failed ? "exclamationmark.circle.fill" : "hourglass")
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(3)
-                                .background(.regularMaterial, in: Circle())
-                                .accessibilityHidden(true)
-                        }
-                    }
                     .invalidatableContent()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
-            .accessibilityValue(phoneToolStatus(request, value: value))
+            .accessibilityValue(value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable"))
         } else {
             phoneToolIcon(tool, value: nil, size: size)
                 .accessibilityLabel(label)
                 .accessibilityValue(Text("Unavailable"))
         }
-    }
-
-    private func phoneToolStatus(_ request: WidgetConnection.PhoneRequests.Request?, value: Bool?) -> Text {
-        if let request {
-            if request.failed { return Text("Change unconfirmed") }
-            return entry.snapshot?.status.isConnected == true ? Text("Applying change") : Text("Waiting for Android")
-        }
-        return value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable")
     }
 
     @ViewBuilder
@@ -560,11 +549,14 @@ private struct CallsMessagesWidgetView: View {
 
     private func shortcutTile(_ shortcut: WidgetConnection.HistorySection, iconSize: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18)
+        let fullColor = renderingMode == .fullColor
+        let fill = shortcut == .calls
+            ? Color(red: 32.0 / 255, green: 88.0 / 255, blue: 206.0 / 255)
+            : Color(red: 9.0 / 255, green: 119.0 / 255, blue: 44.0 / 255)
         return VStack(spacing: 6) {
             Image(systemName: symbol(shortcut))
                 .symbolRenderingMode(.monochrome)
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(iconTint(shortcut))
             if family != .systemSmall {
                 Text(title(shortcut))
                     .font(.subheadline.weight(.semibold))
@@ -572,10 +564,10 @@ private struct CallsMessagesWidgetView: View {
                     .minimumScaleFactor(0.7)
             }
         }
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(fullColor ? Color.white : Color.primary)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.primary.opacity(0.10), in: shape)
+        .background(fullColor ? fill : Color.primary.opacity(0.10), in: shape)
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title(shortcut)))

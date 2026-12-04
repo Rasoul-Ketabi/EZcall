@@ -402,8 +402,6 @@ final class RelayController: NSObject, ObservableObject {
     private var phoneToolCommand: PhoneToolsCommand?
     @Published var phoneToolDestination: PhoneToolDestination?
     @Published var widgetHistoryIntent: WidgetConnection.HistoryAction?
-    private var widgetPhoneTask: Task<Void, Never>?
-    private var widgetPhoneSession = UUID()
     private var phoneToolDeadline: Timer?
     private var phoneToolCompletion: ((PhoneToolsResult) -> Void)?
     @Published private(set) var phoneToolPending = false
@@ -474,11 +472,6 @@ final class RelayController: NSObject, ObservableObject {
     func start() {
         guard !initialized else { return }
         initialized = true
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            Task { @MainActor in
-                RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)
-            }
-        }, WidgetConnection.phoneRequestsChanged.rawValue, nil, .deliverImmediately)
         calls.relay = self
         restoreVault()
         publishRelayStatus()
@@ -498,7 +491,6 @@ final class RelayController: NSObject, ObservableObject {
             clearSession()
         }
         tryConnect()
-        processWidgetPhoneRequests()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
         }
@@ -1643,7 +1635,6 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func clearSession(allowCallRecovery: Bool = true) {
-        widgetPhoneSession = UUID()
         handshakeDeadline?.invalidate()
         handshakeDeadline = nil
         handshake = .idle
@@ -1918,8 +1909,10 @@ final class RelayController: NSObject, ObservableObject {
         send(NetworkChange(id: id, setting: setting, enabled: enabled))
     }
 
-    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool?) async throws {
-        try await prepareSenderControl { setting.value(in: senderStatus) == nil && senderStatus?.network_allowed != false }
+    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool?, pairingID: String?) async throws {
+        try await prepareSenderControl(pairingID: pairingID) {
+            setting.value(in: senderStatus) == nil && senderStatus?.network_allowed != false
+        }
         guard let current = setting.value(in: senderStatus) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
@@ -1934,12 +1927,13 @@ final class RelayController: NSObject, ObservableObject {
         try await waitForSenderControl(target) { setting.value(in: senderStatus) }
     }
 
-    private func prepareSenderControl(waitingForStatus: () -> Bool) async throws {
+    private func prepareSenderControl(pairingID: String?, waitingForStatus: () -> Bool) async throws {
         start()
         protectedDataBecameAvailable()
         guard isPaired else {
             throw SenderControlError(localizedStringResource: "Link your Android to EasyCall first.")
         }
+        try verifyWidgetPairing(pairingID)
         tryConnect()
         let deadline = ContinuousClock.now + .seconds(8)
         while status.inProgress || (status == .connected && waitingForStatus()) {
@@ -1949,7 +1943,14 @@ final class RelayController: NSObject, ObservableObject {
         guard status == .connected, handshake == .authenticated else {
             throw SenderControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
         }
+        try verifyWidgetPairing(pairingID)
         try Task.checkCancellation()
+    }
+
+    private func verifyWidgetPairing(_ pairingID: String?) throws {
+        if let pairingID, widgetPairingID != pairingID {
+            throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
+        }
     }
 
     private func finishNetwork(_ ok: Bool) {
@@ -1961,7 +1962,6 @@ final class RelayController: NSObject, ObservableObject {
         networkPending = false
         networkFailed = !ok
         completion?(ok)
-        processWidgetPhoneRequests()
     }
 
     func usePhoneTool(_ command: PhoneToolsCommand, completion: ((PhoneToolsResult) -> Void)? = nil) {
@@ -1986,16 +1986,17 @@ final class RelayController: NSObject, ObservableObject {
         send(command)
     }
 
-    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?) async throws {
+    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?, pairingID: String? = nil) async throws {
         if tool == .hotspot {
-            try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue)
+            try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue, pairingID: pairingID)
             return
         }
         if tool == .internet || tool == .mobileNetwork {
-            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: requestedValue)
+            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: requestedValue,
+                                                  pairingID: pairingID)
             return
         }
-        try await prepareSenderControl { senderStatus == nil }
+        try await prepareSenderControl(pairingID: pairingID) { senderStatus == nil }
         guard let current = tool.switchValue(in: liveStatusState) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
@@ -2041,57 +2042,9 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    func processWidgetPhoneRequests(connectIfNeeded: Bool = false) {
-        guard widgetPhoneTask == nil, !connectionPaused, let pairingID = widgetPairingID,
-              let queue = WidgetConnection.phoneRequests(for: pairingID),
-              queue.requests.values.contains(where: { !$0.failed }) else { return }
-        if connectIfNeeded { tryConnect() }
-        guard status == .connected, handshake == .authenticated, let senderStatus,
-              !networkPending, !phoneToolPending else { return }
-
-        let state = liveStatusState
-        let tools = senderStatus.phone_tools
-        for tool in PhoneToolDestination.homeWidgetSwitches {
-            guard let request = queue.requests[tool.rawValue], !request.failed else { continue }
-            let unavailable: Bool
-            switch tool {
-            case .hotspot:
-                unavailable = !senderStatus.network_allowed || (senderStatus.network_ready == true && state.hotspotEnabled == nil)
-            case .airplane, .bluetoothTethering:
-                unavailable = tools?.radio_allowed != true || (tools?.radio_ready == true && tool.switchValue(in: state) == nil)
-            case .find, .ringer:
-                unavailable = tool.switchValue(in: state) == nil
-            default:
-                continue
-            }
-            guard unavailable || tool.switchValue(in: state) != nil else { continue }
-            let session = widgetPhoneSession
-            widgetPhoneTask = Task {
-                guard widgetPairingID == pairingID, widgetPhoneSession == session else {
-                    widgetPhoneTask = nil
-                    processWidgetPhoneRequests()
-                    return
-                }
-                if !unavailable {
-                    do {
-                        try await setPhoneToolFromControl(tool, enabled: request.enabled)
-                    } catch {
-                        logger.debug("Widget phone command did not complete")
-                    }
-                }
-                widgetPhoneTask = nil
-                let confirmed = tool.switchValue(in: liveStatusState) == request.enabled
-                if widgetPairingID == pairingID, widgetPhoneSession == session || confirmed {
-                    let updated = try? WidgetConnection.updatePhoneRequests(for: pairingID) {
-                        $0.finish(tool.rawValue, request: request, failed: !confirmed)
-                    }
-                    guard let updated else { return }
-                    if updated { WidgetConnection.reloadHomePhoneTools() }
-                }
-                processWidgetPhoneRequests()
-            }
-            return
-        }
+    func applyWidgetPhoneTool(_ tool: PhoneToolDestination, enabled: Bool, pairingID: String) async throws {
+        defer { publishRelayStatus() }
+        try await setPhoneToolFromControl(tool, enabled: enabled, pairingID: pairingID)
     }
 
     private func finishPhoneTool(_ result: PhoneToolsResult) {
@@ -2114,7 +2067,6 @@ final class RelayController: NSObject, ObservableObject {
             phoneToolResult = result
         }
         completion?(result)
-        processWidgetPhoneRequests()
     }
 
     private func send(_ envelope: some Encodable) {
@@ -2228,7 +2180,6 @@ final class RelayController: NSObject, ObservableObject {
                     carrierText = nil
                     carrierSession = nil
                 }
-                processWidgetPhoneRequests()
             }
         case "network_result":
             guard let pendingNetworkID, pendingNetworkID == header.id else { return }
