@@ -711,18 +711,28 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    @Published private(set) var retainedData: RelayData?
+    @Published private var inboxKey: Data?
+    var hasLocalInbox: Bool { inboxKey != nil }
+    private var dataKey: Data? { inboxKey ?? pairing?.cacheKey }
 
     func forgetPhone(keepingData: Bool = false, acknowledging id: String? = nil) {
         if id == nil { stopBluetooth() }
         do {
-            if keepingData {
-                retainedData = try LocalVault.retain(data)
-            } else if id == nil {
+            let keepInbox = keepingData || (id != nil && hasLocalInbox)
+            let next: RelayData
+            if keepInbox {
+                guard let key = dataKey else { throw LocalVault.Failure.corrupt }
+                next = keepingData ? data.keepingHistory() : data.withoutSenderData()
+                try LocalVault.keepInboxKey(key)
+                inboxKey = key
+                try LocalVault.saveData(next, using: key)
+            } else {
+                next = RelayData()
                 try LocalVault.removeArchive()
-                retainedData = nil
+                try LocalVault.removeInboxKey()
+                inboxKey = nil
             }
-            try LocalVault.removePairing()
+            try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
             isPaired = false
             sharesContacts = false
@@ -730,12 +740,10 @@ final class RelayController: NSObject, ObservableObject {
             connectionPaused = false
             UserDefaults.standard.removeObject(forKey: "ezcall.connectionPaused")
             stopLiveStatus()
-            data = RelayData()
+            data = next
             WidgetConnection.publishHistory(nil)
             siriDestination = nil
-            EzcallSiriShortcuts.updateAppShortcutParameters()
-            namedContacts.removeAll()
-            namedSuffixes.removeAll()
+            indexContacts()
             smsDeadline?.invalidate()
             smsDeadline = nil
             smsRequest = nil
@@ -986,12 +994,12 @@ final class RelayController: NSObject, ObservableObject {
         guard !changed.isEmpty else { return }
         for sms in changed {
             local.overrides[sms.id] = read && sms.direction != "in" ? nil : read
-            if local.mirrorRead && sms.direction == "in" { local.pending.insert(sms.id) }
+            if local.mirrorRead && sms.direction == "in" && sms.row != nil { local.pending.insert(sms.id) }
         }
         next.smsLocal = local
         if saveLocalData(next) {
             if read { removeSMSNotifications(for: changed) }
-            if manual, !local.mirrorRead, changed.contains(where: { $0.direction == "in" }) {
+            if manual, isPaired, !local.mirrorRead, changed.contains(where: { $0.direction == "in" }) {
                 notice = ezText("Read changes apply on this iPhone. Android only allows the default SMS app to update its inbox.")
             }
             flushSMSRead()
@@ -1041,9 +1049,9 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func saveLocalData(_ next: RelayData) -> Bool {
-        guard let pairing else { return false }
+        guard let key = dataKey else { return false }
         do {
-            try LocalVault.saveData(next, using: pairing.cacheKey)
+            try LocalVault.saveData(next, using: key)
             data = next
             return true
         } catch {
@@ -1065,18 +1073,10 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func favoriteContact(_ contact: RelayContact) -> Bool {
-        guard let pairing, data.contacts.contains(contact) else { return false }
+        guard data.visibleContacts.contains(contact) else { return false }
         var updated = data
-        var keys = updated.favoriteContacts ?? []
-        if keys.remove(contact.favoriteKey) == nil { keys.insert(contact.favoriteKey) }
-        updated.favoriteContacts = keys
-        do {
-            try LocalVault.saveData(updated, using: pairing.cacheKey)
-            data = updated
-            return true
-        } catch {
-            return false
-        }
+        updated.toggleFavorite(contact)
+        return saveLocalData(updated)
     }
 
     private func flushSMSRead() {
@@ -1474,7 +1474,7 @@ final class RelayController: NSObject, ObservableObject {
     /// The synced contact that owns a phone number.
     func contact(for address: String) -> RelayContact? {
         guard !address.isEmpty else { return nil }
-        return data.contacts.first { contact in contact.numbers.contains { Self.samePhone($0, address) } }
+        return data.visibleContacts.first { contact in contact.numbers.contains { Self.samePhone($0, address) } }
     }
 
     private static func samePhone(_ left: String, _ right: String) -> Bool {
@@ -1488,30 +1488,40 @@ final class RelayController: NSObject, ObservableObject {
         let unlocked = UIApplication.shared.isProtectedDataAvailable
         do {
             let record = try LocalVault.loadPairing(canInitialize: unlocked)
-            if let record {
-                do {
-                    data = try LocalVault.loadData(using: record.cacheKey)
-                    lastSyncedAt = UserDefaults.standard.object(forKey: lastSyncPreference) as? Date
-                } catch {
-                    guard unlocked else { throw error }
-                    feedback = "Couldn’t read the saved inbox. Sync to refresh it."
-                }
-            }
+            inboxKey = try LocalVault.inboxKey()
             pairing = record
+            do {
+                if let key = dataKey { data = try LocalVault.loadData(using: key) }
+                if let archive = try LocalVault.loadArchive() {
+                    let key = dataKey ?? SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+                    var restored = data
+                    restored.keepHistory(from: archive)
+                    try LocalVault.keepInboxKey(key)
+                    inboxKey = key
+                    try LocalVault.saveData(restored, using: key)
+                    data = restored
+                    try LocalVault.removeArchive()
+                }
+                if record != nil {
+                    lastSyncedAt = UserDefaults.standard.object(forKey: lastSyncPreference) as? Date
+                }
+            } catch {
+                guard unlocked else { throw error }
+                feedback = "Couldn’t read the saved inbox. Sync to refresh it."
+            }
             if let record, let id = LocalVault.pendingSMS(using: record.cacheKey) {
                 smsRequest = id
                 smsStatusLookup = true
                 sendingSMS = true
             }
             vaultRead = true
-            retainedData = try? LocalVault.loadArchive()
             isPaired = record != nil
+            indexContacts()
             guard record != nil else { return }
             let endedCalls = data.endCalls()
             let needsCallBaseline = data.callsViewedAt == nil
             if needsCallBaseline { data.callsViewedAt = .now }
             if endedCalls || needsCallBaseline { persist() }
-            indexContacts()
             status = connectionPaused ? .paused : .waiting
             if !connectionPaused { prepareBluetooth() }
             if #available(iOS 16.2, *), Self.supportsLiveStatus,
@@ -2127,12 +2137,11 @@ final class RelayController: NSObject, ObservableObject {
             pendingSecret = nil
             pendingPairDeadline?.invalidate()
             rejected.removeAll()
-            data = RelayData(callsViewedAt: .now)
+            data.callsViewedAt = .now
             persist()
             lastSyncedAt = nil
             UserDefaults.standard.removeObject(forKey: lastSyncPreference)
-            namedContacts.removeAll()
-            namedSuffixes.removeAll()
+            indexContacts()
             outgoingSMS = nil
         }
         send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1", "lan_pcm_10": "1", "call_controls": "1", "call_ownership": "1",
@@ -2331,7 +2340,7 @@ final class RelayController: NSObject, ObservableObject {
                 let contacts = capabilities.contacts ?? sharing?.contacts ?? false
                 let previous = sharing
                 sharing = (texts, contacts)
-                if !texts && (!data.messages.isEmpty || data.smsCursor != nil || data.smsLocal != nil || previous?.texts == true) {
+                if !texts && (data.hasSenderSMS || previous?.texts == true) {
                     revokeSMSSharing()
                 }
                 if !contacts && (!data.contacts.isEmpty || data.contactsVersion != nil || previous?.contacts == true) {
@@ -2875,7 +2884,7 @@ final class RelayController: NSObject, ObservableObject {
                 (stage.smsCursor == nil || end.contactsVersion != nil)
             if end.callHistoryVersion != nil && !Self.validDigest(end.callHistoryVersion) { throw WireError.malformed }
             let updateCalls = end.callHistoryVersion != nil && sharesCallHistory && !stage.callsRevoked
-            guard let pairing else { throw WireError.malformed }
+            guard let key = dataKey else { throw WireError.malformed }
             do {
                 if updateSMS || updateContacts || updateCalls {
                     var newData = data
@@ -2915,7 +2924,7 @@ final class RelayController: NSObject, ObservableObject {
                        newData.deletedCallIDs != data.deletedCallIDs ||
                        newData.smsCursor != data.smsCursor || newData.messages != data.messages ||
                        newData.smsImportComplete != data.smsImportComplete || newData.smsWorkflow != data.smsWorkflow {
-                        try LocalVault.saveData(newData, using: pairing.cacheKey)
+                        try LocalVault.saveData(newData, using: key)
                         let unread = floor == nil ? Set<String>() : Set(data.messages.filter(data.unread).map(\.id))
                         data = newData
                         if !unread.isEmpty {
@@ -2949,7 +2958,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func validID(_ id: String) -> Bool {
-        !id.isEmpty && id.utf8.count <= 128
+        !id.isEmpty && id.utf8.count <= 128 && !id.hasPrefix(RelayData.keptIDPrefix)
     }
 
     private func validDate(_ date: Double) -> Bool {
@@ -2963,9 +2972,9 @@ final class RelayController: NSObject, ObservableObject {
 
     @discardableResult
     private func persist() -> Bool {
-        guard let pairing else { return false }
+        guard let key = dataKey else { return false }
         do {
-            try LocalVault.saveData(data, using: pairing.cacheKey)
+            try LocalVault.saveData(data, using: key)
             return true
         } catch {
             feedback = "Couldn’t save recent activity on this iPhone."
@@ -2976,10 +2985,11 @@ final class RelayController: NSObject, ObservableObject {
     private func indexContacts() {
         namedContacts.removeAll(keepingCapacity: true)
         namedSuffixes.removeAll(keepingCapacity: true)
-        for contact in data.contacts where !contact.name.isEmpty {
+        for contact in data.visibleContacts where !contact.name.isEmpty {
+            let kept = contact.id.hasPrefix(RelayData.keptIDPrefix)
             for phone in contact.numbers where !phone.isEmpty {
                 let key = Self.phoneKey(phone)
-                namedContacts[key] = contact.name
+                if !kept || namedContacts[key] == nil { namedContacts[key] = contact.name }
                 if let suffix = Self.suffixKey(key), namedSuffixes[suffix] == nil { namedSuffixes[suffix] = contact.name }
             }
         }

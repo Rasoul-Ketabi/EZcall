@@ -107,6 +107,8 @@ struct DeletedCallMatch: Codable {
 }
 
 struct RelayData: Codable {
+    static let keptIDPrefix = "local-kept:"
+
     var messages: [RelaySMS] = []
     var calls: [RelayCall] = []
     var importedCalls: [RelayCall]? = nil
@@ -122,6 +124,53 @@ struct RelayData: Codable {
     private(set) var deletedCallIDs: Set<String>? = nil
     private(set) var deletedCallsAwaitingHistory: [DeletedCallMatch]? = nil
     private(set) var deletedContactKeys: Set<String>? = nil
+    private(set) var keptCalls: [RelayCall]? = nil
+    private(set) var keptContacts: [RelayContact]? = nil
+    private(set) var keptMessageIDs: Set<String>? = nil
+
+    var visibleContacts: [RelayContact] {
+        guard let keptContacts, !keptContacts.isEmpty else { return contacts }
+        let active = Set(contacts.map(Self.keptContactID))
+        return contacts + keptContacts.filter { !active.contains($0.id) }
+    }
+
+    private static func keptID(_ fields: [String]) -> String {
+        let bytes = Data(fields.map { "\($0.utf8.count):\($0)" }.joined().utf8)
+        return keptIDPrefix + Data(SHA256.hash(data: bytes)).base64EncodedString()
+    }
+
+    private static func keptCallID(_ call: RelayCall) -> String {
+        if call.id.hasPrefix(keptIDPrefix) { return call.id }
+        return keptID([call.id, call.address, String(call.date)])
+    }
+
+    private static func keptContactID(_ contact: RelayContact) -> String {
+        if contact.id.hasPrefix(keptIDPrefix) { return contact.id }
+        return keptID([contact.name] + Set(contact.numbers).sorted())
+    }
+
+    func isFavorite(_ contact: RelayContact) -> Bool {
+        guard let favoriteContacts else { return false }
+        return favoriteContacts.contains(contact.favoriteKey) ||
+            (keptContacts?.isEmpty == false && favoriteContacts.contains(Self.keptContactID(contact)))
+    }
+
+    mutating func toggleFavorite(_ contact: RelayContact) {
+        var favorites = favoriteContacts ?? []
+        let keptID = Self.keptContactID(contact)
+        if isFavorite(contact) {
+            favorites.subtract([contact.favoriteKey, keptID])
+        } else {
+            favorites.insert(contact.favoriteKey)
+            if keptContacts?.contains(where: { $0.id == keptID }) == true { favorites.insert(keptID) }
+        }
+        favoriteContacts = favorites
+    }
+
+    var hasSenderSMS: Bool {
+        smsCursor != nil || (smsLocal != nil && keptMessageIDs?.isEmpty != false) ||
+            messages.contains { keptMessageIDs?.contains($0.id) != true }
+    }
 
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
 
@@ -147,7 +196,8 @@ struct RelayData: Codable {
         if !incoming.isEmpty {
             var byID: [String: RelaySMS] = [:]
             for message in messages { byID[message.id] = message }
-            for message in incoming where smsLocal?.deleted.contains(message.id) != true {
+            for message in incoming where smsLocal?.deleted.contains(message.id) != true &&
+                keptMessageIDs?.contains(message.id) != true {
                 if message.row != nil || byID[message.id]?.row == nil { byID[message.id] = message }
             }
             messages = byID.values.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
@@ -159,16 +209,33 @@ struct RelayData: Codable {
     }
 
     mutating func clearSMS() {
-        messages = []
+        let kept = keptMessageIDs ?? []
+        messages.removeAll { !kept.contains($0.id) }
         smsCursor = nil
         smsImportComplete = nil
         smsWorkflow = nil
-        smsLocal = nil
+        if !kept.isEmpty, var local = smsLocal {
+            let addresses = Set(messages.map(\.address))
+            local.overrides = local.overrides.filter { kept.contains($0.key) }
+            local.pending = []
+            local.deleted.formIntersection(kept)
+            local.muted.formIntersection(addresses)
+            local.blocked.formIntersection(addresses)
+            local.pinned?.formIntersection(addresses)
+            local.mirrorRead = false
+            smsLocal = local
+        } else {
+            smsLocal = nil
+        }
     }
 
     var recentCalls: [RelayCall] {
         let duplicates = Set(importedCallMatches.values)
-        return (calls.filter { !duplicates.contains($0.id) } + (importedCalls ?? [])).sorted { $0.date > $1.date }
+        let active = calls.filter { !duplicates.contains($0.id) } + (importedCalls ?? [])
+        guard let keptCalls, !keptCalls.isEmpty else { return active.sorted { $0.date > $1.date } }
+        let keptIDs = Set(keptCalls.map(\.id))
+        return (keptCalls + active.filter { !keptIDs.contains(Self.keptCallID($0)) })
+            .sorted { $0.date > $1.date }
     }
 
     private var importedCallMatches: [String: String] {
@@ -221,6 +288,10 @@ struct RelayData: Codable {
         let matches = importedCallMatches
         var finished = Set(recentCalls.filter { ids.contains($0.id) && $0.state == .ended }.map(\.id))
         guard !finished.isEmpty else { return false }
+        keptCalls?.removeAll { finished.contains($0.id) }
+        for call in calls + (importedCalls ?? []) where finished.contains(Self.keptCallID(call)) {
+            finished.insert(call.id)
+        }
         let alreadyImported = Set(matches.values)
         let awaitingHistory = calls.filter { finished.contains($0.id) && !alreadyImported.contains($0.id) }
             .compactMap(DeletedCallMatch.init)
@@ -235,10 +306,12 @@ struct RelayData: Codable {
     }
 
     mutating func deleteContact(_ key: String) -> Bool {
-        guard contacts.contains(where: { $0.favoriteKey == key }) else { return false }
+        guard let contact = visibleContacts.first(where: { $0.favoriteKey == key }) else { return false }
+        let keptID = Self.keptContactID(contact)
         deletedContactKeys = (deletedContactKeys ?? []).union([key])
         contacts.removeAll { $0.favoriteKey == key }
-        favoriteContacts?.remove(key)
+        keptContacts?.removeAll { $0.id == keptID }
+        favoriteContacts?.subtract([key, keptID])
         return true
     }
 
@@ -285,7 +358,8 @@ struct RelayData: Codable {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         if let favoriteContacts {
-            var retained = favoriteContacts.intersection(self.contacts.map(\.favoriteKey))
+            let keys = self.contacts.map(\.favoriteKey) + (keptContacts ?? []).map(\.favoriteKey)
+            var retained = favoriteContacts.intersection(keys)
             for contact in self.contacts {
                 if let previous = legacyFavorites[contact.id], previous.name == contact.name,
                    Set(previous.numbers) == Set(contact.numbers) {
@@ -307,14 +381,51 @@ struct RelayData: Codable {
         return changed
     }
 
-    func retaining(_ source: RelayData) -> RelayData {
-        var retained = RelayData(calls: Set(calls + source.recentCalls.map(\.ended)).sorted { $0.date > $1.date },
-                                 contacts: Set(contacts + source.contacts).sorted {
-                                     $0.name.localizedStandardCompare($1.name) == .orderedAscending
-                                 })
-        retained.messages = messages
-        retained.mergeSMS(source.messages, cursor: nil, more: false)
-        return retained
+    mutating func keepHistory(from source: RelayData) {
+        var callsByID = Dictionary((keptCalls ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for call in source.recentCalls {
+            let id = Self.keptCallID(call)
+            callsByID[id] = RelayCall(id: id, address: call.address, date: call.date, state: .ended,
+                                      simulated: call.simulated, test_audio_confirmation: call.test_audio_confirmation,
+                                      missed: call.missed, direction: call.direction, duration: call.duration,
+                                      disposition: call.disposition)
+        }
+        keptCalls = Array(callsByID.values)
+
+        var contactsByID = Dictionary((keptContacts ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var favorites = favoriteContacts ?? []
+        for contact in source.visibleContacts {
+            let id = Self.keptContactID(contact)
+            contactsByID[id] = RelayContact(id: id, name: contact.name, numbers: contact.numbers, simulated: contact.simulated)
+            if source.isFavorite(contact) { favorites.insert(id) }
+        }
+        keptContacts = Array(contactsByID.values)
+        favoriteContacts = favorites
+
+        mergeSMS(source.messages, cursor: nil, more: false)
+        let kept = (keptMessageIDs ?? []).union(source.messages.map(\.id))
+        keptMessageIDs = kept
+        for index in messages.indices where kept.contains(messages[index].id) { messages[index].row = nil }
+    }
+
+    func keepingHistory() -> RelayData {
+        var next = self
+        next.keepHistory(from: self)
+        return next.withoutSenderData()
+    }
+
+    func withoutSenderData() -> RelayData {
+        var next = self
+        next.clearSMS()
+        next.calls = []
+        next.importedCalls = nil
+        next.callHistoryVersion = nil
+        next.replaceContacts([])
+        next.contactsVersion = nil
+        next.deletedCallIDs = nil
+        next.deletedCallsAwaitingHistory = nil
+        next.deletedContactKeys = nil
+        return next
     }
 }
 
@@ -339,6 +450,10 @@ enum LocalVault {
         query.merging([kSecAttrAccount as String: "archive"]) { _, new in new }
     }
 
+    private static var inboxQuery: [String: Any] {
+        query.merging([kSecAttrAccount as String: "inbox"]) { _, new in new }
+    }
+
     private static var smsRequestQuery: [String: Any] {
         query.merging([kSecAttrAccount as String: "pending-sms"]) { _, new in new }
     }
@@ -349,6 +464,7 @@ enum LocalVault {
             _ = try Data(contentsOf: marker)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             guard canInitialize else { throw Failure.protectedDataUnavailable }
+            try removeInboxKey()
             try removePairing()
             try removeArchive()
             try Data().write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -389,9 +505,23 @@ enum LocalVault {
         guard status == errSecSuccess else { throw Failure.keychain(status) }
     }
 
-    static func removePairing() throws {
-        try removeItem(query, file: dataFile())
+    static func removePairing(keepingInbox: Bool = false) throws {
+        try removeItem(query, file: keepingInbox ? nil : dataFile())
         clearPendingSMS()
+    }
+
+    static func inboxKey() throws -> Data? {
+        guard let key = try loadItem(inboxQuery) else { return nil }
+        guard key.count == 32 else { throw Failure.corrupt }
+        return key
+    }
+
+    static func keepInboxKey(_ key: Data) throws {
+        try saveItem(key, query: inboxQuery)
+    }
+
+    static func removeInboxKey() throws {
+        try removeItem(inboxQuery)
     }
 
     static func savePendingSMS(_ id: String, using cacheKey: Data) throws {
@@ -416,12 +546,12 @@ enum LocalVault {
         try removeItem(archiveQuery, file: archiveFile())
     }
 
-    private static func removeItem(_ query: [String: Any], file: URL) throws {
+    private static func removeItem(_ query: [String: Any], file: URL? = nil) throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw Failure.keychain(status)
         }
-        if FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: file) }
+        if let file, FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: file) }
     }
 
     static func loadData(using key: Data) throws -> RelayData {
@@ -431,19 +561,6 @@ enum LocalVault {
     static func loadArchive() throws -> RelayData? {
         guard let key = try loadItem(archiveQuery) else { return nil }
         return try loadData(using: key, at: archiveFile())
-    }
-
-    static func retain(_ data: RelayData) throws -> RelayData {
-        let archived = try (loadArchive() ?? RelayData()).retaining(data)
-        let key: Data
-        if let existing = try loadItem(archiveQuery) {
-            key = existing
-        } else {
-            key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
-            try saveItem(key, query: archiveQuery)
-        }
-        try saveData(archived, using: key, at: archiveFile())
-        return archived
     }
 
     private static func loadData(using key: Data, at path: URL) throws -> RelayData {

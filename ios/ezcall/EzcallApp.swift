@@ -87,11 +87,13 @@ struct EzcallApp: App {
                 composeRecipient = nil
                 composeText = ""
                 pendingDefaultMessage = nil
+                messagePath = []
                 choosingCallRecipient = false
                 pendingCallback = nil
                 pendingWidgetAction = nil
                 relay.widgetHistoryIntent = nil
             } else {
+                settings = false
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
                 openPhoneToolIfReady()
@@ -419,7 +421,7 @@ struct EzcallApp: App {
 
     @ViewBuilder
     private var appContent: some View {
-        if relay.isPaired && setupComplete {
+        if relay.isPaired ? setupComplete : relay.hasLocalInbox {
             VStack(spacing: 0) {
                 if relay.liveStatusActive {
                     Button(action: openSettings) {
@@ -618,7 +620,7 @@ struct EzcallApp: App {
         case .contacts:
             NavigationStack {
                 if choosingCallRecipient {
-                    ContactNumberPicker(contacts: relay.data.contacts) { number in
+                    ContactNumberPicker(contacts: relay.data.visibleContacts) { number in
                         choosingCallRecipient = false
                         if let number { relay.dial(number) }
                     }
@@ -922,10 +924,6 @@ private struct PairView: View {
                     step("3.circle.fill", "Keep both phones nearby while they connect.")
                 }
 
-                if let saved = relay.retainedData {
-                    NavigationLink("Saved Data") { SavedRelayDataView(data: saved) }
-                }
-
                 if let feedback = relay.feedback {
                     Label(LocalizedStringKey(feedback), systemImage: "exclamationmark.circle")
                         .font(.footnote)
@@ -1211,7 +1209,7 @@ private struct RecentsView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Call")
-            .disabled(call.address.isEmpty)
+            .disabled(!relay.isPaired || call.address.isEmpty)
         }
         .padding(.vertical, 7)
         .modifier(HistoryDeleteSwipe(action: call.state == .ended ? {
@@ -1640,7 +1638,7 @@ private struct KeypadView: View {
         let prefix = typed.hasPrefix("00") ? String(typed.dropFirst(2)) : typed
         let localPrefix = !international && typed.hasPrefix("0") ? String(typed.dropFirst()) : nil
         var seen = Set<String>()
-        return (phoneContacts + relay.data.contacts).flatMap { contact in
+        return (phoneContacts + relay.data.visibleContacts).flatMap { contact in
             Set(contact.numbers).sorted().compactMap { address in
                 let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
                 let body = trimmed.hasPrefix("+") ? trimmed.dropFirst() : trimmed[...]
@@ -1884,12 +1882,10 @@ private struct ContactsView: View {
         self._search = search
     }
 
-    private var contacts: [RelayContact] { phoneContacts + relay.data.contacts }
+    private var contacts: [RelayContact] { phoneContacts + relay.data.visibleContacts }
     private var query: String { searchesCalls ? search : contactsSearch }
-    private var favorites: Set<String> { relay.data.favoriteContacts ?? [] }
-
     private func isFavorite(_ contact: RelayContact) -> Bool {
-        !contact.id.hasPrefix("iphone:") && favorites.contains(contact.favoriteKey)
+        !contact.id.hasPrefix("iphone:") && relay.data.isFavorite(contact)
     }
 
     private var visibleContacts: [RelayContact] {
@@ -2004,7 +2000,7 @@ private struct ContactsView: View {
         }
         .listStyle(.plain)
         .overlay {
-            if !searchesCalls && relay.data.contacts.isEmpty && !favoritesOnly && query.isEmpty {
+            if !searchesCalls && relay.data.visibleContacts.isEmpty && !favoritesOnly && query.isEmpty {
                 EzcallEmptyState("No Contacts", systemImage: "person.crop.circle",
                     description: Text("Contacts shared from your Android will appear here."))
             } else if !searchesCalls && visible.isEmpty && (favoritesOnly || !query.isEmpty) {
@@ -2095,27 +2091,35 @@ private struct RelaySettings: View {
         Form {
             Section {
                 NavigationLink {
-                    androidSettings
+                    if relay.isPaired {
+                        androidSettings
+                    } else {
+                        PairView(relay: relay)
+                    }
                 } label: {
                     androidStatus
                 }
-                NavigationLink {
-                    PhoneToolsView(relay: relay)
-                } label: {
-                    settingsLabel("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                if relay.isPaired {
+                    NavigationLink {
+                        PhoneToolsView(relay: relay)
+                    } label: {
+                        settingsLabel("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                    }
                 }
             }
 
             Section {
-                NavigationLink {
-                    callSettings
-                } label: {
-                    settingsLabel("Calls", systemImage: "phone.fill")
-                }
-                NavigationLink {
-                    syncSettings
-                } label: {
-                    settingsLabel("Messages and Contacts", systemImage: "arrow.triangle.2.circlepath")
+                if relay.isPaired {
+                    NavigationLink {
+                        callSettings
+                    } label: {
+                        settingsLabel("Calls", systemImage: "phone.fill")
+                    }
+                    NavigationLink {
+                        syncSettings
+                    } label: {
+                        settingsLabel("Messages and Contacts", systemImage: "arrow.triangle.2.circlepath")
+                    }
                 }
                 NavigationLink {
                     notificationSettings
@@ -2176,7 +2180,7 @@ private struct RelaySettings: View {
                             .frame(width: 7, height: 7)
                             .accessibilityHidden(true)
                     }
-                    Text(LocalizedStringKey(relay.status.title))
+                    Text(LocalizedStringKey(relay.isPaired ? relay.status.title : "Link Your Android"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -2244,13 +2248,6 @@ private struct RelaySettings: View {
             }
 
             Section {
-                if let saved = relay.retainedData {
-                    NavigationLink {
-                        SavedRelayDataView(data: saved)
-                    } label: {
-                        Label("Saved Data", systemImage: "archivebox")
-                    }
-                }
                 Button(role: .destructive) { confirmForget = true } label: {
                     Label("Forget Android", systemImage: "link.badge.minus")
                 }
@@ -2401,48 +2398,6 @@ private struct RelaySettings: View {
 
     private func openNotificationSettings() {
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
-    }
-}
-
-private struct SavedRelayDataView: View {
-    private enum Category: String, CaseIterable { case calls = "Calls", messages = "Messages", contacts = "Contacts" }
-
-    let data: RelayData
-    @State private var category = Category.calls
-
-    var body: some View {
-        List {
-            Picker("Saved Data", selection: $category) {
-                ForEach(Category.allCases, id: \.self) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-
-            switch category {
-            case .calls:
-                ForEach(data.calls, id: \.self) { call in
-                    VStack(alignment: .leading) {
-                        Text(call.address.isEmpty ? ezText("Unknown Caller") : call.address)
-                        Text(call.timestamp, format: .dateTime).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            case .messages:
-                ForEach(data.messages, id: \.self) { message in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(message.address).font(.headline)
-                        Text(message.body)
-                        Text(message.timestamp, format: .dateTime).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            case .contacts:
-                ForEach(data.contacts, id: \.self) { contact in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(contact.name).font(.headline)
-                        Text(contact.numbers.joined(separator: "\n")).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .navigationTitle("Saved Data")
     }
 }
 

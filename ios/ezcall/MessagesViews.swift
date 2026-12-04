@@ -109,6 +109,7 @@ struct MessagesView: View {
                         .capsuleGlass()
                 }
                 .accessibilityLabel("New Message")
+                .disabled(!relay.isPaired)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
@@ -648,7 +649,7 @@ struct NewMessageView: View {
         let query = recipient.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         let digits = query.filter(\.isNumber)
-        return Array(relay.data.contacts.lazy.flatMap { contact -> [Suggestion] in
+        return Array(relay.data.visibleContacts.lazy.flatMap { contact -> [Suggestion] in
             let nameMatches = contact.name.localizedCaseInsensitiveContains(query)
             return Array(Set(contact.numbers)).sorted().compactMap { number -> Suggestion? in
                 let numberMatches = !digits.isEmpty && number.filter(\.isNumber).contains(digits)
@@ -692,7 +693,7 @@ struct NewMessageView: View {
         .interactiveDismissDisabled(relay.sendingSMS)
         .sheet(isPresented: $choosing) {
             NavigationStack {
-                ContactNumberPicker(contacts: relay.data.contacts) { number in
+                ContactNumberPicker(contacts: relay.data.visibleContacts) { number in
                     if let number { recipient = number }
                     choosing = false
                 }
