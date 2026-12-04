@@ -1,0 +1,20 @@
+<resources>
+    <string name="ez_tools_wifi_title">واي فاي الهاتف المُرسِل</string>
+    <string name="ez_tools_wifi">واي فاي</string>
+    <string name="ez_tools_wifi_setup">يتطلب التحكم بواي فاي تحديث تطبيق المُرسِل وإعداد التحكم بالشبكة.</string>
+    <string name="ez_tools_wifi_scan">البحث عن شبكات واي فاي</string>
+    <string name="ez_tools_wifi_empty">لم يتم العثور على شبكات واي فاي.</string>
+    <string name="ez_tools_wifi_password">كلمة مرور واي فاي</string>
+    <string name="ez_tools_wifi_join">اتصال</string>
+    <string name="ez_tools_wifi_off">فعّل واي فاي على الهاتف المُرسِل أولاً.</string>
+    <string name="ez_tools_wifi_missing">هذه الشبكة لم تعد متاحة. ابحث مجددًا.</string>
+    <string name="ez_tools_wifi_password_error">تحقق من كلمة مرور واي فاي.</string>
+    <string name="ez_tools_wifi_join_failed">تعذر اتصال الهاتف المُرسِل بهذه الشبكة.</string>
+    <string name="ez_tools_wifi_current">متصل الآن</string>
+    <string name="ez_tools_wifi_saved">شبكة محفوظة</string>
+    <string name="ez_tools_wifi_open">شبكة مفتوحة</string>
+    <string name="ez_tools_wifi_on_status">واي فاي الهاتف المُرسِل مفعّل</string>
+    <string name="ez_tools_wifi_off_status">واي فاي الهاتف المُرسِل متوقف</string>
+    <string name="ez_tools_tile">أدوات الهاتف في EZcall</string>
+    <string name="r_status_widget">أداة الحالة</string>
+</resources>

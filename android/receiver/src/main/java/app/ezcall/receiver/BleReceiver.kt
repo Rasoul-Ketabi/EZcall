@@ -22,6 +22,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
+import app.ezcall.android.LanPcm
 import app.ezcall.android.Wire
 import app.ezcall.android.bleWriteRetryDelay
 import org.json.JSONObject
@@ -489,6 +490,7 @@ internal class BleReceiver(
             val ready = JSONObject().put("type", "ready").put("unpair", "1")
                 .put("audio_pairs", "1").put("call_progress", "1").put("audio_route_v2", "1")
                 .put("call_controls", "1").put("call_ownership", "1").put("device_name", Build.MODEL).put("lan_audio", "1")
+                .put(LanPcm.CAPABILITY, "1")
                 .apply { if (rotated) put("rekey", "1") }
             enqueue(keys.seal(ready.toString().toByteArray()))
             return

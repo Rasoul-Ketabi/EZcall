@@ -1,8 +1,13 @@
 package app.ezcall.receiver
 
+import android.app.LocaleManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.LocaleList
+import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -11,6 +16,7 @@ import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,6 +26,67 @@ class PhoneToolsUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
+
+    @Test fun wifiListAndPasswordSheetInPersianAndArabic() {
+        val state = ReceiverState
+        val applicationLocales = if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
+        } else AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        val connected = state.connected
+        val wifiTools = state.wifiTools
+        val wifi = state.senderWifi
+        val networks = state.wifiNetworks
+        try {
+            instrumentation.runOnMainSync {
+                state.connected = true
+                state.wifiTools = true
+                state.senderWifi = true
+                state.wifiNetworks = listOf(
+                    ReceiverWifiNetwork("Test Open", "open", null, false),
+                    ReceiverWifiNetwork("Test Secure", "wpa2", null, false),
+                )
+            }
+            for ((language, nightMode) in listOf(
+                "fa" to AppCompatDelegate.MODE_NIGHT_YES, "ar" to AppCompatDelegate.MODE_NIGHT_NO
+            )) {
+                setLocale(language)
+                ActivityScenario.launch<PhoneToolsActivity>(Intent(context, PhoneToolsActivity::class.java)).use { screen ->
+                    screen.onActivity { it.delegate.localNightMode = nightMode }
+                    var joinLabel = ""
+                    var openLabel = ""
+                    screen.onActivity {
+                        assertEquals(View.LAYOUT_DIRECTION_RTL, it.resources.configuration.layoutDirection)
+                        joinLabel = it.getString(R.string.ez_tools_wifi_join)
+                        openLabel = it.getString(R.string.ez_tools_wifi_open)
+                    }
+                    if (!device.wait(Until.hasObject(By.text("Test Secure")), 3_000)) {
+                        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text("Test Secure"))
+                    }
+                    assertTrue(device.wait(Until.hasObject(By.text(openLabel)), 5_000))
+                    capture("wifi-$language")
+                    requireNotNull(device.findObject(By.text("Test Secure"))).click()
+                    assertTrue(device.wait(Until.hasObject(By.text(joinLabel)), 5_000))
+                    assertTrue(device.hasObject(By.clazz("android.widget.EditText")))
+                    capture("wifi-password-$language")
+                    device.pressBack()
+                }
+            }
+        } finally {
+            setLocale(applicationLocales)
+            instrumentation.runOnMainSync {
+                state.connected = connected
+                state.wifiTools = wifiTools
+                state.senderWifi = wifi
+                state.wifiNetworks = networks
+            }
+        }
+    }
+
+    private fun setLocale(tags: String) = instrumentation.runOnMainSync {
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tags)
+        } else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
+    }
 
     @Test fun connectionStateAndRadioConfirmation() {
         val state = ReceiverState

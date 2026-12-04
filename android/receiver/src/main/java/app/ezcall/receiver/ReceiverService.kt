@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
 import app.ezcall.android.LanAudio
+import app.ezcall.android.LanPcm
 import app.ezcall.android.PairKey
 import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.ReceiverTestStep
@@ -46,6 +47,22 @@ internal enum class ReceiverCallTransport(val icon: Int, val label: Int) {
     fun canReplaceWifi(elapsedMillis: Long?) = this == WIFI || elapsedMillis == null || elapsedMillis >= 350L
 }
 
+internal data class ReceiverWifiNetwork(val ssid: String, val security: String, val networkId: Int?, val connected: Boolean) {
+    val needsPassword get() = networkId == null && security != "open"
+
+    companion object {
+        fun read(packet: JSONObject): ReceiverWifiNetwork? {
+            val name = (packet.opt("ssid") as? String)?.takeIf {
+                it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= 32 && it.none(Char::isISOControl)
+            } ?: return null
+            val security = packet.optString("security")
+            val networkId = (packet.opt("network_id") as? Int)?.takeIf { it >= 0 }
+            if (if (networkId != null) security != "saved" else security !in setOf("open", "wpa2", "wpa3")) return null
+            return ReceiverWifiNetwork(name, security, networkId, packet.optBoolean("connected"))
+        }
+    }
+}
+
 internal object ReceiverState {
     val listeners = mutableSetOf<() -> Unit>()
     var data = ReceiverData()
@@ -64,6 +81,9 @@ internal object ReceiverState {
     var senderBattery: Int? = null
     var senderNetworkAllowed: Boolean? = null
     var senderInternet: Boolean? = null
+    var wifiTools = false
+    var senderWifi: Boolean? = null
+    var wifiNetworks: List<ReceiverWifiNetwork>? = null
     var senderStatusSeen = false
     var phoneTools: JSONObject? = null
     var phoneToolsPending = false
@@ -115,7 +135,9 @@ internal fun AudioTestLog.audioChecks() = listOf(
     ReceiverTestStep.ECHO_PLAYED in this
 )
 
-internal class CallAction(val id: String, val command: String, val startedAt: Long) {
+internal class CallAction(val id: String, val command: String, val startedAt: Long, val quickEnd: Boolean = false) {
+    fun hides(callID: String, state: String) = quickEnd && id == callID && state == "dialing"
+
     fun accepts(callID: String, state: String) = id == callID &&
         (state == "ended" || (command != "call_end" && state == "active") ||
             (command == "call_dial" && state == "dialing"))
@@ -123,6 +145,14 @@ internal class CallAction(val id: String, val command: String, val startedAt: Lo
 
 internal class ReceiverService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private var widgetStatus: Pair<Int, Boolean?>? = null
+    private val refreshStatusWidget: () -> Unit = {
+        val status = ReceiverStatusWidget.status() to state.senderWifi
+        if (widgetStatus != status) {
+            widgetStatus = status
+            ReceiverStatusWidget.update(this)
+        }
+    }
     private lateinit var vault: ReceiverVault
     private lateinit var key: PairKey
     private var link: BleReceiver? = null
@@ -148,6 +178,7 @@ internal class ReceiverService : Service() {
     private var lastWifiAudioAt: Long? = null
     private var reportedAudioID: String? = null
     private var pairedAudio = false
+    private var lanPcm = false
     private var downlinkReception = BleAudioReception()
     private var audioModeRequested = false
     private var senderSignal: Int? = null
@@ -172,7 +203,8 @@ internal class ReceiverService : Service() {
     var awaitingSystemCall: String? = null
         private set
     fun answeredLocally(id: String) = id in locallyAnswered
-    fun isDialing(id: String) = pendingCallID == id && state.inCall == null && state.connected
+    fun isDialing(id: String) = pendingCallID == id && pendingCall?.command == "call_dial" &&
+        state.inCall == null && state.connected
     private var lastCallAlert: String? = null
     private var snapshot: Snapshot? = null
     private var syncAgain = false
@@ -215,6 +247,8 @@ internal class ReceiverService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        state.listeners.add(refreshStatusWidget)
+        refreshStatusWidget()
         key = PairKey(this)
         vault = ReceiverVault(this)
         state.paired = key.exists()
@@ -296,6 +330,7 @@ internal class ReceiverService : Service() {
         secret?.fill(0)
         if (current === this) current = null
         disconnected()
+        state.listeners.remove(refreshStatusWidget)
         super.onDestroy()
     }
 
@@ -382,7 +417,8 @@ internal class ReceiverService : Service() {
     }
 
     fun usePhoneTool(action: String, body: JSONObject = JSONObject()) {
-        if (!state.connected || state.phoneTools == null || phoneRequest != null) return
+        val supported = if (action.startsWith("wifi_")) state.wifiTools else state.phoneTools != null
+        if (!state.connected || !supported || phoneRequest != null || state.networkPending) return
         val request = id()
         if (action == "ussd_send") {
             state.carrierSession = null
@@ -407,6 +443,16 @@ internal class ReceiverService : Service() {
         phoneRequest = null
         state.phoneToolsPending = false
         state.phoneToolOutcome = if (outcome == "verify_link") "unknown" else outcome
+        if (action == "wifi_scan" && outcome == "ok" && state.senderWifi == true) {
+            val rows = result.optJSONArray("wifi_networks")
+            state.wifiNetworks = (0 until minOf(rows?.length() ?: 0, 25)).mapNotNull { index ->
+                rows?.optJSONObject(index)?.let(ReceiverWifiNetwork::read)
+            }
+        }
+        if (action == "wifi_join" && outcome == "ok") {
+            usePhoneTool("wifi_scan")
+            return
+        }
         if (action.startsWith("ussd_")) {
             state.carrierSession = (result.opt("session") as? String)?.takeIf { it.length == 36 }
             state.carrierText = (result.opt("text") as? String)?.take(2_000)
@@ -435,9 +481,15 @@ internal class ReceiverService : Service() {
         if ((!state.canControlCurrentCall || call == null ||
             call.control?.let { !it.owned && call.state != "ringing" } == true) && !isDialing(callID)) return
         if (send("call_end", callID)) {
+            val quickEnd = isDialing(callID) || call?.let { it.state == "dialing" && it.control?.incoming != true } == true
             testStep(ReceiverTestStep.END_QUEUED, callID)
             if (audioID == callID || audioID == null && audioIntentID == callID) stopAudio()
-            waitForCall(callID, "call_end", "Ending the call…")
+            if (quickEnd) {
+                if (recovery?.id == callID) finishRecovery()
+                state.managedCalls = state.managedCalls - callID
+                if (state.inCall?.id == callID) state.inCall = state.managedCalls.values.foregroundCall()
+            }
+            waitForCall(callID, "call_end", "Ending the call…", quickEnd)
         } else testStep(ReceiverTestStep.END_FAILED, callID)
     }
 
@@ -865,6 +917,9 @@ internal class ReceiverService : Service() {
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
                     message.opt(SenderNetwork.INTERNET_TOGGLE.field) as? Boolean
                 } else null
+                state.wifiTools = state.senderNetworkAllowed == true && message.opt("wifi_tools") == true
+                state.senderWifi = (message.opt("wifi") as? Boolean).takeIf { state.wifiTools }
+                if (state.senderWifi != true) state.wifiNetworks = null
                 val signal = SenderNetwork.cellularSignalLevel(message.opt(SenderNetwork.CELLULAR_SIGNAL_FIELD))
                 if (senderSignal != signal) {
                     senderSignal = signal
@@ -978,6 +1033,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun receiveCall(call: ReceivedCall) {
+        if (pendingCall?.hides(call.id, call.state) == true) return
         val previous = state.inCall
         val priorManaged = state.managedCalls[call.id]
         if (call.control != null && priorManaged == null && call.state != "ended" && state.managedCalls.size >= 8) return
@@ -1189,8 +1245,8 @@ internal class ReceiverService : Service() {
         return saved
     }
 
-    private fun waitForCall(id: String, command: String, detail: String) {
-        val action = CallAction(id, command, SystemClock.elapsedRealtime())
+    private fun waitForCall(id: String, command: String, detail: String, quickEnd: Boolean = false) {
+        val action = CallAction(id, command, SystemClock.elapsedRealtime(), quickEnd)
         pendingCall = action
         state.pendingCall = true
         updateCallPriority()
@@ -1259,18 +1315,21 @@ internal class ReceiverService : Service() {
         audioIntentID = id
         audioSession = session
         if (session != null) latestAudioSession = session
+        val offeredLanPcm = message.optBoolean(LanPcm.CAPABILITY)
         if (audioSession != null) {
             lanAudio = LanAudio.connect(this, message, keyBytes, onAudio = { path, packet ->
                 val receivedAt = SystemClock.elapsedRealtime()
                 handler.post { if (lanAudio === path) playPacket(packet, ReceiverCallTransport.WIFI, receivedAt) }
             }, onFallback = { path, packet, expires ->
                 handler.post {
-                    if (lanAudio === path && microphoneSending()) link?.sendAudio(packet, expires, expires - 80)
+                    if (!offeredLanPcm && lanAudio === path && microphoneSending()) link?.sendAudio(packet, expires, expires - 80)
                 }
             })
         }
         keyBytes.fill(0)
         pairedAudio = message.optBoolean("audio_pairs")
+        lanPcm = offeredLanPcm && lanAudio != null
+        if (lanPcm) Log.i("EzcallReceiver", "10 ms PCM Wi-Fi audio negotiated")
         downlinkReception = BleAudioReception()
         armSyncTimeout()
         state.microphoneOffered = message.optBoolean("uplink")
@@ -1364,7 +1423,22 @@ internal class ReceiverService : Service() {
             return
         }
         diagnostics?.add("Microphone Opus payload limit: $payloadLimit bytes")
-        audio?.startMicrophone(payloadLimit, { bytes, capturedAt ->
+        val pcmPath = lanAudio?.takeIf { lanPcm }
+        val sendRaw: ((ByteArray, Long) -> Boolean)? = pcmPath?.let { path ->
+            { bytes, capturedAt ->
+                if (!path.ready()) false else {
+                    val frame = bytes.copyOf()
+                    val expires = minOf(SystemClock.elapsedRealtime() + LanPcm.QUEUE_MS, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
+                    handler.post {
+                        if (lanAudio === path && seal === cipher && microphoneSending()) {
+                            path.send(cipher.seal(frame), expires)
+                        }
+                    }
+                    true
+                }
+            }
+        }
+        audio?.startMicrophone(payloadLimit, sendRaw, { bytes, capturedAt ->
             val readyAt = SystemClock.elapsedRealtime()
             val expires = minOf(readyAt + 80, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
             handler.post {
@@ -1377,7 +1451,8 @@ internal class ReceiverService : Service() {
                 }
                 val queued = runCatching {
                     val packet = cipher.seal(bytes)
-                    val sent = lanAudio?.send(packet, expires) == true || link?.sendAudio(packet, expires, readyAt) == true
+                    val sent = (!lanPcm && lanAudio?.send(packet, expires) == true) ||
+                        link?.sendAudio(packet, expires, readyAt) == true
                     if (sent) log?.track(AudioTestMetric.UPLINK_QUEUED, Wire.AudioSeal.sequence(packet))
                     sent
                 }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
@@ -1468,6 +1543,8 @@ internal class ReceiverService : Service() {
     private fun playPacket(packet: ByteArray, transport: ReceiverCallTransport,
                            receivedAt: Long = SystemClock.elapsedRealtime()) {
         if (recovery != null || (audioSession != null && !audioCommitted)) return
+        val raw = lanPcm && transport == ReceiverCallTransport.WIFI
+        if (raw && packet.size != LanPcm.PACKET_BYTES) return
         val log = testLog(state.inCall?.id)
         val cipher = seal ?: run {
             if (log?.count(AudioTestMetric.DOWNLINK_BEFORE_SETUP) == 1) log.add("Audio arrived before Receiver had an active audio setup")
@@ -1483,7 +1560,9 @@ internal class ReceiverService : Service() {
             val sequence = Wire.AudioSeal.sequence(packet)
             downlinkReception.record(sequence, TEST_ECHO_SEQUENCE.takeIf { log != null })
             log?.track(AudioTestMetric.DOWNLINK_AUTHENTICATED, sequence)
-            if (pairedAudio) {
+            if (raw) {
+                if (audio?.offer(frame, sequence, receivedAt, raw = true) == true) log?.count(AudioTestMetric.PLAYBACK_QUEUE_DROPPED)
+            } else if (pairedAudio) {
                 val (first, second) = Wire.AudioSeal.splitPair(frame) ?: return
                 val firstSequence = if (log == null) sequence * 2 else sequence
                 val secondSequence = if (log == null) firstSequence + 1 else sequence
@@ -1534,6 +1613,7 @@ internal class ReceiverService : Service() {
         audioSession = null
         lastReadyID = 0
         pairedAudio = false
+        lanPcm = false
         playbackReady = false
         state.microphoneOffered = false
         state.microphoneAvailable = false
@@ -1606,6 +1686,9 @@ internal class ReceiverService : Service() {
         state.senderBattery = null
         senderSignal = null
         state.senderNetworkAllowed = null
+        state.wifiTools = false
+        state.senderWifi = null
+        state.wifiNetworks = null
         state.senderInternet = null
         state.senderStatusSeen = false
         state.phoneTools = null

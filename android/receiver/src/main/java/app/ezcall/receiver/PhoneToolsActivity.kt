@@ -96,7 +96,8 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         presentRingingCall()
         val status = state.phoneTools
         val signature = listOf(state.connected, state.senderStatusSeen, status?.toString(), state.phoneToolOutcome,
-            state.carrierSession, state.carrierText, state.phoneToolsPending, busy)
+            state.carrierSession, state.carrierText, state.phoneToolsPending, state.wifiTools, state.senderWifi,
+            state.wifiNetworks, state.senderNetworkAllowed, busy)
         if (signature == rendered) return
         rendered = signature
         content.removeAllViews()
@@ -110,7 +111,11 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         if (state.phoneToolsPending) {
             if (connection != R.string.ez_tools_working) feedback()
         } else state.phoneToolOutcome?.let { feedback(it) }
-        if (!state.connected || status == null) return
+        if (!state.connected) return
+        if (status == null) {
+            if (keypadEntry == null) showWifiSection()
+            return
+        }
 
         val lines = status.optJSONArray("lines").objects()
         if (keypadEntry == null) {
@@ -119,9 +124,71 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             group { mobileNetwork(status, lines) }
             heading(R.string.ez_tools_handset)
             group { handset(status) }
+            showWifiSection()
         }
         if (status.optBoolean("phone_allowed")) group(top = 12) { carrierSection(status, lines) }
         else if (keypadEntry != null) group(top = 12) { note(R.drawable.ic_call, R.string.ez_tools_phone_opt_in) }
+    }
+
+    private fun showWifiSection() {
+        heading(R.string.ez_tools_wifi_title)
+        group { wifiSection() }
+    }
+
+    private fun LinearLayout.wifiSection() {
+        if (!state.wifiTools || state.senderWifi == null) {
+            note(R.drawable.receiver_wifi, if (state.senderNetworkAllowed == false) R.string.r_sender_network_allow
+                else R.string.ez_tools_wifi_setup)
+            return
+        }
+        switchRow(R.drawable.receiver_wifi, R.string.ez_tools_wifi, state.senderWifi, "wifi_set")
+        if (state.senderWifi != true) return
+        addRow(R.drawable.receiver_wifi, getString(R.string.ez_tools_wifi_scan), null) {
+            command("wifi_scan", JSONObject())
+        }
+        state.wifiNetworks?.let { networks ->
+            if (networks.isEmpty()) note(R.drawable.receiver_wifi, R.string.ez_tools_wifi_empty)
+            for (network in networks) {
+                val detail = when {
+                    network.connected -> R.string.ez_tools_wifi_current
+                    network.networkId != null -> R.string.ez_tools_wifi_saved
+                    network.needsPassword -> R.string.ez_tools_wifi_password
+                    else -> R.string.ez_tools_wifi_open
+                }
+                addRow(R.drawable.receiver_wifi, network.ssid, getString(detail),
+                    if (network.connected) null else ({ selectWifi(network) }))
+            }
+        }
+    }
+
+    private fun selectWifi(network: ReceiverWifiNetwork) {
+        fun join(password: String?) {
+            command("wifi_join", JSONObject().put("ssid", network.ssid).put("security", network.security)
+                .put("network_id", network.networkId).put("wifi_password", password))
+        }
+        if (!network.needsPassword) return join(null)
+        val field = TextInputLayout(this, null, M.attr.textInputOutlinedStyle).apply {
+            hint = getString(R.string.ez_tools_wifi_password)
+        }
+        val input = TextInputEditText(field.context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            filters = arrayOf(InputFilter.LengthFilter(64))
+            setSingleLine()
+            isSaveEnabled = false
+        }
+        field.addView(input)
+        val dialog = ModalSheetBuilder(this).setTitle(R.string.ez_tools_wifi_password)
+            .setMessage(network.ssid).setView(field)
+            .setNegativeButton(R.string.ez_cancel, null).setPositiveButton(R.string.ez_tools_wifi_join, null).show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val password = input.text.toString()
+            if (password.isEmpty()) field.error = getString(R.string.ez_tools_wifi_password)
+            else {
+                join(password)
+                input.text?.clear()
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun LinearLayout.mobileNetwork(status: JSONObject, lines: List<JSONObject>) {
@@ -590,6 +657,10 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         "unsupported" -> R.string.ez_tools_unsupported
         "invalid" -> R.string.ez_tools_invalid
         "busy" -> R.string.ez_tools_busy
+        "wifi_off" -> R.string.ez_tools_wifi_off
+        "wifi_missing" -> R.string.ez_tools_wifi_missing
+        "wifi_password" -> R.string.ez_tools_wifi_password_error
+        "wifi_join_failed" -> R.string.ez_tools_wifi_join_failed
         "expired", "different_screen" -> R.string.ez_tools_expired
         "carrier_failed" -> R.string.ez_tools_carrier_failed
         "carrier_unavailable" -> R.string.ez_tools_carrier_unavailable

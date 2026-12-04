@@ -21,6 +21,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun endingTheRelayKeepsHandsetSilenceUnlessExplicitlyRestored() {
+        assertFalse(AudioBridge.stopRestoresHandset(byteArrayOf()))
+        assertTrue(AudioBridge.stopRestoresHandset(byteArrayOf(AudioBridge.RESTORE_HANDSET)))
+        assertThrows(IllegalArgumentException::class.java) {
+            AudioBridge.stopRestoresHandset(byteArrayOf(2))
+        }
+    }
+
     @Test fun captureClockKeepsTheAgeOfQueuedSamplesInALongCall() {
         val timestamp = 12L * 60 * 1_000_000_000
         val captured = 12L * 60 * Opus.SAMPLE_RATE

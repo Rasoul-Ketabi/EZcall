@@ -1,0 +1,20 @@
+<resources>
+    <string name="ez_tools_wifi_title">Wi-Fi del teléfono emisor</string>
+    <string name="ez_tools_wifi">Wi-Fi</string>
+    <string name="ez_tools_wifi_setup">Actualiza Sender y configura el control de red para gestionar el Wi-Fi.</string>
+    <string name="ez_tools_wifi_scan">Buscar redes Wi-Fi</string>
+    <string name="ez_tools_wifi_empty">No se encontraron redes Wi-Fi.</string>
+    <string name="ez_tools_wifi_password">Contraseña de Wi-Fi</string>
+    <string name="ez_tools_wifi_join">Conectar</string>
+    <string name="ez_tools_wifi_off">Activa el Wi-Fi en el teléfono emisor.</string>
+    <string name="ez_tools_wifi_missing">Esta red ya no está disponible. Busca de nuevo.</string>
+    <string name="ez_tools_wifi_password_error">Comprueba la contraseña de Wi-Fi.</string>
+    <string name="ez_tools_wifi_join_failed">El teléfono emisor no pudo conectarse a esta red.</string>
+    <string name="ez_tools_wifi_current">Conectada</string>
+    <string name="ez_tools_wifi_saved">Red guardada</string>
+    <string name="ez_tools_wifi_open">Red abierta</string>
+    <string name="ez_tools_wifi_on_status">Wi-Fi del emisor activado</string>
+    <string name="ez_tools_wifi_off_status">Wi-Fi del emisor desactivado</string>
+    <string name="ez_tools_tile">Herramientas de EZcall</string>
+    <string name="r_status_widget">Widget de estado</string>
+</resources>

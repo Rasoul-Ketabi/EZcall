@@ -1,14 +1,15 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.Opus
+import app.ezcall.android.LanPcm
 import app.ezcall.android.PcmCaptureClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.ArrayDeque
 
-/** An Opus frame's number counts 20 ms audio frames, including the two frames in one BLE notification. */
+/** Frame numbers count decoded frames within the active transport format. */
 internal sealed interface SpeechTick {
-    data class Frame(val bytes: ByteArray, val number: Long, val receivedAt: Long) : SpeechTick
+    data class Frame(val bytes: ByteArray, val number: Long, val receivedAt: Long, val raw: Boolean) : SpeechTick
     data object Missing : SpeechTick
     data object Waiting : SpeechTick
 }
@@ -16,7 +17,9 @@ internal sealed interface SpeechTick {
 /** Offers run on the BLE handler. The AudioTrack worker takes one tick when its native queue needs audio. */
 internal class AdaptiveSpeechPlayback(paired: Boolean) {
     private val frames = ArrayDeque<SpeechTick.Frame>(CAPACITY)
-    private val minimum = if (paired) 4 else 3
+    private val opusMinimum = if (paired) 4 else 3
+    private var rawMode = false
+    private var minimum = opusMinimum
     private var target = minimum
     private var primed = false
     private var nextNumber = 0L
@@ -30,7 +33,14 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
     private var expired = 0
 
     @Synchronized
-    fun offer(bytes: ByteArray, number: Long?, receivedAt: Long = 0): Boolean {
+    fun offer(bytes: ByteArray, number: Long?, receivedAt: Long = 0, raw: Boolean = false): Boolean {
+        if (raw != rawMode) {
+            clear()
+            rawMode = raw
+            minimum = if (raw) 2 else opusMinimum
+            target = minimum
+            lastOffered = -1
+        }
         val frame = number ?: (lastOffered + 1)
         if (frame <= lastOffered || (primed && frame < nextNumber)) {
             late++
@@ -44,13 +54,14 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
             // Move the playout clock past frames deliberately dropped to keep latency bounded.
             if (primed) nextNumber = maxOf(nextNumber, frames.first.number)
         }
-        frames.addLast(SpeechTick.Frame(bytes, frame, receivedAt))
+        frames.addLast(SpeechTick.Frame(bytes, frame, receivedAt, raw))
         return overflow
     }
 
     @Synchronized
     fun next(atDeadline: Boolean = true, now: Long = 0): SpeechTick? {
-        while (frames.peekFirst()?.let { now - it.receivedAt >= PcmCaptureClock.MAX_DELAY_MS } == true) {
+        val maxAge = if (rawMode) 60L else PcmCaptureClock.MAX_DELAY_MS
+        while (frames.peekFirst()?.let { now - it.receivedAt >= maxAge } == true) {
             frames.removeFirst()
             expired++
             primed = false
@@ -95,7 +106,7 @@ internal class AdaptiveSpeechPlayback(paired: Boolean) {
     }
 
     @Synchronized
-    fun report() = "Call playout: target=${target * 20}ms shortGaps=$concealed refills=$rebuffered late=$late trimmed=$trimmed expired=$expired"
+    fun report() = "Call playout: target=${target * if (rawMode) 10 else 20}ms shortGaps=$concealed refills=$rebuffered late=$late trimmed=$trimmed expired=$expired"
 
     companion object {
         const val MAX_GAP = 2
@@ -110,6 +121,7 @@ internal class SpeechConcealment {
     private var missing = 0
     private var edge = 0
     private val scratch = ByteArray(Opus.FRAME_BYTES)
+    private val shortScratch = ByteArray(LanPcm.FRAME_BYTES)
 
     fun audio(pcm: ByteArray): ByteArray {
         val samples = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
@@ -129,8 +141,9 @@ internal class SpeechConcealment {
     fun gap(): ByteArray? {
         val pcm = last ?: return null
         if (missing >= AdaptiveSpeechPlayback.MAX_GAP) return null
+        val output = if (pcm.size == LanPcm.FRAME_BYTES) shortScratch else scratch
         val source = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        val target = ByteBuffer.wrap(scratch).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        val target = ByteBuffer.wrap(output).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         val length = minOf(source.limit(), target.limit())
         val offset = source.limit() - length
         val fade = minOf(FADE_SAMPLES, length)
@@ -141,7 +154,7 @@ internal class SpeechConcealment {
             target.put(index, (if (index < fade) blend(edge, sample, index + 1, fade) else sample).toShort())
         }
         edge = target[target.limit() - 1].toInt()
-        return scratch
+        return output
     }
 
     fun reset() {
