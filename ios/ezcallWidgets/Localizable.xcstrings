@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Data On": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "داده روشن" } }
+      }
+    },
+    "Data Off": {
+      "localizations": {
+        "fa": { "stringUnit": { "state": "translated", "value": "داده خاموش" } }
+      }
+    },
     "Open EasyCall": {
       "localizations": {
         "fa": { "stringUnit": { "state": "translated", "value": "باز کردن ایزی‌کال" } }

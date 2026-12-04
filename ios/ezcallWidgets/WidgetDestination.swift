@@ -16,6 +16,7 @@ enum PhoneToolDestination: String, Identifiable {
 
     static let switches: [Self] = [.internet, .mobileNetwork, .bluetoothTethering, .airplane, .find, .ringer]
     static let homeWidgetSwitches: [Self] = [.hotspot, .bluetoothTethering, .ringer, .find, .airplane]
+    static func hotspotSymbol(enabled: Bool) -> String { enabled ? "personalhotspot" : "personalhotspot.slash" }
 
     func switchValue(in state: RelayLiveState?) -> Bool? {
         let controls = state?.phoneControls

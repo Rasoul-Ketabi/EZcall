@@ -52,12 +52,27 @@ struct PhoneToolsCommand: Encodable {
     var text: String? = nil
     var interactive: Bool? = nil
     var session: String? = nil
+    var ssid: String? = nil
+    var security: String? = nil
+    var network_id: Int? = nil
+    var wifi_password: String? = nil
+}
+
+struct SenderWiFiNetwork: Decodable, Identifiable {
+    let ssid: String
+    let security: String
+    let network_id: Int?
+    let connected: Bool
+
+    var id: String { network_id.map { "saved:($0)" } ?? "(security):(ssid)" }
+    var needsPassword: Bool { network_id == nil && security != "open" }
 }
 
 struct PhoneToolsResult: Decodable {
     let outcome: String
     var text: String? = nil
     var session: String? = nil
+    var wifi_networks: [SenderWiFiNetwork]? = nil
 
     var description: LocalizedStringKey {
         switch outcome {
@@ -71,6 +86,10 @@ struct PhoneToolsResult: Decodable {
         case "menu_setup": "Keep the sending phone unlocked and verify Wireless debugging in ezcall to use carrier menus."
         case "alarm_muted": "Turn up the alarm volume on the sending phone."
         case "alarm_dnd": "Do Not Disturb may silence the sound. Check the sending phone."
+        case "wifi_off": "Turn on Wi-Fi on the sending phone first."
+        case "wifi_missing": "This Wi-Fi network is no longer available. Scan again."
+        case "wifi_password": "Check the Wi-Fi password."
+        case "wifi_join_failed": "The sending phone couldn’t join this Wi-Fi network."
         default: "Result unconfirmed. Check the sending phone before retrying."
         }
     }
@@ -81,6 +100,9 @@ struct PhoneToolsView: View {
     @ObservedObject var relay: RelayController
     var focus: PhoneToolDestination = .overview
     @State private var confirmation: NetworkChange?
+    @State private var wifiNetworks: [SenderWiFiNetwork]?
+    @State private var selectedWiFi: SenderWiFiNetwork?
+    @State private var wifiPassword = ""
 
     private enum NetworkChange {
         case internet(Bool)
@@ -95,6 +117,7 @@ struct PhoneToolsView: View {
             Form {
                 powerSection
                 internetSection
+                if relay.status == .connected { wifiSection }
                 if relay.phoneToolPending || relay.phoneToolResult != nil {
                     Section {
                         if relay.phoneToolPending {
@@ -127,6 +150,9 @@ struct PhoneToolsView: View {
         }
         .navigationTitle("Phone Tools")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: relay.senderStatus?.wifiEnabled) { value in
+            if value != true { wifiNetworks = nil }
+        }
         .alert("Change network setting?", isPresented: Binding(
             get: { confirmation != nil },
             set: { if !$0 { confirmation = nil } }
@@ -144,6 +170,76 @@ struct PhoneToolsView: View {
             } else {
                 Text("This change may interrupt the link to your sending phone.")
             }
+        }
+        .alert("Wi-Fi Password", isPresented: Binding(
+            get: { selectedWiFi != nil },
+            set: { if !$0 { selectedWiFi = nil } }
+        ), presenting: selectedWiFi) { network in
+            SecureField("Password", text: $wifiPassword)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Join") {
+                joinWiFi(network, password: wifiPassword)
+                wifiPassword = ""
+            }
+            .disabled(wifiPassword.isEmpty)
+            Button("Cancel", role: .cancel) { wifiPassword = "" }
+        } message: { network in
+            Text(verbatim: network.ssid)
+        }
+    }
+
+    private var wifiSection: some View {
+        Section("Sending Phone Wi-Fi") {
+            if let enabled = relay.senderStatus?.wifiEnabled {
+                Toggle(isOn: Binding(
+                    get: { relay.senderStatus?.wifiEnabled == true },
+                    set: { confirmation = .tool(PhoneToolsCommand(action: "wifi_set", enabled: $0)) }
+                )) { Label("Wi-Fi", systemImage: "wifi") }
+                    .disabled(busy)
+                if enabled {
+                    Button("Scan for Wi-Fi Networks", action: scanWiFi)
+                        .disabled(busy)
+                    if let wifiNetworks, wifiNetworks.isEmpty { Text("No Wi-Fi networks found.").foregroundStyle(.secondary) }
+                    ForEach(wifiNetworks ?? []) { network in
+                        Button {
+                            if network.needsPassword {
+                                wifiPassword = ""
+                                selectedWiFi = network
+                            } else {
+                                joinWiFi(network, password: nil)
+                            }
+                        } label: {
+                            HStack {
+                                Text(verbatim: network.ssid)
+                                Spacer()
+                                if network.connected { Image(systemName: "checkmark").accessibilityLabel("Connected") }
+                                else if network.security != "open" { Image(systemName: "lock").accessibilityLabel("Secured network") }
+                            }
+                        }
+                        .disabled(busy || network.connected)
+                    }
+                }
+            } else if relay.senderStatus?.network_allowed == false {
+                Text("Allow remote network control on the sending phone.").foregroundStyle(.secondary)
+            } else {
+                Text("Wi-Fi controls require an updated Sender and network setup.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func scanWiFi() {
+        relay.usePhoneTool(PhoneToolsCommand(action: "wifi_scan")) { result in
+            if relay.senderStatus?.wifiEnabled == true, result.outcome == "ok" {
+                wifiNetworks = result.wifi_networks ?? []
+            }
+        }
+    }
+
+    private func joinWiFi(_ network: SenderWiFiNetwork, password: String?) {
+        relay.usePhoneTool(PhoneToolsCommand(action: "wifi_join", ssid: network.ssid, security: network.security,
+                                           network_id: network.network_id, wifi_password: password)) { result in
+            if result.outcome == "ok" { scanWiFi() }
         }
     }
 

@@ -64,11 +64,14 @@ enum WidgetConnection {
 
         func record(at position: Int, in section: HistorySection) -> Record? {
             let records = section == .calls ? calls : messages
-            return records.indices.contains(position) ? records[position] : nil
+            guard records.indices.contains(position) else { return nil }
+            let record = records[position]
+            if section == .messages, !record.detail.contains(where: { !$0.isWhitespace }) { return nil }
+            return record
         }
 
-        static func allowsPreviews(authorized: Bool, always: Bool) -> Bool {
-            authorized && always
+        static func allowsPreviews(authorized: Bool, previewsEnabled: Bool) -> Bool {
+            authorized && previewsEnabled
         }
     }
 
@@ -158,7 +161,8 @@ enum WidgetConnection {
 
     static func allowsPreviews(_ settings: UNNotificationSettings) -> Bool {
         History.allowsPreviews(authorized: settings.authorizationStatus == .authorized,
-                               always: settings.showPreviewsSetting == .always)
+                               previewsEnabled: settings.showPreviewsSetting == .always ||
+                                settings.showPreviewsSetting == .whenAuthenticated)
     }
 
     #if !EZCALL_WIDGET

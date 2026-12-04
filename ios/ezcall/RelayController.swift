@@ -81,6 +81,8 @@ final class RelayController: NSObject, ObservableObject {
         let battery: Int?
         let network_allowed: Bool
         let network_ready: Bool?
+        let wifi_tools: Bool?
+        let wifi: Bool?
         private let hotspot: Bool?
         private let internet: Bool?
         private let internet_toggle: Bool?
@@ -94,6 +96,7 @@ final class RelayController: NSObject, ObservableObject {
         var internetSharingEnabled: Bool? { network_allowed ? internet : nil }
         var internetEnabled: Bool? { network_allowed ? internet_toggle : nil }
         var mobileDataEnabled: Bool? { network_allowed ? mobile_data : nil }
+        var wifiEnabled: Bool? { network_allowed && wifi_tools == true ? wifi : nil }
         var phoneControls: RelayLiveState.PhoneControls {
             let tools = phone_tools
             let canReadRadios = tools?.radio_allowed == true && tools?.radio_ready == true
@@ -568,11 +571,12 @@ final class RelayController: NSObject, ObservableObject {
         let calls = widgetCalls.prefix(WidgetConnection.History.limit).map { call in
             widgetRecord(id: call.id, address: call.address, detail: call.historyLabel, date: call.timestamp)
         }
-        let messages = widgetMessages.prefix(WidgetConnection.History.limit).map { message in
+        let messages = widgetMessages.lazy.compactMap { message -> WidgetConnection.History.Record? in
             let preview = String(message.body.prefix(160)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return widgetRecord(id: message.id, address: message.address, detail: preview, date: message.timestamp)
+            guard !preview.isEmpty else { return nil }
+            return self.widgetRecord(id: message.id, address: message.address, detail: preview, date: message.timestamp)
         }
-        WidgetConnection.publishHistory(.init(calls: calls, messages: messages))
+        WidgetConnection.publishHistory(.init(calls: calls, messages: Array(messages.prefix(WidgetConnection.History.limit))))
     }
 
     private var widgetCalls: some Sequence<RelayCall> {
@@ -1198,12 +1202,13 @@ final class RelayController: NSObject, ObservableObject {
 
     private func sendHangUp(_ id: UUID) {
         send(type: "call_end", id: id.uuidString.lowercased())
-        // Cancelling before Android reports a SIM call can leave nothing to report as ended.
-        if handshake == .authenticated, sentOutgoingCall?.id == id,
-           activeCall.flatMap({ UUID(uuidString: $0.id) }) != id {
-            if callReconnecting { finishCallRecovery() }
-            closeOutgoingDial(id)
-        }
+        // Android can cancel a dial before it has a final Telecom call to report.
+        guard handshake == .authenticated, sentOutgoingCall?.id == id, phoneCall?.connectedAt == nil else { return }
+        if callReconnecting { finishCallRecovery() }
+        if activeCall.flatMap({ UUID(uuidString: $0.id) }) == id { activeCall = nil }
+        managedCalls.removeValue(forKey: id)
+        managedConnectedAt.removeValue(forKey: id)
+        closeOutgoingDial(id)
     }
 
     func callPresentationEnded(_ id: UUID) {
@@ -1965,7 +1970,8 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func usePhoneTool(_ command: PhoneToolsCommand, completion: ((PhoneToolsResult) -> Void)? = nil) {
-        guard status == .connected, senderStatus?.phone_tools != nil else {
+        let isWiFi = command.action.hasPrefix("wifi_")
+        guard status == .connected, isWiFi ? senderStatus?.wifiEnabled != nil : senderStatus?.phone_tools != nil else {
             completion?(PhoneToolsResult(outcome: "unsupported"))
             return
         }
@@ -1979,7 +1985,9 @@ final class RelayController: NSObject, ObservableObject {
             carrierSession = nil
         }
         phoneToolResult = nil
-        phoneToolCommand = command
+        var pending = command
+        pending.wifi_password = nil
+        phoneToolCommand = pending
         phoneToolCompletion = completion
         phoneToolPending = true
         phoneToolDeadline = after(55) { $0.finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
@@ -2493,6 +2501,8 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func receiveManagedCall(_ call: RelayCall, id: UUID) {
+        if call.state != .ended, outgoingCallIDs.contains(id),
+           outgoingDial?.id != id, !calls.has(id) { return }
         let previous = managedCalls[id]
         if previous == nil && call.state != .ended && managedCalls.count >= 8 { return }
         let isNew = data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id }

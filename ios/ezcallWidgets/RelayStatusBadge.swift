@@ -6,7 +6,7 @@ struct RelayStatusBadge: View {
     var body: some View {
         HStack(spacing: 8) {
             connectionIcon
-            if state.showsHotspot || state.batteryPercent != nil {
+            if state.hotspotEnabled != nil || state.batteryPercent != nil {
                 Divider().frame(height: 14).accessibilityHidden(true)
             }
             hotspotIcon
@@ -38,11 +38,12 @@ struct RelayStatusBadge: View {
 
     @ViewBuilder
     var hotspotIcon: some View {
-        if state.showsHotspot {
-            Image(systemName: "personalhotspot")
+        if let enabled = state.hotspotEnabled {
+            Image(systemName: PhoneToolDestination.hotspotSymbol(enabled: enabled))
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color(uiColor: .systemGreen))
-                .accessibilityLabel(Text("Hotspot On"))
+                .foregroundStyle(enabled ? Color(uiColor: .systemGreen) : Color.secondary)
+                .accessibilityLabel(Text("Hotspot"))
+                .accessibilityValue(enabled ? Text("On") : Text("Off"))
         }
     }
 

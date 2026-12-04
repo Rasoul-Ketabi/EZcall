@@ -83,9 +83,9 @@ enum LiveStatusCheck {
         precondition(snapshot.needsWidgetReload(since: phoneSnapshot))
 
         for authorized in [true, false] {
-            for always in [true, false] {
-                precondition(WidgetConnection.History.allowsPreviews(authorized: authorized, always: always) ==
-                             (authorized && always))
+            for enabled in [true, false] {
+                precondition(WidgetConnection.History.allowsPreviews(authorized: authorized, previewsEnabled: enabled) ==
+                             (authorized && enabled))
             }
         }
         let token = Data(repeating: 251, count: 32).base64EncodedString()
@@ -105,6 +105,9 @@ enum LiveStatusCheck {
         precondition(history.record(at: 2, in: .messages) == nil)
         precondition(history.record(at: 4, in: .calls) == nil)
         precondition(history.record(at: -1, in: .calls) == nil)
+        let emptyMessage = WidgetConnection.History.Record(token: token, title: "Test", detail: " \n ",
+                                                            date: .now, canCall: true, canMessage: true)
+        precondition(WidgetConnection.History(calls: [], messages: [emptyMessage]).record(at: 0, in: .messages) == nil)
 
         let action = WidgetConnection.HistoryAction(kind: .message, section: .messages, token: token)
         precondition(WidgetConnection.HistoryAction(url: action.url) == action)
