@@ -1,5 +1,16 @@
 import Contacts
 import SwiftUI
+
+private struct SMSForwardActionKey: EnvironmentKey {
+    static let defaultValue: ((String) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var openSMSForward: ((String) -> Void)? {
+        get { self[SMSForwardActionKey.self] }
+        set { self[SMSForwardActionKey.self] = newValue }
+    }
+}
 import UIKit
 import UniformTypeIdentifiers
 
@@ -250,11 +261,7 @@ struct ConversationView: View {
     @State private var confirmRetry = false
     @State private var confirmBlock = false
     @State private var deleting: String?
-    @State private var forward: ForwardDraft?
-    private struct ForwardDraft: Identifiable {
-        let id = UUID()
-        let text: String
-    }
+    @Environment(\.openSMSForward) private var openSMSForward
     @State private var scrollPosition: String?
 
     init(relay: RelayController, address: String, messageID: String? = nil) {
@@ -399,9 +406,6 @@ struct ConversationView: View {
         .onChange(of: threadIDs) { [threadIDs] current in
             if !blocked { relay.markSMS(current.subtracting(threadIDs), read: true, manual: false) }
         }
-        .sheet(item: $forward) { draft in
-            NavigationStack { NewMessageView(relay: relay, initialText: draft.text) }
-        }
         .confirmationDialog("Delete from This iPhone?", isPresented: Binding(
             get: { deleting != nil }, set: { if !$0 { deleting = nil } }
         ), titleVisibility: .visible) {
@@ -508,7 +512,7 @@ struct ConversationView: View {
                         if let code = SMSCode.extract(row.body) { copyCode(code) }
                         else { UIPasteboard.general.string = row.body }
                     } label: { Label("Copy", systemImage: "doc.on.doc") }
-                    Button { forward = ForwardDraft(text: row.body) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
+                    Button { openSMSForward?(row.body) } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
                     if !row.pending {
                         if let sms = relay.data.messages.first(where: { $0.id == row.id }), row.received {
                             let unread = relay.data.unread(sms)

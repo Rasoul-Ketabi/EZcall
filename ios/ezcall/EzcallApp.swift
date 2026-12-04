@@ -29,6 +29,7 @@ struct EzcallApp: App {
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
     @State private var composeRecipient: String?
+    @State private var composeText = ""
     @State private var pendingDefaultMessage: String?
     @State private var messageFallbackRecipient: String?
     @State private var choosingCallRecipient = false
@@ -84,6 +85,7 @@ struct EzcallApp: App {
                 contactQuery = ""
                 composingMessage = false
                 composeRecipient = nil
+                composeText = ""
                 pendingDefaultMessage = nil
                 choosingCallRecipient = false
                 pendingCallback = nil
@@ -387,14 +389,13 @@ struct EzcallApp: App {
         guard relay.isPaired, setupComplete else { return }
         pendingDefaultMessage = nil
         if let id = relay.phoneCall?.id { minimizedCall = id }
-        tab = .messages
-        messagePath = []
         composeRecipient = recipient
         composingMessage = true
     }
 
     private func composerDismissed() {
         composeRecipient = nil
+        composeText = ""
         openDefaultMessageIfReady()
         openSiriDestinationIfReady()
     }
@@ -452,8 +453,15 @@ struct EzcallApp: App {
                 NavigationStack { RelaySettings(relay: relay, phoneToolDestination: $phoneToolDestination) }
             }
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
-                NavigationStack { NewMessageView(relay: relay, initialRecipient: composeRecipient ?? "") }
+                NavigationStack {
+                    NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
+                }
             }
+            .environment(\.openSMSForward, { text in
+                guard !composingMessage else { return }
+                composeText = text
+                composingMessage = true
+            })
             .alert(ezText(relay.notice ?? ""), isPresented: noticeShown) {
                 if relay.notice == RelayController.outgoingMicrophoneRequired {
                     Button("Open Settings") {
