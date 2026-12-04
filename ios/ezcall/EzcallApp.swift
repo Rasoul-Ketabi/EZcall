@@ -40,7 +40,7 @@ struct EzcallApp: App {
     private struct PendingRedial: Equatable {
         let number: String
         let deadline: ContinuousClock.Instant
-        var systemLink = false
+        var requiresIdle = false
     }
 
     private struct Callback {
@@ -82,6 +82,7 @@ struct EzcallApp: App {
                 choosingCallRecipient = false
                 pendingCallback = nil
                 pendingWidgetAction = nil
+                relay.widgetHistoryIntent = nil
             } else {
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
@@ -131,6 +132,7 @@ struct EzcallApp: App {
             pendingRedial = nil
             pendingCallback = nil
             pendingWidgetAction = nil
+            relay.widgetHistoryIntent = nil
         }
         .environment(\.locale, language.locale)
         .environment(\.layoutDirection, language.direction)
@@ -201,6 +203,7 @@ struct EzcallApp: App {
             .onChange(of: relay.phoneToolDestination) { _ in openPhoneToolIfReady() }
             .onChange(of: relay.smsNotificationDestination) { _ in openSMSNotificationIfReady() }
             .onChange(of: relay.siriDestination) { _ in openSiriDestinationIfReady() }
+            .onChange(of: relay.widgetHistoryIntent) { _ in openWidgetActionIfReady() }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 openSMSNotificationIfReady()
                 openSiriDestinationIfReady()
@@ -267,7 +270,10 @@ struct EzcallApp: App {
 
     private func openWidgetActionIfReady() {
         guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
-              UIApplication.shared.isProtectedDataAvailable, let action = pendingWidgetAction else { return }
+              UIApplication.shared.isProtectedDataAvailable else { return }
+        let intent = relay.widgetHistoryIntent
+        guard let action = intent ?? pendingWidgetAction else { return }
+        relay.widgetHistoryIntent = nil
         pendingWidgetAction = nil
         guard let address = relay.widgetHistoryAddress(for: action) else {
             openURL(action.section == .calls ? WidgetDestination.calls.url : WidgetDestination.messages.url)
@@ -275,7 +281,12 @@ struct EzcallApp: App {
         }
         settings = false
         if action.kind == .call {
-            pendingCallback = Callback(number: address)
+            if intent != nil {
+                pendingRedial = PendingRedial(number: address, deadline: .now + .seconds(12), requiresIdle: true)
+                dialRecentIfReady()
+            } else {
+                pendingCallback = Callback(number: address)
+            }
         } else {
             if let id = relay.phoneCall?.id { minimizedCall = id }
             composingMessage = false
@@ -293,7 +304,7 @@ struct EzcallApp: App {
                 showRedialFailure("Link your Android to ezcall, then try again.")
                 return
             }
-            pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), systemLink: true)
+            pendingRedial = PendingRedial(number: number, deadline: .now + .seconds(12), requiresIdle: true)
             dialRecentIfReady()
             return
         }
@@ -451,7 +462,7 @@ struct EzcallApp: App {
             return
         }
         guard relay.isPaired, relay.status == .connected, relay.canDial else { return }
-        if redial.systemLink, relay.phoneCall != nil {
+        if redial.requiresIdle, relay.phoneCall != nil {
             pendingRedial = nil
             showRedialFailure("Finish the current call first.")
             return
