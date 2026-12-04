@@ -1,5 +1,6 @@
 package app.ezcall.receiver
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -57,6 +58,7 @@ class ReceiverPhoneToolsTile : TileService() {
         if (isLocked) unlockAndRun(::openTools) else openTools()
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated") // The PendingIntent overload starts in API 34.
     @Suppress("DEPRECATION")
     private fun openTools() {
         if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(toolsIntent(this))

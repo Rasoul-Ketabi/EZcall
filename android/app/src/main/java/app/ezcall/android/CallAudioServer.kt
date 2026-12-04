@@ -196,12 +196,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         @Volatile private var checkDone = false
 
         fun open() {
-            if (fastCapture) handset.keepSilentUntilIdle()
             if (!canIntercept()) return
             // OFFHOOK can precede Telecom entering cellular call mode.
             for (attempt in 0..10) {
                 val mode = audio?.mode
                 if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_CALL_REDIRECT) {
+                    if (fastCapture && record == null) handset.keepSilentUntilIdle()
                     if (record == null) openTelephonyDownlink()
                     if (record != null) {
                         if (allowRedirect) return
@@ -797,6 +797,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 }.onFailure { log("Couldn't unmute handset call playback: ${it.message.orEmpty()}") }
             }
             val saved = savedVolume ?: return
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
             runCatching {
                 // Leave the volume alone if the user changed it during the call.
                 if (manager.getStreamVolume(CALL_STREAM) == manager.getStreamMinVolume(CALL_STREAM)) {
@@ -845,6 +846,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         private fun lowerVolume() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
             val manager = audio ?: return
             runCatching {
                 val current = manager.getStreamVolume(CALL_STREAM)
