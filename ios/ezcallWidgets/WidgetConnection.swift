@@ -107,6 +107,10 @@ enum WidgetConnection {
                                 .init(name: "id", value: token)]
             return parts.url!
         }
+
+        var fallbackURL: URL {
+            URL(string: "\(Self.scheme)://\(kind == .call ? "calls" : "messages")")!
+        }
     }
 
     static func groupIdentifiers(bundleID: String?, configured: String?) -> [String] {
@@ -144,6 +148,16 @@ enum WidgetConnection {
     }
 
     #if !EZCALL_WIDGET
+    @MainActor
+    static func reloadHomeWidgetAfterUpdate() {
+        guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return }
+        let defaults = UserDefaults.standard
+        let key = "ezcall.homeWidgetReloadedBuild"
+        guard defaults.string(forKey: key) != build else { return }
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        defaults.set(build, forKey: key)
+    }
+
     @MainActor
     static func publishHistory(_ newHistory: History?) {
         guard let historyFile else { return }

@@ -471,6 +471,7 @@ final class RelayController: NSObject, ObservableObject {
         calls.relay = self
         restoreVault()
         publishRelayStatus()
+        WidgetConnection.reloadHomeWidgetAfterUpdate()
         refreshAlerts()
     }
 
