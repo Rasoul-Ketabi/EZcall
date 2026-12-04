@@ -64,7 +64,7 @@ struct SenderWiFiNetwork: Decodable, Identifiable {
     let network_id: Int?
     let connected: Bool
 
-    var id: String { network_id.map { "saved:($0)" } ?? "(security):(ssid)" }
+    var id: String { network_id.map { "saved:" + String($0) } ?? security + ":" + ssid }
     var needsPassword: Bool { network_id == nil && security != "open" }
 }
 
