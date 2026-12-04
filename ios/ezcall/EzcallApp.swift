@@ -276,7 +276,7 @@ struct EzcallApp: App {
         relay.widgetHistoryIntent = nil
         pendingWidgetAction = nil
         guard let address = relay.widgetHistoryAddress(for: action) else {
-            openURL(action.section == .calls ? WidgetDestination.calls.url : WidgetDestination.messages.url)
+            openURL(action.fallbackURL)
             return
         }
         settings = false
@@ -496,7 +496,7 @@ struct EzcallApp: App {
 
     @ViewBuilder
     private var phoneTabs: some View {
-        let selection = Binding(get: { tab == .messages ? lastCallTab : tab }, set: { tab = $0 })
+        let selection = Binding(get: { tab == .messages ? lastCallTab : tab }, set: { if tab != .messages { tab = $0 } })
         if #available(iOS 26, *) {
             TabView(selection: selection) {
                 Tab("Calls", systemImage: HomeTab.recents.icon, value: .recents) { homeContent(.recents) }

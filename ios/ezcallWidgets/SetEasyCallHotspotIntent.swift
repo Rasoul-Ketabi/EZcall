@@ -15,13 +15,9 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     @Parameter(title: "Phone tool")
     var tool: String
 
-    @Parameter(title: "On")
-    var enabled: Bool?
-
     init() {}
-    init(_ destination: PhoneToolDestination, enabled: Bool?) {
+    init(_ destination: PhoneToolDestination) {
         tool = destination.rawValue
-        self.enabled = enabled
     }
 
     @MainActor
@@ -38,7 +34,7 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
         #else
         guard let destination = PhoneToolDestination(rawValue: tool),
               PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
-        try await RelayController.shared.setPhoneToolFromControl(destination, enabled: enabled)
+        try await RelayController.shared.setPhoneToolFromControl(destination, enabled: nil)
         #endif
     }
 }

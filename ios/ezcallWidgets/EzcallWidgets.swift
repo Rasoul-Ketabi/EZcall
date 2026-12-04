@@ -301,6 +301,11 @@ private struct CallsMessagesWidgetView: View {
         return isLarge
     }
 
+    private var widgetTapURL: URL? {
+        if #available(iOS 17, *) { return singleShortcut.map(destination)?.url }
+        return (supportsLinks ? WidgetDestination.status : WidgetDestination.calls).url
+    }
+
     var body: some View {
         Group {
             if #available(iOS 17, *) {
@@ -311,7 +316,7 @@ private struct CallsMessagesWidgetView: View {
                 content.padding(12).background(.ultraThinMaterial)
             }
         }
-        .widgetURL(singleShortcut.map(destination)?.url ?? (supportsLinks ? WidgetDestination.status.url : WidgetDestination.calls.url))
+        .widgetURL(widgetTapURL)
     }
 
     private var content: some View {
@@ -350,7 +355,7 @@ private struct CallsMessagesWidgetView: View {
         if family == .systemMedium {
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 3) {
-                    connectionTitle(state)
+                    statusLink(state)
                     if let state {
                         HStack(spacing: 5) {
                             RelaySignalIndicator(state: state)
@@ -369,7 +374,7 @@ private struct CallsMessagesWidgetView: View {
                     RelaySignalIndicator(state: state)
                         .accessibilityHidden(state.signalLevels.isEmpty)
                 }
-                connectionTitle(state)
+                statusLink(state)
                 Spacer(minLength: 0)
                 if family == .systemSmall, state?.showsHotspot == true {
                     hotspotMark
@@ -388,6 +393,15 @@ private struct CallsMessagesWidgetView: View {
                 }
             }
             .font(.caption.weight(.semibold))
+        }
+    }
+
+    @ViewBuilder
+    private func statusLink(_ state: RelayLiveState?) -> some View {
+        if supportsLinks {
+            Link(destination: WidgetDestination.status.url) { connectionTitle(state) }
+        } else {
+            connectionTitle(state)
         }
     }
 
@@ -420,11 +434,13 @@ private struct CallsMessagesWidgetView: View {
     private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
         let label = Text(String(localized: tool.title))
         if #available(iOS 17, *) {
-            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: value.map { !$0 })) {
+            Toggle(isOn: value == true, intent: SetWidgetPhoneToolIntent(tool)) {
                 phoneToolIcon(tool, value: value, size: size)
                     .invalidatableContent()
             }
-            .buttonStyle(.plain)
+            .toggleStyle(.button)
+            .buttonBorderShape(.circle)
+            .controlSize(.mini)
             .accessibilityLabel(label)
             .accessibilityValue(value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable"))
         } else {
@@ -462,7 +478,7 @@ private struct CallsMessagesWidgetView: View {
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.76), value: isOn)
-        .contentShape(Circle())
+        .contentShape(Rectangle())
     }
 
     private var hotspotMark: some View {
@@ -546,7 +562,7 @@ private struct CallsMessagesWidgetView: View {
             shortcutLink(.calls)
         }
         if let message = entry.message {
-            historyButton(.init(kind: .message, section: .messages, token: message.token)) {
+            Link(destination: WidgetConnection.HistoryAction(kind: .message, section: .messages, token: message.token).url) {
                 card {
                     recordSummary(message, detail: Text(verbatim: message.detail), section: .messages)
                 }
@@ -622,15 +638,15 @@ private struct CallsMessagesWidgetView: View {
                 .foregroundStyle(iconTint(section))
                 .frame(width: size, height: size)
                 .background(Color.primary.opacity(0.12), in: Circle())
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(label))
     }
 
     @ViewBuilder
-    private func historyButton<Label: View>(_ action: WidgetConnection.HistoryAction?, fallback: WidgetDestination = .messages,
+    private func historyButton<Label: View>(_ action: WidgetConnection.HistoryAction?, fallback: WidgetDestination,
                                            @ViewBuilder label: () -> Label) -> some View {
-        if #available(iOS 17, *), let action {
+        if #available(iOS 17, *), let action, action.kind == .call {
             Button(intent: OpenWidgetHistoryIntent(action), label: label)
                 .buttonStyle(.plain)
         } else {
