@@ -123,9 +123,13 @@ class ReceiverAutofillService : AutofillService() {
             return
         }
         val ready = response(request, target)
-        val sender = if (Build.VERSION.SDK_INT >= 33) request.delayedFillIntentSender else null
-        if (ready != null || sender == null) {
+        if (ready != null || Build.VERSION.SDK_INT < 33) {
             callback.onSuccess(ready)
+            return
+        }
+        val sender = request.delayedFillIntentSender
+        if (sender == null) {
+            callback.onSuccess(null)
             return
         }
 
@@ -183,8 +187,8 @@ class ReceiverAutofillService : AutofillService() {
         val spec = inline.inlinePresentationSpecs.getOrNull(index) ?: inline.inlinePresentationSpecs.lastOrNull() ?: return null
         if (UiVersions.INLINE_UI_VERSION_1 !in UiVersions.getVersions(spec.style)) return null
         val attribution = PendingIntent.getActivity(this, 0, Intent(this, ReceiverActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val slice = InlineSuggestionUi.newContentBuilder(attribution).setTitle(label).build().slice
-        return InlinePresentation(slice, spec, false)
+        val content: UiVersions.Content = InlineSuggestionUi.newContentBuilder(attribution).setTitle(label).build()
+        return InlinePresentation(content.slice, spec, false)
     }
 
     private fun clearWait() {
