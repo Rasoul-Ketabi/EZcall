@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.Opus
+import app.ezcall.android.LanPcm
 import app.ezcall.android.PcmLevel
 import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.ReceiverTestStep
@@ -45,14 +46,15 @@ internal class ReceiverAudio(
         thread(name = "ezcall-playback") { runCatching { play() }.onFailure { if (running) onError(it) } }
     }
 
-    fun startMicrophone(payloadLimit: Int, send: (ByteArray, Long) -> Unit, onRecording: () -> Unit, onError: (Throwable) -> Unit) {
+    fun startMicrophone(payloadLimit: Int, sendRaw: ((ByteArray, Long) -> Boolean)?, send: (ByteArray, Long) -> Unit,
+                        onRecording: () -> Unit, onError: (Throwable) -> Unit) {
         thread(name = "ezcall-microphone") {
-            runCatching { record(payloadLimit, send, onRecording) }.onFailure { if (running) onError(it) }
+            runCatching { record(payloadLimit, sendRaw, send, onRecording) }.onFailure { if (running) onError(it) }
         }
     }
 
-    fun offer(bytes: ByteArray, sequence: Long?, receivedAt: Long): Boolean {
-        live?.let { return it.offer(bytes, sequence, receivedAt) }
+    fun offer(bytes: ByteArray, sequence: Long?, receivedAt: Long, raw: Boolean = false): Boolean {
+        live?.let { return it.offer(bytes, sequence, receivedAt, raw) }
         val queue = checkNotNull(testDownlink)
         val packet = Packet(bytes, sequence)
         if (queue.offer(packet)) return false
@@ -195,6 +197,7 @@ internal class ReceiverAudio(
         var decoded = 0
         var empty = 0
         var patched = 0
+        var previousRaw = false
         try {
             while (running) {
                 val head = sink.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
@@ -224,7 +227,9 @@ internal class ReceiverAudio(
                 }
                 val pcm = when (val tick = buffer.next(atDeadline = pending <= Opus.FRAME_SAMPLES / 4, now = now)) {
                     is SpeechTick.Frame -> {
-                        val real = decoder.decode(tick.bytes, outputWaitUs = 6_000)
+                        if (tick.raw != previousRaw) concealment.reset()
+                        previousRaw = tick.raw
+                        val real = if (tick.raw) tick.bytes else decoder.decode(tick.bytes, outputWaitUs = 6_000)
                         if (real == null || real.isEmpty()) {
                             empty++
                             concealment.gap()?.also { patched++ }
@@ -263,11 +268,13 @@ internal class ReceiverAudio(
         }
     }
 
-    private fun record(payloadLimit: Int, send: (ByteArray, Long) -> Unit, onRecording: () -> Unit) {
+    private fun record(payloadLimit: Int, sendRaw: ((ByteArray, Long) -> Boolean)?,
+                       send: (ByteArray, Long) -> Unit, onRecording: () -> Unit) {
         routing.get()
         if (!running) return
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-        val buffer = ByteArray(Opus.FRAME_BYTES)
+        val buffer = ByteArray(if (sendRaw == null) Opus.FRAME_BYTES else LanPcm.FRAME_BYTES)
+        val halves = LanPcm.Pair()
         val minimum = AudioRecord.getMinBufferSize(Opus.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val source = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, Opus.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, buffer.size * 3))
@@ -316,6 +323,7 @@ internal class ReceiverAudio(
                         onRecording()
                     }
                     if (captureClock.isStale(capturedAt, frameAt)) {
+                        halves.clear()
                         if (captureClock.isStalled(frameAt)) {
                             source.stop()
                             source.startRecording()
@@ -335,7 +343,12 @@ internal class ReceiverAudio(
                         if (level.peak == 0) silentMicrophoneFrames++
                         if (micSignal.observe(level)) onTestStep?.invoke(ReceiverTestStep.MIC_SIGNAL)
                     }
-                    val packets = encoder.encode(buffer)
+                    if (sendRaw?.invoke(buffer, capturedAt) == true) {
+                        halves.clear()
+                        continue
+                    }
+                    val frame = if (sendRaw == null) buffer else halves.collect(buffer) ?: continue
+                    val packets = encoder.encode(frame)
                     encodedPackets += packets.size
                     packets.forEach { send(it, capturedAt) }
                 }

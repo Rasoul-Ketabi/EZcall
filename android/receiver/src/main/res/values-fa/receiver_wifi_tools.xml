@@ -1,0 +1,13 @@
+<resources>
+    <string name="ez_tools_wifi_title">وای‌فای گوشی مبدأ</string>
+    <string name="ez_tools_wifi">وای‌فای</string>
+    <string name="ez_tools_wifi_setup">کنترل وای‌فای به نسخهٔ جدید Sender و راه‌اندازی کنترل شبکه نیاز دارد.</string>
+    <string name="ez_tools_wifi_scan">جست‌وجوی شبکه‌های وای‌فای</string>
+    <string name="ez_tools_wifi_empty">شبکهٔ وای‌فای پیدا نشد.</string>
+    <string name="ez_tools_wifi_password">رمز وای‌فای</string>
+    <string name="ez_tools_wifi_join">اتصال</string>
+    <string name="ez_tools_wifi_off">اول وای‌فای گوشی مبدأ را روشن کنید.</string>
+    <string name="ez_tools_wifi_missing">این شبکه دیگر در دسترس نیست. دوباره جست‌وجو کنید.</string>
+    <string name="ez_tools_wifi_password_error">رمز وای‌فای را بررسی کنید.</string>
+    <string name="ez_tools_wifi_join_failed">گوشی مبدأ نتوانست به این شبکه وصل شود.</string>
+</resources>
