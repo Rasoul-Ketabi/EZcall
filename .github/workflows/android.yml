@@ -51,6 +51,19 @@ jobs:
             :app:assembleDebug :app:testDebugUnitTest :app:lintDebug \
             :receiver:assembleDebug :receiver:testDebugUnitTest :receiver:lintDebug
 
+      - name: Report lint errors
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for report in Path(".").glob("*/build/reports/lint-results-debug.xml"):
+              for issue in ET.parse(report).getroot().findall("issue"):
+                  if issue.get("severity") in {"Fatal", "Error"}:
+                      location = issue.find("location")
+                      print(f"{location.get('file')}:{location.get('line')}: {issue.get('id')} {issue.get('message')}")
+          PY
+
   emulator:
     name: Android UI tests (API ${{ matrix.api }})
     if: github.event_name != 'workflow_dispatch'

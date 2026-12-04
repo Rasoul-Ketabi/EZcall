@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_permissions">İzinler</string>
+    <string name="r_import_device_contacts">Cihaz kişilerini aktar</string>
+    <string name="r_import_contacts">Aktar</string>
+    <string name="r_device_contacts_imported">Kişiler EasyCall’a aktarıldı</string>
+    <string name="r_no_device_contacts">Telefonda kişi bulunamadı</string>
+    <string name="r_device_contacts_permission">Kişileri aktarmak için Android ayarlarında kişi erişimine izin verin.</string>
+    <string name="r_remove_device_contact">Kişiyi EasyCall’dan kaldır</string>
+    <string name="r_sms_autofill">SMS kodlarını otomatik doldur</string>
+    <string name="r_sms_autofill_detail">Bağlı göndericiden gelen son kodları önerir.</string>
+    <string name="r_sms_autofill_use">EasyCall’da %1$s kodunu kullan</string>
+</resources>

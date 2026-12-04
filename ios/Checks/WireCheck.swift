@@ -123,9 +123,58 @@ struct WireCheck {
         let contact = RelayContact(id: "contact", name: "Test", numbers: ["1"])
         var data = RelayData(messages: [message], calls: [current, stale], contacts: [contact])
         try check(data.endCalls(except: current.id) && data.calls.map(\.state) == [.active, .ended], "Only the current call remains active")
-        let saved = RelayData().retaining(data).retaining(data)
-        try check(saved.messages == [message] && saved.contacts == [contact] && saved.calls.map(\.state) == [.ended, .ended],
-                  "Saved data retains all categories and deduplicates exact records")
+        data.favoriteContacts = [contact.favoriteKey]
+        data.smsLocal = SMSLocal(overrides: [message.id: false], pending: [message.id], mirrorRead: true)
+        data.smsCursor = "1:1"
+        let phoneContact = RelayContact(id: "iphone:local", name: "On this iPhone", numbers: ["3"])
+        var importedFromPhone = data
+        importedFromPhone.importDeviceContacts([phoneContact, phoneContact])
+        let localOnly = importedFromPhone.deviceContactsOnly()
+        try check(localOnly.visibleContacts.map(\.name) == [phoneContact.name] && localOnly.messages.isEmpty,
+                  "Importing a phone contact is idempotent and keeps it when Sender data is removed")
+        try check(localOnly.contactsIncludingDeviceSuggestions([phoneContact]).count == 1,
+                  "A saved phone contact does not duplicate the live suggestion")
+
+        let now = Date(timeIntervalSince1970: 1_000)
+        let boundCode = RelayPasscode(id: "bound", sender: "Sender", body: "Code 123456\n@Example.com #123456",
+                                      plainCode: nil, receivedAt: now, now: now)
+        try check(boundCode?.code == "123456" && boundCode?.domain == "example.com",
+                  "Only the explicit SMS domain is eligible for a direct suggestion")
+        let plain = RelayPasscode(id: "plain", sender: "Sender", body: "Code 123456",
+                                  plainCode: "123456", receivedAt: now, now: now)
+        try check(plain?.code == "123456" && plain?.domain == nil,
+                  "An unbound code is available only in the picker")
+        try check(RelayPasscode(id: "old", sender: "Sender", body: "Code 123456", plainCode: "123456",
+                                receivedAt: now.addingTimeInterval(-RelayPasscode.lifetime), now: now) == nil,
+                  "Old synced codes cannot be offered to AutoFill")
+
+        let kept = data.keepingHistory().keepingHistory()
+        let keptInbox = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(kept))
+        try check(keptInbox.messages == [message] && keptInbox.visibleContacts.map(\.name) == [contact.name] &&
+                  keptInbox.recentCalls.map(\.state) == [.ended, .ended],
+                  "Retained rows stay in the normal inbox across a relaunch without duplicates")
+        try check(keptInbox.visibleContacts.first.map(keptInbox.isFavorite) == true &&
+                  keptInbox.unread(message) && keptInbox.smsCursor == nil && keptInbox.smsLocal?.pending.isEmpty == true,
+                  "Retaining the inbox keeps local favorites and unread state without the previous Sender's sync state")
+
+        var newLink = keptInbox
+        let liveMessage = RelaySMS(id: "new-sms", address: "9", body: "New sender", date: 3, direction: "in", row: 1)
+        let liveContact = RelayContact(id: contact.id, name: "Another contact", numbers: ["9"])
+        newLink.mergeSMS([liveMessage], cursor: "3:1", more: false)
+        newLink.replaceContacts([liveContact])
+        try check(newLink.visibleContacts.count == 2 && newLink.visibleContacts.contains(liveContact),
+                  "A new Sender may reuse a contact ID without replacing a kept contact")
+        let separateContact = RelayContact(id: "separate", name: contact.name, numbers: contact.numbers)
+        newLink.replaceContacts([contact, separateContact])
+        try check(newLink.visibleContacts.count == 2 && newLink.messages.count == 2,
+                  "Sync deduplicates the kept contact and preserves distinct contacts with the same details")
+        newLink = newLink.withoutSenderData()
+        try check(newLink.messages == [message] && newLink.visibleContacts.map(\.name) == [contact.name],
+                  "Revoking a new Sender drops only its data")
+        if let localContact = newLink.visibleContacts.first {
+            try check(newLink.deleteContact(localContact.favoriteKey) && newLink.visibleContacts.isEmpty,
+                      "The regular contact list can delete a kept contact")
+        }
 
         func ringing(_ id: String, date: Double) -> RelayCall {
             RelayCall(id: id, address: "1234567", date: date, state: .ringing, simulated: nil, test_audio_confirmation: nil)
@@ -195,8 +244,12 @@ struct WireCheck {
                                  test_audio_confirmation: nil, direction: "out", duration: 30)
         var history = RelayData(calls: [liveCall], importedCalls: [imported])
         try check(history.recentCalls == [imported], "The imported entry supplies call direction and duration without duplicating live history")
-        try check(RelayData().retaining(history).calls == [imported],
-                  "Keeping saved data preserves imported calls")
+        var keptHistory = history.keepingHistory()
+        keptHistory.replaceImportedCalls([imported])
+        try check(keptHistory.recentCalls.map(\.duration) == [imported.duration],
+                  "Keeping imported calls preserves duration and does not duplicate the next sync")
+        try check(keptHistory.deleteCalls(Set(keptHistory.recentCalls.map(\.id))) && keptHistory.recentCalls.isEmpty,
+                  "Deleting a kept call also removes any matching synced copy")
         try check(history.deleteCalls([imported.id]) && history.recentCalls.isEmpty &&
                   history.deletedCallIDs?.contains(liveCall.id) == true, "Deleting an imported call also removes its live copy")
         var pendingHistory = RelayData(calls: [liveCall])

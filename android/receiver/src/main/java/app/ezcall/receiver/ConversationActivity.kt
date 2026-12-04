@@ -365,7 +365,7 @@ internal class ConversationActivity : AppCompatActivity() {
 
     private fun renderRecipientChoices() {
         val query = recipient.text?.toString().orEmpty().trim()
-        val contacts = state.data.contacts
+        val contacts = state.data.directory
         if (lastContacts === contacts && lastRecipientQuery == query) return
         lastContacts = contacts
         lastRecipientQuery = query

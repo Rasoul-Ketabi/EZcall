@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.pm.PackageManager
@@ -38,6 +39,7 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -268,7 +270,8 @@ open class ReceiverActivity : AppCompatActivity() {
         microphoneDenied = savedInstanceState?.getBoolean("microphoneDenied") == true
         if (ReceiverService.current == null) {
             state.paired = pairKey.exists()
-            state.data = if (state.paired) ReceiverVault(this).load() else ReceiverData()
+            state.data = if (state.paired) ReceiverVault(this).load() else
+                ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
         }
 
         dashboardScreen = column()
@@ -1540,7 +1543,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val favorites = state.data.favoriteContacts
         val locale = resources.configuration.locales[0]
         val collator = Collator.getInstance(locale)
-        return state.data.contacts.asSequence().filter {
+        return state.data.directory.asSequence().filter {
             (!favoriteContactsOnly || it.favoriteKey in favorites) && it.matches(contactQuery)
         }.sortedWith(compareByDescending<ReceivedContact> { it.favoriteKey in favorites }
             .thenBy(collator) { it.name.ifBlank { it.numbers.firstOrNull().orEmpty() } })
@@ -1688,6 +1691,15 @@ open class ReceiverActivity : AppCompatActivity() {
                 }, fullWidth(top = 6, bottom = 18))
             }
             addView(pairedSettings)
+            addView(settingsHeading(R.string.r_permissions), fullWidth())
+            addView(settingsGroup {
+                addView(SettingRow(R.drawable.ic_contacts, getString(R.string.r_import_device_contacts),
+                    opensPage = true, click = ::importDeviceContacts))
+                addView(SettingRow(R.drawable.ic_sms, getString(R.string.r_sms_autofill),
+                    opensPage = true, click = ::openAutofillSettings).apply {
+                    updateDetail(getString(R.string.r_sms_autofill_detail))
+                })
+            }, fullWidth(top = 6, bottom = 18))
             addView(settingsHeading(R.string.r_app_settings), fullWidth())
             addView(settingsGroup {
                 addView(SettingRow(R.drawable.ic_language, getString(R.string.ez_language), opensPage = true) {
@@ -1955,6 +1967,57 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
+    private fun openAutofillSettings() {
+        val manager = getSystemService(android.view.autofill.AutofillManager::class.java)
+        if (manager?.hasEnabledAutofillServices() == true) {
+            openSystemSettings(Intent(Settings.ACTION_SETTINGS))
+        } else {
+            openSystemSettings(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.fromParts("package", packageName, null)))
+        }
+    }
+
+    private fun importDeviceContacts() {
+        if (checkSelfPermission(permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(permission.READ_CONTACTS), DEVICE_CONTACTS)
+            return
+        }
+        Thread {
+            val result = runCatching { devicePhoneContacts().sortedBy { it.name.lowercase() } }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result.onSuccess(::chooseDeviceContacts).onFailure {
+                    Toast.makeText(this, R.string.r_contact_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun chooseDeviceContacts(contacts: List<ReceivedContact>) {
+        if (contacts.isEmpty()) {
+            Toast.makeText(this, R.string.r_no_device_contacts, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val selection = BooleanArray(contacts.size)
+        val picker = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.r_import_device_contacts)
+            .setMultiChoiceItems(contacts.map(::contactTitle).toTypedArray(), selection) { dialog, index, checked ->
+                selection[index] = checked
+                (dialog as androidx.appcompat.app.AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE)
+                    .isEnabled = selection.any { it }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.r_import_contacts) { _, _ ->
+                val selected = contacts.filterIndexed { index, _ -> selection[index] }
+                runCatching { DeviceContactsStore(this).importContacts(selected) }
+                    .onSuccess {
+                        state.data = state.data.copy(deviceContacts = it)
+                        state.changed()
+                        Toast.makeText(this, R.string.r_device_contacts_imported, Toast.LENGTH_SHORT).show()
+                    }.onFailure { Toast.makeText(this, R.string.r_contact_failed, Toast.LENGTH_SHORT).show() }
+            }.show()
+        picker.getButton(DialogInterface.BUTTON_POSITIVE).isEnabled = false
+    }
+
     private fun openSystemSettings(intent: Intent) {
         runCatching { startActivity(intent) }.onFailure { openAppSettings() }
     }
@@ -2003,7 +2066,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     RelayConnectionService.unregister(this)
                     state.attempts = emptyList()
                     state.paired = false
-                    state.data = ReceiverData()
+                    state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
                     state.detail = getString(R.string.r_pair_removed)
                 }.onFailure {
                     ModalSheetBuilder(this).setMessage(R.string.r_remove_failed)
@@ -2058,13 +2121,27 @@ open class ReceiverActivity : AppCompatActivity() {
             addView(iconButton(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material, getString(R.string.r_contact_options)) {
                 val favorite = if (contact.favoriteKey in state.data.favoriteContacts)
                     R.string.r_contact_unfavorite else R.string.r_contact_favorite
-                val actions = if (state.canWriteContacts && contact.revision != null && !state.contactPending)
+                val local = contact in state.data.deviceContacts
+                val actions = if (local) arrayOf(getString(favorite), getString(R.string.r_remove_device_contact))
+                else if (state.canWriteContacts && contact.revision != null && !state.contactPending)
                     arrayOf(getString(favorite), getString(R.string.r_contact_edit)) else arrayOf(getString(favorite))
                 ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.r_contact_options)
                     .setItems(actions) { _, index ->
                         if (index == 1) {
                             dialog.dismiss()
-                            editReceiverContact(contact)
+                            if (local) {
+                                ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.r_remove_device_contact)
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                                        runCatching { DeviceContactsStore(this@ReceiverActivity).remove(contact.id) }
+                                            .onSuccess {
+                                                state.data = state.data.copy(deviceContacts = it)
+                                                state.changed()
+                                            }.onFailure {
+                                                Toast.makeText(this@ReceiverActivity, R.string.r_contact_failed, Toast.LENGTH_SHORT).show()
+                                            }
+                                    }.show()
+                            } else editReceiverContact(contact)
                         } else if (ReceiverService.current?.favoriteContact(contact) != true) {
                             ModalSheetBuilder(this@ReceiverActivity).setMessage(R.string.r_contact_failed)
                                 .setPositiveButton(android.R.string.ok, null).show()
@@ -2528,6 +2605,10 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
             }
             NOTIFICATIONS -> notificationsDenied = results.firstOrNull() != PackageManager.PERMISSION_GRANTED
+            DEVICE_CONTACTS -> {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) importDeviceContacts()
+                else Toast.makeText(this, R.string.r_device_contacts_permission, Toast.LENGTH_SHORT).show()
+            }
             MIC -> {
                 val action = micAction
                 micAction = null
@@ -2771,6 +2852,7 @@ open class ReceiverActivity : AppCompatActivity() {
         private const val NEARBY = 103
         private const val NOTIFICATIONS = 104
         private const val MIC = 105
+        private const val DEVICE_CONTACTS = 114
         private const val SETTINGS = 106
         private const val DIRECTORY_MENU = 1
     }

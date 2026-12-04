@@ -1,0 +1,71 @@
+import Foundation
+
+struct RelayPasscode: Codable, Identifiable {
+    static let lifetime: TimeInterval = 180
+    let id: String
+    let sender: String
+    let code: String
+    let domain: String?
+    let expiresAt: Date
+
+    init?(id: String, sender: String, body: String, plainCode: String?, receivedAt: Date, now: Date) {
+        let expiresAt = receivedAt.addingTimeInterval(Self.lifetime)
+        guard receivedAt <= now, now < expiresAt else { return nil }
+
+        let last = body.split(whereSeparator: \.isNewline).last?.trimmingCharacters(in: .whitespaces) ?? ""
+        if last.hasPrefix("@") {
+            let parts = last.split(whereSeparator: \.isWhitespace)
+            guard (2...3).contains(parts.count), parts[1].hasPrefix("#"),
+                  let host = Self.host(String(parts[0].dropFirst())),
+                  parts.count == 2 || (parts[2].hasPrefix("%") && Self.host(String(parts[2].dropFirst())) != nil)
+            else { return nil }
+            let candidate = String(parts[1].dropFirst())
+            guard candidate.range(of: "^[A-Za-z0-9]{4,10}$", options: .regularExpression) != nil,
+                  candidate.range(of: "[0-9]", options: .regularExpression) != nil else { return nil }
+            code = candidate
+            // Embedded sign-in requires verifying both origins. Leave these codes in Copy Code.
+            guard parts.count == 2 else { return nil }
+            domain = host
+        } else {
+            guard let plainCode else { return nil }
+            code = plainCode
+            domain = nil
+        }
+        self.id = id
+        self.sender = sender
+        self.expiresAt = expiresAt
+    }
+
+    private static func host(_ value: String) -> String? {
+        guard value.utf8.count <= 253,
+              value.range(of: #"^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"#,
+                          options: .regularExpression) != nil else { return nil }
+        return value.lowercased()
+    }
+}
+
+enum RelayPasscodeStore {
+    private static var file: URL? {
+        guard let group = Bundle.main.object(forInfoDictionaryKey: "EzcallWidgetGroup") as? String else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+            .appendingPathComponent("recent-relay-passcodes.json")
+    }
+
+    static func current() -> [RelayPasscode] {
+        let now = Date()
+        guard let file, let bytes = try? Data(contentsOf: file),
+              let entries = try? JSONDecoder().decode([RelayPasscode].self, from: bytes) else { return [] }
+        return entries.filter { now < $0.expiresAt }
+    }
+
+    static func write(_ entries: [RelayPasscode]) throws {
+        guard let file else { throw CocoaError(.fileNoSuchFile) }
+        if entries.isEmpty {
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {}
+        } else {
+            try JSONEncoder().encode(entries).write(to: file, options: [.atomic, .completeFileProtection])
+        }
+    }
+}

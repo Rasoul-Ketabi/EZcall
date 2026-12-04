@@ -30,7 +30,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.MenuItem
 import android.view.View
-import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ImageButton
@@ -178,7 +177,6 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
         Shizuku.addRequestPermissionResultListener(shizukuPermission)
         support = Support(this)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         savedInstanceState?.getStringArrayList("selectedSharing")?.mapTo(selectedSharing, Feature::valueOf)

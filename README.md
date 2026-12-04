@@ -10,8 +10,8 @@
 
 With ezcall you can **make outgoing calls**, **answer incoming calls**, **send SMS** and **receive SMS** on the same iPhone or second Android phone, all using the Android Sender’s SIM. ezcall also syncs a copy of your Android contacts. The phones communicate over Bluetooth Low Energy. Linking and everyday use work without a server, account or Internet connection. Android runs a visible background relay that reconnects automatically after pairing. Support is optional and every relay feature is free.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-sender-0.1.56-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-receiver-0.1.39-release.apk
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.60-0.1.41/ezcall-sender-0.1.60-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.60-0.1.41/ezcall-receiver-0.1.41-release.apk
 [join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## Downloads

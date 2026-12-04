@@ -14,8 +14,8 @@
 
 با ایزی‌کال می‌توانید روی همان آیفون یا گوشی اندرویدی دوم **تماس خروجی بگیرید**، **به تماس ورودی پاسخ بدهید**، **پیامک دریافت کنید** و **پیامک بفرستید**. هر چهار قابلیت از سیم‌کارت گوشی اندرویدیِ فرستنده استفاده می‌کنند. دو گوشی باید در برد بلوتوث یکدیگر باشند. گیرنده به سیم‌کارت، حساب کاربری یا اینترنت نیاز ندارد.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-sender-0.1.56-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.56-0.1.39/ezcall-receiver-0.1.39-release.apk
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.60-0.1.41/ezcall-sender-0.1.60-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.60-0.1.41/ezcall-receiver-0.1.41-release.apk
 [join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
 
 ## روی هر گوشی چه چیزی نصب کنم؟
