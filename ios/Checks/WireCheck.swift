@@ -142,10 +142,10 @@ struct WireCheck {
         newLink.replaceContacts([liveContact])
         try check(newLink.visibleContacts.count == 2 && newLink.visibleContacts.contains(liveContact),
                   "A new Sender may reuse a contact ID without replacing a kept contact")
-        // A Sender snapshot uses unique IDs, so test the same contact again under a fresh ID.
-        newLink.replaceContacts([liveContact, RelayContact(id: "duplicate", name: contact.name, numbers: contact.numbers)])
+        let separateContact = RelayContact(id: "separate", name: contact.name, numbers: contact.numbers)
+        newLink.replaceContacts([contact, separateContact])
         try check(newLink.visibleContacts.count == 2 && newLink.messages.count == 2,
-                  "Sync does not duplicate a contact already in the kept inbox")
+                  "Sync deduplicates the kept contact and preserves distinct contacts with the same details")
         newLink = newLink.withoutSenderData()
         try check(newLink.messages == [message] && newLink.visibleContacts.map(\.name) == [contact.name],
                   "Revoking a new Sender drops only its data")

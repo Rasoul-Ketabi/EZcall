@@ -146,7 +146,7 @@ struct RelayData: Codable {
 
     private static func keptContactID(_ contact: RelayContact) -> String {
         if contact.id.hasPrefix(keptIDPrefix) { return contact.id }
-        return keptID([contact.name] + Set(contact.numbers).sorted())
+        return keptID([contact.favoriteKey, contact.name] + Set(contact.numbers).sorted())
     }
 
     func isFavorite(_ contact: RelayContact) -> Bool {
