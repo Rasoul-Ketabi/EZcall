@@ -1,7 +1,10 @@
 package app.ezcall.receiver
 
+import android.app.LocaleManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
+import android.os.LocaleList
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
@@ -26,7 +29,9 @@ class PhoneToolsUiTest {
 
     @Test fun wifiListAndPasswordSheetInPersianAndArabic() {
         val state = ReceiverState
-        val applicationLocales = AppCompatDelegate.getApplicationLocales()
+        val applicationLocales = if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
+        } else AppCompatDelegate.getApplicationLocales().toLanguageTags()
         val connected = state.connected
         val wifiTools = state.wifiTools
         val wifi = state.senderWifi
@@ -44,9 +49,7 @@ class PhoneToolsUiTest {
             for ((language, nightMode) in listOf(
                 "fa" to AppCompatDelegate.MODE_NIGHT_YES, "ar" to AppCompatDelegate.MODE_NIGHT_NO
             )) {
-                instrumentation.runOnMainSync {
-                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language))
-                }
+                setLocale(language)
                 ActivityScenario.launch<PhoneToolsActivity>(Intent(context, PhoneToolsActivity::class.java)).use { screen ->
                     screen.onActivity { it.delegate.localNightMode = nightMode }
                     var joinLabel = ""
@@ -56,8 +59,9 @@ class PhoneToolsUiTest {
                         joinLabel = it.getString(R.string.ez_tools_wifi_join)
                         openLabel = it.getString(R.string.ez_tools_wifi_open)
                     }
-                    val scroll = UiScrollable(UiSelector().scrollable(true))
-                    scroll.scrollIntoView(UiSelector().text("Test Secure"))
+                    if (!device.wait(Until.hasObject(By.text("Test Secure")), 3_000)) {
+                        UiScrollable(UiSelector().scrollable(true)).scrollIntoView(UiSelector().text("Test Secure"))
+                    }
                     assertTrue(device.wait(Until.hasObject(By.text(openLabel)), 5_000))
                     capture("wifi-$language")
                     requireNotNull(device.findObject(By.text("Test Secure"))).click()
@@ -68,14 +72,20 @@ class PhoneToolsUiTest {
                 }
             }
         } finally {
+            setLocale(applicationLocales)
             instrumentation.runOnMainSync {
-                AppCompatDelegate.setApplicationLocales(applicationLocales)
                 state.connected = connected
                 state.wifiTools = wifiTools
                 state.senderWifi = wifi
                 state.wifiNetworks = networks
             }
         }
+    }
+
+    private fun setLocale(tags: String) = instrumentation.runOnMainSync {
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tags)
+        } else AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
     }
 
     @Test fun connectionStateAndRadioConfirmation() {
