@@ -2,6 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 final class CredentialProviderViewController: ASCredentialProviderViewController {
+    @available(iOS 17.0, *)
     override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
         let identity = credentialRequest.credentialIdentity
         guard #available(iOS 18.0, *), credentialRequest.type == .oneTimeCode, let id = identity.recordIdentifier,
@@ -13,6 +14,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         complete(entry)
     }
 
+    @available(iOS 17.0, *)
     override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
         provideCredentialWithoutUserInteraction(for: credentialRequest)
     }
