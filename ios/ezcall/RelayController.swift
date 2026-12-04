@@ -1911,8 +1911,8 @@ final class RelayController: NSObject, ObservableObject {
         send(NetworkChange(id: id, setting: setting, enabled: enabled))
     }
 
-    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool?, pairingID: String?) async throws {
-        try await prepareSenderControl(pairingID: pairingID) {
+    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool?) async throws {
+        try await prepareSenderControl {
             setting.value(in: senderStatus) == nil && senderStatus?.network_allowed != false
         }
         guard let current = setting.value(in: senderStatus) else {
@@ -1929,13 +1929,12 @@ final class RelayController: NSObject, ObservableObject {
         try await waitForSenderControl(target) { setting.value(in: senderStatus) }
     }
 
-    private func prepareSenderControl(pairingID: String?, waitingForStatus: () -> Bool) async throws {
+    private func prepareSenderControl(waitingForStatus: () -> Bool) async throws {
         start()
         protectedDataBecameAvailable()
-        guard isPaired else {
+        guard isPaired, let pairingID = widgetPairingID else {
             throw SenderControlError(localizedStringResource: "Link your Android to EasyCall first.")
         }
-        try verifyWidgetPairing(pairingID)
         tryConnect()
         let deadline = ContinuousClock.now + .seconds(8)
         while status.inProgress || (status == .connected && waitingForStatus()) {
@@ -1945,14 +1944,10 @@ final class RelayController: NSObject, ObservableObject {
         guard status == .connected, handshake == .authenticated else {
             throw SenderControlError(localizedStringResource: "EasyCall couldn’t connect to your Android.")
         }
-        try verifyWidgetPairing(pairingID)
-        try Task.checkCancellation()
-    }
-
-    private func verifyWidgetPairing(_ pairingID: String?) throws {
-        if let pairingID, widgetPairingID != pairingID {
+        guard widgetPairingID == pairingID else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
+        try Task.checkCancellation()
     }
 
     private func finishNetwork(_ ok: Bool) {
@@ -1991,17 +1986,16 @@ final class RelayController: NSObject, ObservableObject {
         send(command)
     }
 
-    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?, pairingID: String? = nil) async throws {
+    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?) async throws {
         if tool == .hotspot {
-            try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue, pairingID: pairingID)
+            try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue)
             return
         }
         if tool == .internet || tool == .mobileNetwork {
-            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: requestedValue,
-                                                  pairingID: pairingID)
+            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: requestedValue)
             return
         }
-        try await prepareSenderControl(pairingID: pairingID) { senderStatus == nil }
+        try await prepareSenderControl { senderStatus == nil }
         guard let current = tool.switchValue(in: liveStatusState) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
@@ -2047,11 +2041,6 @@ final class RelayController: NSObject, ObservableObject {
         guard value() == enabled else {
             throw SenderControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
         }
-    }
-
-    func applyWidgetPhoneTool(_ tool: PhoneToolDestination, enabled: Bool, pairingID: String) async throws {
-        defer { publishRelayStatus() }
-        try await setPhoneToolFromControl(tool, enabled: enabled, pairingID: pairingID)
     }
 
     private func finishPhoneTool(_ result: PhoneToolsResult) {

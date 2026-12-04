@@ -4,51 +4,6 @@ struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
     let localizedStringResource: LocalizedStringResource
 }
 
-@available(iOS 17, *)
-struct SetWidgetPhoneToolIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Set EasyCall phone control"
-    static let isDiscoverable = false
-    static let openAppWhenRun = false
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @available(iOS 26, *) static var supportedModes: IntentModes { .background }
-
-    @Parameter(title: "Phone tool")
-    var tool: String
-
-    @Parameter(title: "On")
-    var enabled: Bool
-
-    @Parameter(title: "EasyCall pairing")
-    var pairingID: String
-
-    init() {}
-    init(_ destination: PhoneToolDestination, enabled: Bool, pairingID: String) {
-        tool = destination.rawValue
-        self.enabled = enabled
-        self.pairingID = pairingID
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        try await apply()
-        return .result()
-    }
-
-    @MainActor
-    private func apply() async throws {
-        let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
-        guard let destination = PhoneToolDestination(rawValue: tool),
-              (PhoneToolDestination.homeWidgetSwitches + PhoneToolDestination.quickWidgetSwitches)
-                .contains(destination) else { throw unavailable }
-
-        #if EZCALL_WIDGET
-        throw unavailable
-        #else
-        try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)
-        #endif
-    }
-}
-
 // The app process owns the Bluetooth session and updates the relay Live Activity.
 @available(iOS 18, *)
 struct SetEasyCallHotspotIntent: SetValueIntent, LiveActivityIntent {

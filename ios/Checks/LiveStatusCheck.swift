@@ -54,6 +54,10 @@ enum LiveStatusCheck {
         precondition(reloaded.status.wifiEnabled == true && wifiOffSnapshot.status.wifiEnabled == false)
         precondition(wifiOffSnapshot.needsWidgetReload(since: snapshot))
         precondition(snapshot.needsWidgetReload(since: wifiOffSnapshot))
+        let bluetoothOff = RelayLiveState(isConnected: true, bluetooth: .off, batteryPercent: 83,
+                                          internetEnabled: false, hotspotEnabled: true, wifiEnabled: true,
+                                          cellularSignals: [4, 0, nil, -1, 5], phoneControls: controls, callTransport: .wifi)
+        precondition(snapshot.needsWidgetReload(since: .init(status: bluetoothOff, activity: snapshot.activity)))
         var pairedSnapshot = snapshot
         pairedSnapshot.pairingID = "paired-android"
         pairedSnapshot.lastPhoneValues = ["hotspot": true]

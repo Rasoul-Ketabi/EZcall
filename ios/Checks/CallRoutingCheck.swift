@@ -196,7 +196,7 @@ expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)",
             "waitForSenderControl(target) { setting.value(in: senderStatus) }")
 let phoneControl = method(relay, "func setPhoneToolFromControl(")
 expectOrder(phoneControl, "if tool == .hotspot",
-            "setSenderNetworkFromControl(.hotspot, enabled: requestedValue, pairingID: pairingID)")
+            "setSenderNetworkFromControl(.hotspot, enabled: requestedValue)")
 expectOrder(phoneControl, "try await prepareSenderControl", "let enabled = requestedValue ?? !current")
 expectOrder(phoneControl, "let enabled = requestedValue ?? !current", "usePhoneTool(command)")
 expectOrder(phoneControl, "usePhoneTool(command)", "waitForSenderControl(enabled) { tool.switchValue(in: liveStatusState) }")
@@ -204,31 +204,29 @@ expectOrder(method(relay, "func waitForSenderControl("), "while status == .conne
             "guard value() == enabled")
 let phoneIntents = try String(contentsOfFile: "ios/ezcallWidgets/SetEasyCallHotspotIntent.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
-let homePhoneControl = method(phoneIntents, "struct SetWidgetPhoneToolIntent: LiveActivityIntent", at: "")
 let hotspotControl = method(phoneIntents, "struct SetEasyCallHotspotIntent: SetValueIntent, LiveActivityIntent", at: "")
 let controlCenterSwitch = method(phoneIntents, "struct SetPhoneToolIntent: SetValueIntent, LiveActivityIntent", at: "")
-for control in [homePhoneControl, hotspotControl, controlCenterSwitch] {
+for control in [hotspotControl, controlCenterSwitch] {
     expect(control, "static let openAppWhenRun = false")
     expect(control, "supportedModes: IntentModes { .background }")
     expect(control, "IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication")
 }
 expect(hotspotControl, "RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)")
-expectOrder(homePhoneControl, "PhoneToolDestination.homeWidgetSwitches + PhoneToolDestination.quickWidgetSwitches",
-            "try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)")
-let widgetPhoneAction = method(relay, "func applyWidgetPhoneTool(")
-expectOrder(widgetPhoneAction, "defer { publishRelayStatus() }",
-            "try await setPhoneToolFromControl(tool, enabled: enabled, pairingID: pairingID)")
 let prepareControl = method(relay, "private func prepareSenderControl(")
-expectOrder(prepareControl, "handshake == .authenticated", "try Task.checkCancellation()")
-precondition(prepareControl.components(separatedBy: "try verifyWidgetPairing(pairingID)").count == 3)
+expectOrder(prepareControl, "let pairingID = widgetPairingID", "tryConnect()")
+expectOrder(prepareControl, "handshake == .authenticated", "guard widgetPairingID == pairingID")
+expectOrder(prepareControl, "guard widgetPairingID == pairingID", "try Task.checkCancellation()")
 let widgets = try String(contentsOfFile: "ios/ezcallWidgets/EzcallWidgets.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
-let widgetSwitch = method(widgets, "private func phoneTool(")
-expectOrder(widgetSwitch, "if #available(iOS 17, *), let pairingID = entry.snapshot?.pairingID {",
-            "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID))")
-let quickWidgetSwitch = method(widgets, "private func control(_ tool:")
-expectOrder(quickWidgetSwitch, "if let value, let pairingID = snapshot?.pairingID",
-            "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: !value, pairingID: pairingID))")
+precondition(!widgets.contains("QuickPhoneToolsWidget") && !phoneIntents.contains("SetWidgetPhoneToolIntent"))
+let statusIndicators = method(widgets, "private func statusIndicators(")
+expectOrder(statusIndicators, "networkIndicators(state", "RelaySignalIndicator(state: state)")
+expectOrder(statusIndicators, "RelaySignalIndicator(state: state)", ".compactBattery")
+let keypad = method(app, "private struct KeypadView: View", at: "")
+expectOrder(keypad, "Grid(horizontalSpacing:", #".environment(\.layoutDirection, .leftToRight)"#)
+expect(method(keypad, "private func phoneNumberText("), #"Text(verbatim: "\u{2066}\(value)\u{2069}")"#)
+let deleteKey = method(keypad, "private func deleteKey(")
+expectOrder(deleteKey, "number.removeLast()", "key.buttonStyle(KeypadKeyStyle(size: size)).buttonRepeatBehavior(.enabled)")
 expectOrder(method(widgets, "private var widgetTapURL:"), "preview(for: .messages)", "return singleShortcut.map(destination)?.url")
 expect(method(widgets, "private func statusLink("), "Link(destination: WidgetDestination.status.url)")
 let historyIntent = method(phoneIntents, "struct OpenWidgetHistoryIntent: AppIntent", at: "")

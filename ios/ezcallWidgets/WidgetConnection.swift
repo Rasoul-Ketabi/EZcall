@@ -6,7 +6,6 @@ import WidgetKit
 
 enum WidgetConnection {
     static let kind = "ezcall.calls"
-    static let quickToolsKind = "ezcall.phone-tools.home"
     static let hotspotControlKind = "ezcall.hotspot"
 
     struct ActivityCounts: Codable, Equatable, Sendable {
@@ -28,6 +27,7 @@ enum WidgetConnection {
 
         func needsWidgetReload(since previous: Self?) -> Bool {
             previous?.status.isConnected != status.isConnected ||
+            previous?.status.bluetooth != status.bluetooth ||
             previous?.status.batteryPercent != status.batteryPercent ||
             previous?.status.hotspotEnabled != status.hotspotEnabled ||
             previous?.status.wifiEnabled != status.wifiEnabled ||
@@ -215,10 +215,6 @@ enum WidgetConnection {
             try data.write(to: snapshotFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             if snapshot.needsWidgetReload(since: previous) {
                 WidgetCenter.shared.reloadTimelines(ofKind: kind)
-            }
-            if #available(iOS 17, *), previous?.pairingID != snapshot.pairingID ||
-                PhoneToolDestination.quickWidgetSwitches.contains(where: { $0.switchValue(in: previousStatus) != $0.switchValue(in: state) }) {
-                WidgetCenter.shared.reloadTimelines(ofKind: quickToolsKind)
             }
             if #available(iOS 18, *), previousStatus?.hotspotEnabled != state.hotspotEnabled {
                 ControlCenter.shared.reloadControls(ofKind: hotspotControlKind)

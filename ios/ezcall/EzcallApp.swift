@@ -1321,7 +1321,7 @@ private struct KeypadKeyStyle: ButtonStyle {
     }
 }
 
-private struct KeypadDeleteStyle: PrimitiveButtonStyle {
+private struct LegacyKeypadDeleteStyle: PrimitiveButtonStyle {
     let size: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
@@ -1439,6 +1439,7 @@ private struct KeypadView: View {
                             deleteKey(size: key)
                         }
                     }
+                    .environment(\.layoutDirection, .leftToRight)
                     .padding(.bottom, 24)
                 }
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
@@ -1481,7 +1482,7 @@ private struct KeypadView: View {
                             Avatar(name: match.name, size: 36)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(match.name).foregroundStyle(.primary)
-                                Text(match.number).font(.subheadline).foregroundStyle(.secondary)
+                            phoneNumberText(match.number).font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -1575,7 +1576,7 @@ private struct KeypadView: View {
     private var display: some View {
         let candidates = matches
         return VStack(spacing: 4) {
-            Text(number)
+            phoneNumberText(number)
                 .font(.system(size: 40, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -1589,6 +1590,7 @@ private struct KeypadView: View {
                     }
                 }
                 .accessibilityLabel(number.isEmpty ? ezText("No number entered") : number)
+                .accessibilityIdentifier("keypad.number")
 
             if let first = candidates.first {
                 VStack(alignment: .leading, spacing: 0) {
@@ -1597,7 +1599,7 @@ private struct KeypadView: View {
                             Image(systemName: "person.crop.circle.fill")
                             Text(first.name).foregroundStyle(.primary).lineLimit(1)
                             Spacer(minLength: 4)
-                            Text(first.number).foregroundStyle(.secondary).lineLimit(1)
+                            phoneNumberText(first.number).foregroundStyle(.secondary).lineLimit(1)
                                 .layoutPriority(1)
                         }
                         .frame(minHeight: 44)
@@ -1663,18 +1665,22 @@ private struct KeypadView: View {
         }.joined()
     }
 
+    private func phoneNumberText(_ value: String) -> Text {
+        Text(verbatim: "\u{2066}\(value)\u{2069}")
+    }
+
     private func select(_ match: Match) {
         let address = match.number.trimmingCharacters(in: .whitespacesAndNewlines)
         let digits = Self.digits(in: address)
         number = address.hasPrefix("+") ? "+" + digits : digits
     }
 
-    private func digitKey(_ digit: String, letters: String, size: CGFloat) -> some View {
-        Button {
+    @ViewBuilder private func digitKey(_ digit: String, letters: String, size: CGFloat) -> some View {
+        let key = Button {
             // Holding 0 already entered "+"; the release shouldn't add a 0 as well.
             if enteredPlus {
                 enteredPlus = false
-                return
+                if digit == "0" { return }
             }
             appendDigit(digit)
         } label: {
@@ -1682,7 +1688,7 @@ private struct KeypadView: View {
                 if digit == "*" {
                     Image(systemName: "asterisk").font(.system(size: size * 0.3, weight: .medium))
                 } else {
-                    Text(digit).font(.system(size: size * 0.46, weight: .medium, design: .rounded))
+                    Text(verbatim: digit).font(.system(size: size * 0.46, weight: .medium, design: .rounded))
                 }
                 if !letters.isEmpty || digit == "1" {
                     Text(letters.isEmpty ? " " : letters)
@@ -1694,14 +1700,16 @@ private struct KeypadView: View {
             .foregroundStyle(.primary)
         }
         .buttonStyle(KeypadKeyStyle(size: size))
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-            guard digit == "0", number.isEmpty else { return }
-            enteredPlus = true
-            appendDigit("+")
-        })
         .accessibilityLabel(digit)
-        .accessibilityActions {
-            if digit == "0" { Button("Enter Plus") { appendDigit("+") } }
+        if digit == "0" {
+            key.simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                guard number.isEmpty else { return }
+                enteredPlus = true
+                appendDigit("+")
+            })
+            .accessibilityActions { Button("Enter Plus") { appendDigit("+") } }
+        } else {
+            key
         }
     }
 
@@ -1755,8 +1763,8 @@ private struct KeypadView: View {
         .accessibilityLabel("Add to Contacts")
     }
 
-    private func deleteKey(size: CGFloat) -> some View {
-        Button {
+    @ViewBuilder private func deleteKey(size: CGFloat) -> some View {
+        let key = Button {
             if !number.isEmpty { number.removeLast() }
             carrierProblem = nil
         } label: {
@@ -1766,10 +1774,15 @@ private struct KeypadView: View {
                 .frame(width: size, height: size)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(KeypadDeleteStyle(size: size))
         .opacity(number.isEmpty ? 0 : 1)
         .disabled(number.isEmpty)
         .accessibilityLabel("Delete")
+        .accessibilityIdentifier("keypad.delete")
+        if #available(iOS 17, *) {
+            key.buttonStyle(KeypadKeyStyle(size: size)).buttonRepeatBehavior(.enabled)
+        } else {
+            key.buttonStyle(LegacyKeypadDeleteStyle(size: size))
+        }
     }
 
     /// Like Phone, an empty call press brings back the last number dialed here.

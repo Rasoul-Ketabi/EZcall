@@ -21,9 +21,6 @@ private struct EzcallWidgetBundle<HomeWidget: Widget>: WidgetBundle {
         if #available(iOS 16.2, *) {
             RelayStatusWidget()
         }
-        if #available(iOS 17, *) {
-            QuickPhoneToolsWidget()
-        }
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
             AndroidBatteryControl()
@@ -53,74 +50,6 @@ private enum PhoneToolTarget {
     enum Find: PhoneToolControlTarget { static let tool = PhoneToolDestination.find }
     enum Ringer: PhoneToolControlTarget { static let tool = PhoneToolDestination.ringer }
     enum Carrier: PhoneToolControlTarget { static let tool = PhoneToolDestination.carrier }
-}
-
-@available(iOS 17, *)
-private struct QuickPhoneToolsWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetConnection.quickToolsKind, provider: ShortcutProvider()) { entry in
-            QuickPhoneToolsView(snapshot: entry.snapshot)
-        }
-        .configurationDisplayName("Phone Tools")
-        .description("Control the sending phone from your Home Screen.")
-        .supportedFamilies([.systemSmall])
-        .contentMarginsDisabled()
-    }
-}
-
-@available(iOS 17, *)
-private struct QuickPhoneToolsView: View {
-    @Environment(\.widgetRenderingMode) private var renderingMode
-    let snapshot: WidgetConnection.Snapshot?
-
-    var body: some View {
-        let tools = PhoneToolDestination.quickWidgetSwitches
-        VStack(spacing: 5) {
-            HStack(spacing: 5) { ForEach(tools.prefix(2)) { control($0) } }
-            HStack(spacing: 5) { ForEach(tools.suffix(2)) { control($0) } }
-        }
-        .padding(8)
-        .containerBackground(for: .widget) { Color(uiColor: .secondarySystemGroupedBackground) }
-        .widgetURL(WidgetDestination.status.url)
-    }
-
-    private func control(_ tool: PhoneToolDestination) -> some View {
-        let value = tool.switchValue(in: snapshot?.status)
-        let title = tool == .wifi ? Text("Wi-Fi") : Text(String(localized: tool.title))
-        return Group {
-            if let value, let pairingID = snapshot?.pairingID {
-                Button(intent: SetWidgetPhoneToolIntent(tool, enabled: !value, pairingID: pairingID)) {
-                    tile(tool, title: title, value: value)
-                        .invalidatableContent()
-                }
-                .buttonStyle(.plain)
-            } else {
-                tile(tool, title: title, value: value)
-            }
-        }
-        .accessibilityLabel(title)
-        .accessibilityValue(WidgetStatusDot.label(value))
-    }
-
-    private func tile(_ tool: PhoneToolDestination, title: Text, value: Bool?) -> some View {
-        let symbol = tool == .wifi && value == false ? "wifi.slash" : tool.symbol
-        let active = value == true && renderingMode == .fullColor
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 3) {
-                Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .widgetAccentable()
-                Spacer(minLength: 0)
-                WidgetStatusDot(value: value)
-            }
-            Spacer(minLength: 0)
-            title.font(.caption2.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.70)
-        }
-        .padding(6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(active ? Color.blue.opacity(0.15) : Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 11))
-        .contentShape(Rectangle())
-    }
 }
 
 @available(iOS 18, *)
@@ -376,7 +305,6 @@ private struct CallsMessagesWidgetView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.redactionReasons) private var redactionReasons
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: ShortcutEntry
 
     private var singleShortcut: WidgetConnection.HistorySection? {
@@ -417,167 +345,82 @@ private struct CallsMessagesWidgetView: View {
     }
 
     private var content: some View {
-        Group {
+        VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
+            if let state = entry.snapshot?.status, state.isConnected {
+                statusLink(state)
+            }
             if let shortcut = singleShortcut {
                 singleTile(shortcut)
-                    .overlay(alignment: .topTrailing) { dataMark.padding(8) }
-            } else {
-                VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
-                    status
-                    if isLarge {
-                        phoneTools(size: 52)
-                    }
-                    if preview(for: .calls) != nil || preview(for: .messages) != nil {
-                        if isLarge || family == .systemSmall {
-                            VStack(spacing: 8) { historyCards }
-                        } else {
-                            HStack(spacing: 8) { historyCards }
-                        }
-                    } else {
-                        shortcuts
-                    }
+            } else if preview(for: .calls) != nil || preview(for: .messages) != nil {
+                if isLarge || family == .systemSmall {
+                    VStack(spacing: 8) { historyCards }
+                } else {
+                    HStack(spacing: 8) { historyCards }
                 }
+            } else {
+                shortcuts
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private var status: some View {
-        if family == .systemMedium {
-            HStack(spacing: 6) {
-                statusLink().frame(maxWidth: .infinity, alignment: .leading)
-                phoneTools(size: 36)
-            }
-        } else {
-            statusLink().frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-
-    @ViewBuilder
-    private func statusLink() -> some View {
-        if supportsLinks {
-            Link(destination: WidgetDestination.status.url) { statusIndicators }
+    private func statusLink(_ state: RelayLiveState) -> some View {
+        if supportsLinks && singleShortcut == nil {
+            Link(destination: WidgetDestination.status.url) { statusIndicators(state) }
                 .buttonStyle(.plain)
         } else {
-            statusIndicators
+            statusIndicators(state)
         }
     }
 
-    private var statusIndicators: some View {
-        HStack(spacing: 5) {
-            if let state = entry.snapshot?.status {
-                if family != .systemSmall && !state.signalLevels.isEmpty { RelaySignalIndicator(state: state) }
-                if family == .systemSmall {
-                    dataMark
-                } else if let enabled = state.phoneControls?.mobileData {
-                    statusMark("Mobile data", symbol: PhoneToolDestination.mobileNetwork.symbol, enabled: enabled)
-                }
-                if let enabled = state.wifiEnabled {
-                    statusMark("Sending Phone Wi-Fi", symbol: enabled ? "wifi" : "wifi.slash", enabled: enabled)
-                }
-                if isLarge, let enabled = state.internetEnabled {
-                    statusMark("Internet", symbol: "globe", enabled: enabled)
-                }
+    private func statusIndicators(_ state: RelayLiveState) -> some View {
+        HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                networkIndicators(state, compact: false).fixedSize()
+                networkIndicators(state, compact: true)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                if !state.signalLevels.isEmpty { RelaySignalIndicator(state: state) }
                 RelayStatusBadge(state: state).compactBattery
-            } else {
-                Image(systemName: "link")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Open connection status")
+            }
+            .fixedSize()
+            .layoutPriority(1)
+        }
+        .frame(maxWidth: .infinity)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func networkIndicators(_ state: RelayLiveState, compact: Bool) -> some View {
+        HStack(spacing: compact ? 2 : 5) {
+            if state.wifiEnabled == true {
+                Image(systemName: "wifi").accessibilityLabel("Sending Phone Wi-Fi")
+            }
+            if state.bluetooth == .on {
+                CallTransportIcon(transport: .bluetooth)
+                    .scaleEffect(compact ? 0.58 : 0.75)
+                    .frame(width: compact ? 9 : 12, height: compact ? 9 : 12)
+                    .accessibilityLabel("iPhone Bluetooth")
+            }
+            if state.hotspotEnabled == true {
+                Image(systemName: "personalhotspot").accessibilityLabel("Hotspot")
+            }
+            if state.phoneControls?.mobileData == true {
+                Image(systemName: PhoneToolDestination.mobileNetwork.symbol).accessibilityLabel("Mobile data")
+            }
+            if state.phoneControls?.bluetoothTethering == true {
+                Image(systemName: PhoneToolDestination.bluetoothTethering.symbol).accessibilityLabel("Bluetooth tethering")
+            }
+            if state.internetEnabled == true {
+                Image(systemName: "globe").accessibilityLabel("Internet")
+            }
+            if state.phoneControls?.airplane == true {
+                Image(systemName: "airplane").accessibilityLabel("Airplane mode")
             }
         }
-        .font(.caption.weight(.semibold))
-    }
-
-    private func statusMark(_ label: LocalizedStringKey, symbol: String, enabled: Bool) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: symbol)
-            WidgetStatusDot(value: enabled)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label))
-        .accessibilityValue(WidgetStatusDot.label(enabled))
-    }
-
-    private func phoneValue(_ tool: PhoneToolDestination) -> Bool? {
-        guard let snapshot = entry.snapshot else { return nil }
-        return snapshot.phoneValue(tool.rawValue, current: tool.switchValue(in: snapshot.status))
-    }
-
-    private func phoneTools(size: CGFloat) -> some View {
-        HStack(spacing: isLarge ? 10 : 6) {
-            ForEach(PhoneToolDestination.homeWidgetSwitches) { tool in
-                phoneTool(tool, value: phoneValue(tool), size: size)
-                    .frame(maxWidth: isLarge ? .infinity : nil)
-            }
-        }
-        .fixedSize(horizontal: !isLarge, vertical: true)
-    }
-
-    @ViewBuilder
-    private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
-        let label = Text(String(localized: tool.title))
-        if #available(iOS 17, *), let pairingID = entry.snapshot?.pairingID {
-            let target = value != true
-            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID)) {
-                phoneToolIcon(tool, value: value, size: size)
-                    .invalidatableContent()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable"))
-        } else {
-            phoneToolIcon(tool, value: nil, size: size)
-                .accessibilityLabel(label)
-                .accessibilityValue(Text("Unavailable"))
-        }
-    }
-
-    @ViewBuilder
-    private func phoneToolIcon(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
-        let isOn = value == true
-        let fullColor = renderingMode == .fullColor
-        let symbolName = tool == .hotspot ? PhoneToolDestination.hotspotSymbol(enabled: isOn)
-            : tool == .ringer && value != nil ? (isOn ? "bell.fill" : "bell.slash") : tool.symbol
-        let symbol = Image(systemName: symbolName)
-            .symbolRenderingMode(.monochrome)
-            .font(.system(size: size * 0.45, weight: .semibold))
-        Group {
-            if #available(iOS 17, *) {
-                symbol.contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-            } else {
-                symbol
-            }
-        }
-        .foregroundStyle(isOn && fullColor ? Color.white : Color.primary.opacity(value == nil ? 0.38 : 1))
-        .scaleEffect(isOn || reduceMotion ? 1 : 0.92)
-        .frame(width: size, height: size)
-        .background {
-            ZStack {
-                Circle().fill(Color.primary.opacity(0.09))
-                Circle().fill(fullColor ? Color(uiColor: .systemBlue) : Color.primary.opacity(0.23))
-                    .opacity(isOn ? 1 : 0)
-                Circle().strokeBorder(Color.primary.opacity(0.40))
-                    .opacity(isOn && !fullColor ? 1 : 0)
-            }
-        }
-        .overlay(alignment: .topTrailing) { WidgetStatusDot(value: value).padding(2) }
-        .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.76), value: isOn)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var dataMark: some View {
-        let mobileData = entry.snapshot?.status.phoneControls?.mobileData
-        if let enabled = mobileData ?? entry.snapshot?.status.hotspotEnabled {
-            statusMark(mobileData == nil ? "Hotspot" : "Mobile data",
-                       symbol: PhoneToolDestination.hotspotSymbol(enabled: enabled), enabled: enabled)
-                .font(.system(size: 12, weight: .semibold))
-                .padding(4)
-                .background(Color.primary.opacity(0.10), in: Capsule())
-                .layoutPriority(1)
-        }
+        .font(.system(size: compact ? 8 : 12, weight: .semibold))
+        .symbolRenderingMode(.monochrome)
     }
 
     @ViewBuilder
