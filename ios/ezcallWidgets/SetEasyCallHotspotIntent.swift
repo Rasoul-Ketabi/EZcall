@@ -1,63 +1,13 @@
 import AppIntents
-import CoreFoundation
 
 struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
     let localizedStringResource: LocalizedStringResource
 }
 
-@available(iOS 17, *)
-struct SetWidgetPhoneToolIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Set Android phone control"
-    static let isDiscoverable = false
-    static let openAppWhenRun = false
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @available(iOS 26, *) static var supportedModes: IntentModes { .background }
-
-    @Parameter(title: "Phone tool")
-    var tool: String
-
-    @Parameter(title: "On")
-    var enabled: Bool
-
-    @Parameter(title: "Linked Android")
-    var pairingID: String
-
-    init() {}
-    init(_ destination: PhoneToolDestination, enabled: Bool, pairingID: String) {
-        tool = destination.rawValue
-        self.enabled = enabled
-        self.pairingID = pairingID
-    }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
-        guard let destination = PhoneToolDestination(rawValue: tool),
-              PhoneToolDestination.homeWidgetSwitches.contains(destination) else { throw unavailable }
-
-        #if !EZCALL_WIDGET
-        RelayController.shared.start()
-        RelayController.shared.protectedDataBecameAvailable()
-        #endif
-        guard let activePairing = WidgetConnection.current?.pairingID,
-              pairingID.isEmpty || pairingID == activePairing else { return .result() }
-        _ = try WidgetConnection.updatePhoneRequests(for: activePairing) {
-            $0.enqueue(destination.rawValue, enabled: enabled)
-        }
-        #if EZCALL_WIDGET
-        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
-                                             WidgetConnection.phoneRequestsChanged, nil, nil, true)
-        #else
-        RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)
-        #endif
-        return .result()
-    }
-}
-
 // The app process owns the Bluetooth session and updates the relay Live Activity.
 @available(iOS 18, *)
 struct SetEasyCallHotspotIntent: SetValueIntent, LiveActivityIntent {
-    static let title: LocalizedStringResource = "EasyCall Hotspot"
+    static let title: LocalizedStringResource = "Hotspot"
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     @available(iOS 26, *) static var supportedModes: IntentModes { .background }

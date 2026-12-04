@@ -19,6 +19,25 @@ struct AudioJitterCheck {
         precondition(CallAudio.captureAge(now: 2, firstSample: 1.5, duration: 0.02) >= CallAudio.microphoneBudget)
         precondition(CallAudio.frequencies("5")?.0 == 770 && CallAudio.frequencies("5")?.1 == 1336)
         precondition(CallAudio.toneSamples("A") == nil)
+        let pcm: [Float] = [-1, -0.5, 0, 0.5, 1, .nan] + Array(repeating: 0, count: LANPCM.frameSamples - 6)
+        let raw = LANPCM.encode(pcm)
+        precondition(raw.count == 960 && raw.count <= AudioSeal.maxPayload)
+        precondition(Array(raw.prefix(12)) == [0, 128, 0, 192, 0, 0, 0, 64, 255, 127, 0, 0])
+        precondition(LANPCM.decode(raw)?.prefix(6).map { $0 } == [-1, -0.5, 0, 0.5, Float(32_767) / 32_768, 0])
+        precondition(LANPCM.decode(raw.dropLast()) == nil)
+        let now = ContinuousClock.now
+        let tapFrames = (0..<10).map { now.advanced(by: .milliseconds(-10 * $0)) }
+        precondition(tapFrames.allSatisfy { LANPCM.sendDeadline(capturedAt: $0, readyAt: now) == now.advanced(by: .milliseconds(30)) })
+        precondition(LANPCM.sendDeadline(capturedAt: now.advanced(by: .milliseconds(-160)), readyAt: now) == now)
+        var wifi = Jitter()
+        push(&wifi, frames: 2, level: -0.5)
+        wifi.setLowLatency(true)
+        precondition(pull(&wifi).allSatisfy { $0 == 0 })
+        push(&wifi, frames: 1)
+        precondition(pull(&wifi).last == 0.5)
+        wifi.setLowLatency(false)
+        push(&wifi, frames: 2)
+        precondition(pull(&wifi).allSatisfy { $0 == 0 })
         for digit in "123456789*0#" {
             let samples = CallAudio.toneSamples(digit)!
             precondition(samples.count == frame * 12)

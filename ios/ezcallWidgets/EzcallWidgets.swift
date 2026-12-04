@@ -24,6 +24,7 @@ private struct EzcallWidgetBundle<HomeWidget: Widget>: WidgetBundle {
         if #available(iOS 18, *) {
             EasyCallHotspotControl()
             AndroidBatteryControl()
+            SenderWiFiControl()
             PhoneToolControl<PhoneToolTarget.Overview>()
             PhoneToolSwitch<PhoneToolTarget.Internet>()
             PhoneToolSwitch<PhoneToolTarget.MobileNetwork>()
@@ -87,7 +88,7 @@ private struct PhoneToolSwitch<Target: PhoneToolControlTarget>: ControlWidget {
 
     struct Provider: ControlValueProvider {
         var previewValue: Bool? { false }
-        func currentValue() async throws -> Bool? { Target.tool.switchValue(in: WidgetConnection.snapshot) }
+        func currentValue() async throws -> Bool? { WidgetConnection.phoneValue(Target.tool) }
     }
 }
 
@@ -118,6 +119,29 @@ private struct AndroidBatteryControl: ControlWidget {
     }
 }
 
+@available(iOS 18, *)
+private struct SenderWiFiControl: ControlWidget {
+    private let tool = PhoneToolDestination.wifi
+
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: tool.kind, provider: Provider()) { enabled in
+            ControlWidgetButton(action: OpenPhoneToolIntent(tool)) {
+                switch enabled {
+                case true?: Label("Wi-Fi On", systemImage: "wifi")
+                case false?: Label("Wi-Fi Off", systemImage: "wifi.slash")
+                case nil: Label("Unavailable", systemImage: "wifi.exclamationmark")
+                }
+            }
+        }
+        .displayName(tool.title)
+    }
+
+    struct Provider: ControlValueProvider {
+        var previewValue: Bool? { true }
+        func currentValue() async throws -> Bool? { WidgetConnection.snapshot?.wifiEnabled }
+    }
+}
+
 @available(iOS 17, *)
 private struct EzcallWidgets: Widget {
     var body: some WidgetConfiguration {
@@ -142,8 +166,8 @@ private struct LegacyEzcallWidgets: Widget {
 
 private extension WidgetConfiguration {
     func callsMessagesWidget() -> some WidgetConfiguration {
-        configurationDisplayName("Calls & Messages")
-            .description("See Android connection, hotspot and battery status, and open Calls or Messages.")
+        configurationDisplayName("Status Widget")
+            .description("See EasyCall status and open Calls or Messages.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
     }
 }
@@ -198,11 +222,11 @@ private struct ShortcutEntry: TimelineEntry {
     var appearance = SmallWidgetAppearance.status
     var call: WidgetConnection.History.Record? = nil
     var message: WidgetConnection.History.Record? = nil
-    var phoneRequests: [String: WidgetConnection.PhoneRequests.Request] = [:]
+    var nextCheck: Date { date.addingTimeInterval(30 * 60) }
 
     static let preview = WidgetConnection.Snapshot(
         status: RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
-                               internetEnabled: true, hotspotEnabled: true, cellularSignals: [4, 2],
+                               internetEnabled: true, hotspotEnabled: true, wifiEnabled: true, cellularSignals: [4, 2],
                                phoneControls: .init(internet: true, mobileData: true, bluetoothTethering: false,
                                                     airplane: false, finding: false, ringer: true)),
         activity: .init(unreadMessages: 3, newCalls: 2)
@@ -217,7 +241,8 @@ private struct ShortcutProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ShortcutEntry>) -> Void) {
-        completion(Timeline(entries: [ShortcutEntry(snapshot: WidgetConnection.current)], policy: .never))
+        let entry = ShortcutEntry(snapshot: WidgetConnection.current)
+        completion(Timeline(entries: [entry], policy: .after(entry.nextCheck)))
     }
 }
 
@@ -235,24 +260,19 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: ConfigureCallsMessagesWidget, in context: Context) async -> Timeline<ShortcutEntry> {
         var entry = ShortcutEntry(snapshot: WidgetConnection.current, appearance: configuration.appearance)
-        guard context.family != .systemSmall else {
-            return Timeline(entries: [entry], policy: .never)
-        }
-        entry.phoneRequests = WidgetConnection.phoneRequests(for: entry.snapshot?.pairingID)?.requests ?? [:]
-        let nextCheck = entry.date.addingTimeInterval(30 * 60)
+        let nextCheck = entry.nextCheck
         guard WidgetConnection.allowsPreviews(await UNUserNotificationCenter.current().notificationSettings()) else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         guard let history = WidgetConnection.history else {
-            return Timeline(entries: [entry], policy: .never)
+            return Timeline(entries: [entry], policy: .after(nextCheck))
         }
-        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance,
-                                     phoneRequests: entry.phoneRequests)
+        let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance)
         let position = configuration.historyPosition.index
         entry.call = history.record(at: position, in: .calls)
         entry.message = history.record(at: position, in: .messages)
         guard entry.call != nil || entry.message != nil else {
-            return Timeline(entries: [entry], policy: .never)
+            return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         return Timeline(entries: [entry, fallback], policy: .atEnd)
     }
@@ -285,7 +305,6 @@ private struct CallsMessagesWidgetView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.redactionReasons) private var redactionReasons
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: ShortcutEntry
 
     private var singleShortcut: WidgetConnection.HistorySection? {
@@ -305,7 +324,10 @@ private struct CallsMessagesWidgetView: View {
     }
 
     private var widgetTapURL: URL? {
-        if #available(iOS 17, *) { return singleShortcut.map(destination)?.url }
+        if #available(iOS 17, *) {
+            if singleShortcut == .messages, let message = preview(for: .messages) { return messageURL(message) }
+            return singleShortcut.map(destination)?.url
+        }
         return (supportsLinks ? WidgetDestination.status : WidgetDestination.calls).url
     }
 
@@ -323,197 +345,82 @@ private struct CallsMessagesWidgetView: View {
     }
 
     private var content: some View {
-        Group {
+        VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
+            if let state = entry.snapshot?.status, state.isConnected {
+                statusLink(state)
+            }
             if let shortcut = singleShortcut {
-                shortcutTile(shortcut, iconSize: 44)
-                    .overlay(alignment: .topTrailing) {
-                        if entry.snapshot?.status.showsHotspot == true {
-                            hotspotMark.padding(8)
-                        }
-                    }
-            } else {
-                VStack(alignment: .leading, spacing: family == .systemMedium ? 6 : 8) {
-                    status
-                    if isLarge {
-                        phoneTools(size: 52, state: entry.snapshot?.status)
-                    }
-                    if !redactionReasons.contains(.privacy), entry.call != nil || entry.message != nil {
-                        if isLarge {
-                            VStack(spacing: 8) { historyCards }
-                        } else {
-                            HStack(spacing: 8) { historyCards }
-                        }
-                    } else {
-                        shortcuts
-                    }
+                singleTile(shortcut)
+            } else if preview(for: .calls) != nil || preview(for: .messages) != nil {
+                if isLarge || family == .systemSmall {
+                    VStack(spacing: 8) { historyCards }
+                } else {
+                    HStack(spacing: 8) { historyCards }
                 }
+            } else {
+                shortcuts
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private var status: some View {
-        let state = entry.snapshot?.status
-        if family == .systemMedium {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 3) {
-                    statusLink(state)
-                    if let state {
-                        HStack(spacing: 5) {
-                            RelaySignalIndicator(state: state)
-                                .accessibilityHidden(state.signalLevels.isEmpty)
-                            RelayStatusBadge(state: state).compactBattery
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                phoneTools(size: 36, state: state)
-            }
-            .font(.caption.weight(.semibold))
-        } else {
-            HStack(spacing: 6) {
-                if isLarge, let state {
-                    RelaySignalIndicator(state: state)
-                        .accessibilityHidden(state.signalLevels.isEmpty)
-                }
-                statusLink(state)
-                Spacer(minLength: 0)
-                if family == .systemSmall, state?.showsHotspot == true {
-                    hotspotMark
-                }
-                if isLarge, let enabled = state?.internetEnabled {
-                    HStack(spacing: 4) {
-                        Label("Internet", systemImage: "globe")
-                        enabled ? Text("On") : Text("Off")
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-                if let state {
-                    RelayStatusBadge(state: state).compactBattery
-                }
-            }
-            .font(.caption.weight(.semibold))
-        }
-    }
-
-    @ViewBuilder
-    private func statusLink(_ state: RelayLiveState?) -> some View {
-        if supportsLinks {
-            Link(destination: WidgetDestination.status.url) { connectionTitle(state) }
+    private func statusLink(_ state: RelayLiveState) -> some View {
+        if supportsLinks && singleShortcut == nil {
+            Link(destination: WidgetDestination.status.url) { statusIndicators(state) }
                 .buttonStyle(.plain)
         } else {
-            connectionTitle(state)
+            statusIndicators(state)
         }
     }
 
-    private func connectionTitle(_ state: RelayLiveState?) -> some View {
-        Group {
-            if state?.isConnected != true, entry.phoneRequests.values.contains(where: { !$0.failed }) {
-                Label("Waiting for Android", systemImage: "hourglass")
-            } else if let state {
-                RelayStatusBadge(state: state).connection
-            } else if isLarge {
-                Label("Status Unavailable", systemImage: "questionmark.circle")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Status Unavailable").foregroundStyle(.secondary)
+    private func statusIndicators(_ state: RelayLiveState) -> some View {
+        HStack(spacing: 4) {
+            ViewThatFits(in: .horizontal) {
+                networkIndicators(state, compact: false).fixedSize()
+                networkIndicators(state, compact: true)
             }
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-    }
-
-    private func phoneTools(size: CGFloat, state: RelayLiveState?) -> some View {
-        HStack(spacing: isLarge ? 10 : 6) {
-            ForEach(PhoneToolDestination.homeWidgetSwitches) { tool in
-                phoneTool(tool, value: tool.switchValue(in: state), size: size)
-                    .frame(maxWidth: isLarge ? .infinity : nil)
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                if !state.signalLevels.isEmpty { RelaySignalIndicator(state: state) }
+                RelayStatusBadge(state: state).compactBattery
             }
-        }
-        .fixedSize(horizontal: !isLarge, vertical: true)
-    }
-
-    @ViewBuilder
-    private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
-        let label = Text(String(localized: tool.title))
-        let request = entry.phoneRequests[tool.rawValue]
-        if #available(iOS 17, *) {
-            let pairingID = entry.snapshot?.pairingID ?? ""
-            let lastValue = value ?? entry.snapshot?.lastPhoneValues?[tool.rawValue]
-            let target = request.flatMap { $0.failed ? nil : $0.enabled } ?? (lastValue != true)
-            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID)) {
-                phoneToolIcon(tool, value: value, size: size)
-                    .overlay(alignment: .topTrailing) {
-                        if let request {
-                            Image(systemName: request.failed ? "exclamationmark.circle.fill" : "hourglass")
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(3)
-                                .background(.regularMaterial, in: Circle())
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .invalidatableContent()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
-            .accessibilityValue(phoneToolStatus(request, value: value))
-        } else {
-            phoneToolIcon(tool, value: nil, size: size)
-                .accessibilityLabel(label)
-                .accessibilityValue(Text("Unavailable"))
-        }
-    }
-
-    private func phoneToolStatus(_ request: WidgetConnection.PhoneRequests.Request?, value: Bool?) -> Text {
-        if let request {
-            if request.failed { return Text("Change unconfirmed") }
-            return entry.snapshot?.status.isConnected == true ? Text("Applying change") : Text("Waiting for Android")
-        }
-        return value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable")
-    }
-
-    @ViewBuilder
-    private func phoneToolIcon(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
-        let isOn = value == true
-        let fullColor = renderingMode == .fullColor
-        let symbolName = tool == .ringer && value != nil ? (isOn ? "bell.fill" : "bell.slash") : tool.symbol
-        let symbol = Image(systemName: symbolName)
-            .symbolRenderingMode(.monochrome)
-            .font(.system(size: size * 0.45, weight: .semibold))
-        Group {
-            if #available(iOS 17, *) {
-                symbol.contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
-            } else {
-                symbol
-            }
-        }
-        .foregroundStyle(isOn && fullColor ? Color.white : Color.primary.opacity(value == nil ? 0.38 : 1))
-        .scaleEffect(isOn || reduceMotion ? 1 : 0.92)
-        .frame(width: size, height: size)
-        .background {
-            ZStack {
-                Circle().fill(Color.primary.opacity(0.09))
-                Circle().fill(fullColor ? Color(uiColor: .systemBlue) : Color.primary.opacity(0.23))
-                    .opacity(isOn ? 1 : 0)
-                Circle().strokeBorder(Color.primary.opacity(0.40))
-                    .opacity(isOn && !fullColor ? 1 : 0)
-            }
-        }
-        .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.76), value: isOn)
-        .contentShape(Rectangle())
-    }
-
-    private var hotspotMark: some View {
-        Image(systemName: "personalhotspot")
-            .font(.system(size: 12, weight: .semibold))
-            .padding(4)
-            .background(Color.primary.opacity(0.10), in: Capsule())
             .fixedSize()
             .layoutPriority(1)
-            .accessibilityLabel(Text("Hotspot On"))
+        }
+        .frame(maxWidth: .infinity)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func networkIndicators(_ state: RelayLiveState, compact: Bool) -> some View {
+        HStack(spacing: compact ? 2 : 5) {
+            if state.wifiEnabled == true {
+                Image(systemName: "wifi").accessibilityLabel("Sending Phone Wi-Fi")
+            }
+            if state.bluetooth == .on {
+                CallTransportIcon(transport: .bluetooth)
+                    .scaleEffect(compact ? 0.58 : 0.75)
+                    .frame(width: compact ? 9 : 12, height: compact ? 9 : 12)
+                    .accessibilityLabel("iPhone Bluetooth")
+            }
+            if state.hotspotEnabled == true {
+                Image(systemName: "personalhotspot").accessibilityLabel("Hotspot")
+            }
+            if state.phoneControls?.mobileData == true {
+                Image(systemName: PhoneToolDestination.mobileNetwork.symbol).accessibilityLabel("Mobile data")
+            }
+            if state.phoneControls?.bluetoothTethering == true {
+                Image(systemName: PhoneToolDestination.bluetoothTethering.symbol).accessibilityLabel("Bluetooth tethering")
+            }
+            if state.internetEnabled == true {
+                Image(systemName: "globe").accessibilityLabel("Internet")
+            }
+            if state.phoneControls?.airplane == true {
+                Image(systemName: "airplane").accessibilityLabel("Airplane mode")
+            }
+        }
+        .font(.system(size: compact ? 8 : 12, weight: .semibold))
+        .symbolRenderingMode(.monochrome)
     }
 
     @ViewBuilder
@@ -558,11 +465,14 @@ private struct CallsMessagesWidgetView: View {
 
     private func shortcutTile(_ shortcut: WidgetConnection.HistorySection, iconSize: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: 18)
+        let fullColor = renderingMode == .fullColor
+        let fill = shortcut == .calls
+            ? Color(red: 32.0 / 255, green: 88.0 / 255, blue: 206.0 / 255)
+            : Color(red: 9.0 / 255, green: 119.0 / 255, blue: 44.0 / 255)
         return VStack(spacing: 6) {
             Image(systemName: symbol(shortcut))
                 .symbolRenderingMode(.monochrome)
                 .font(.system(size: iconSize, weight: .semibold))
-                .foregroundStyle(iconTint(shortcut))
             if family != .systemSmall {
                 Text(title(shortcut))
                     .font(.subheadline.weight(.semibold))
@@ -570,31 +480,53 @@ private struct CallsMessagesWidgetView: View {
                     .minimumScaleFactor(0.7)
             }
         }
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(fullColor ? Color.white : Color.primary)
         .padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.primary.opacity(0.10), in: shape)
+        .background(fullColor ? fill : Color.primary.opacity(0.10), in: shape)
         .contentShape(shape)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(title(shortcut)))
     }
 
+    private func preview(for section: WidgetConnection.HistorySection) -> WidgetConnection.History.Record? {
+        guard !redactionReasons.contains(.privacy) else { return nil }
+        return section == .calls ? entry.call : entry.message
+    }
+
+    @ViewBuilder
+    private func singleTile(_ shortcut: WidgetConnection.HistorySection) -> some View {
+        if let record = preview(for: shortcut) { previewCard(record, section: shortcut).privacySensitive() }
+        else { shortcutTile(shortcut, iconSize: 44) }
+    }
+
     @ViewBuilder
     private var historyCards: some View {
-        if let call = entry.call {
-            callCard(call).privacySensitive()
+        if let call = preview(for: .calls) {
+            if family == .systemSmall {
+                Link(destination: WidgetDestination.calls.url) { previewCard(call, section: .calls) }.privacySensitive()
+            } else {
+                callCard(call).privacySensitive()
+            }
         } else {
             shortcutLink(.calls)
         }
-        if let message = entry.message {
-            Link(destination: WidgetConnection.HistoryAction(kind: .message, section: .messages, token: message.token).url) {
-                card {
-                    recordSummary(message, detail: Text(verbatim: message.detail), section: .messages)
-                }
-            }
-            .privacySensitive()
+        if let message = preview(for: .messages) {
+            Link(destination: messageURL(message)) { previewCard(message, section: .messages) }.privacySensitive()
         } else {
             shortcutLink(.messages)
+        }
+    }
+
+    private func messageURL(_ message: WidgetConnection.History.Record) -> URL {
+        WidgetConnection.HistoryAction(kind: .message, section: .messages, token: message.token).url
+    }
+
+    private func previewCard(_ record: WidgetConnection.History.Record, section: WidgetConnection.HistorySection) -> some View {
+        card {
+            recordSummary(record,
+                          detail: section == .messages ? Text(verbatim: record.detail) : Text(LocalizedStringKey(record.detail)),
+                          section: section)
         }
     }
 
@@ -643,10 +575,12 @@ private struct CallsMessagesWidgetView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(isLarge ? 3 : 2)
-                Text(record.date, style: .relative)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if family != .systemSmall || singleShortcut != nil {
+                    Text(record.date, style: .relative)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -687,18 +621,16 @@ private struct CallsMessagesWidgetView: View {
 private struct EasyCallHotspotControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: WidgetConnection.hotspotControlKind, provider: Provider()) { state in
-            ControlWidgetToggle("EasyCall Hotspot", isOn: state == .on, action: SetEasyCallHotspotIntent()) { isOn in
+            ControlWidgetToggle("Hotspot", isOn: state == .on, action: SetEasyCallHotspotIntent()) { isOn in
                 if state == .unknown {
                     Label("Unavailable", systemImage: "questionmark.circle")
-                } else if isOn {
-                    Label("On", systemImage: "personalhotspot")
                 } else {
-                    Label("Off", systemImage: "personalhotspot.slash")
+                    Label(isOn ? "On" : "Off", systemImage: PhoneToolDestination.hotspotSymbol(enabled: isOn))
                 }
             }
             .tint(.green)
         }
-        .displayName("EasyCall Hotspot")
+        .displayName("Hotspot")
         .description("Turn the paired Android hotspot on or off.")
     }
 

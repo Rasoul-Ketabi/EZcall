@@ -52,12 +52,27 @@ struct PhoneToolsCommand: Encodable {
     var text: String? = nil
     var interactive: Bool? = nil
     var session: String? = nil
+    var ssid: String? = nil
+    var security: String? = nil
+    var network_id: Int? = nil
+    var wifi_password: String? = nil
+}
+
+struct SenderWiFiNetwork: Decodable, Identifiable {
+    let ssid: String
+    let security: String
+    let network_id: Int?
+    let connected: Bool
+
+    var id: String { network_id.map { "saved:" + String($0) } ?? security + ":" + ssid }
+    var needsPassword: Bool { network_id == nil && security != "open" }
 }
 
 struct PhoneToolsResult: Decodable {
     let outcome: String
     var text: String? = nil
     var session: String? = nil
+    var wifi_networks: [SenderWiFiNetwork]? = nil
 
     var description: LocalizedStringKey {
         switch outcome {
@@ -71,6 +86,10 @@ struct PhoneToolsResult: Decodable {
         case "menu_setup": "Keep the sending phone unlocked and verify Wireless debugging in ezcall to use carrier menus."
         case "alarm_muted": "Turn up the alarm volume on the sending phone."
         case "alarm_dnd": "Do Not Disturb may silence the sound. Check the sending phone."
+        case "wifi_off": "Turn on Wi-Fi on the sending phone first."
+        case "wifi_missing": "This Wi-Fi network is no longer available. Scan again."
+        case "wifi_password": "Check the Wi-Fi password."
+        case "wifi_join_failed": "The sending phone couldn’t join this Wi-Fi network."
         default: "Result unconfirmed. Check the sending phone before retrying."
         }
     }
@@ -78,27 +97,50 @@ struct PhoneToolsResult: Decodable {
 
 @MainActor
 struct PhoneToolsView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var relay: RelayController
     var focus: PhoneToolDestination = .overview
-    @State private var confirmation: NetworkChange?
+    @State private var confirmation: PhoneToolsCommand?
+    @State private var changing: PhoneToolDestination?
+    @State private var controlError: String?
+    @State private var wifiNetworks: [SenderWiFiNetwork]?
+    @State private var selectedWiFi: SenderWiFiNetwork?
+    @State private var wifiPassword = ""
 
-    private enum NetworkChange {
-        case internet(Bool)
-        case tool(PhoneToolsCommand)
-    }
-
-    private var busy: Bool { relay.phoneToolPending || relay.networkPending }
+    private static let tools: [PhoneToolDestination] = [
+        .wifi, .mobileNetwork, .hotspot, .bluetoothTethering, .internet, .airplane, .ringer, .find
+    ]
+    private var busy: Bool { changing != nil || relay.phoneToolPending || relay.networkPending }
     private var status: PhoneToolsStatus? { relay.senderStatus?.phone_tools }
+    private var scrollTarget: PhoneToolDestination? {
+        switch focus {
+        case .overview: nil
+        case .carrier: status?.phone_allowed == true ? focus : nil
+        default: focus
+        }
+    }
 
     var body: some View {
         ScrollViewReader { reader in
             Form {
-                powerSection
-                internetSection
-                if relay.phoneToolPending || relay.phoneToolResult != nil {
+                Section {
+                    toolGrid
+                } footer: {
+                    if let sender = relay.senderStatus, !sender.network_allowed {
+                        Text("Allow remote network control on the sending phone.")
+                    } else if relay.senderStatus?.network_ready == false {
+                        Text("Open Sharing on the sending phone and set up network controls.")
+                    }
+                }
+                if relay.status == .connected { wifiSection }
+                if busy || controlError != nil || relay.phoneToolResult != nil || relay.networkFailed {
                     Section {
-                        if relay.phoneToolPending {
+                        if busy {
                             ProgressView("Waiting for the sending phone…")
+                        } else if let controlError {
+                            Text(controlError)
+                        } else if relay.networkFailed {
+                            Text("Change unconfirmed. Check the sending phone before retrying.")
                         } else if let result = relay.phoneToolResult {
                             Text(result.description)
                                 .foregroundStyle(result.outcome == "ok" ? Color.secondary : Color.primary)
@@ -120,74 +162,186 @@ struct PhoneToolsView: View {
                 }
             }
             .tint(Color.primary)
-            .task(id: status == nil && focus != .power && focus != .internet ? nil : focus) {
-                guard focus != .overview else { return }
-                reader.scrollTo(focus, anchor: .top)
+            .task(id: scrollTarget) {
+                if let scrollTarget { reader.scrollTo(scrollTarget, anchor: .top) }
             }
         }
         .navigationTitle("Phone Tools")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: relay.senderStatus?.wifiEnabled) { value in
+            if value != true { wifiNetworks = nil }
+        }
         .alert("Change network setting?", isPresented: Binding(
             get: { confirmation != nil },
             set: { if !$0 { confirmation = nil } }
         ), presenting: confirmation) { action in
             Button("Cancel", role: .cancel) {}
             Button("Continue") {
-                switch action {
-                case .internet(let value): relay.setSenderInternet(value)
-                case .tool(let command): relay.usePhoneTool(command)
-                }
+                controlError = nil
+                relay.usePhoneTool(action)
             }
         } message: { action in
-            if case .tool(let command) = action, command.action == "airplane", command.enabled == true {
+            if action.action == "airplane", action.enabled == true {
                 Text("ezcall will try to keep Bluetooth on. If the link isn’t confirmed, Android will try to turn off airplane mode after 45 seconds.")
             } else {
                 Text("This change may interrupt the link to your sending phone.")
             }
         }
-    }
-
-    private var powerSection: some View {
-        Section {
-            LabeledContent {
-                if let battery = relay.senderStatus?.batteryPercent, relay.status == .connected {
-                    Text(Double(battery) / 100, format: .percent.precision(.fractionLength(0)))
-                        .monospacedDigit()
-                } else {
-                    Text("Unavailable")
-                }
-            } label: {
-                Label("Battery", systemImage: PhoneToolDestination.power.symbol)
+        .alert("Wi-Fi Password", isPresented: Binding(
+            get: { selectedWiFi != nil },
+            set: { if !$0 { selectedWiFi = nil } }
+        ), presenting: selectedWiFi) { network in
+            SecureField("Password", text: $wifiPassword)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Join") {
+                joinWiFi(network, password: wifiPassword)
+                wifiPassword = ""
             }
-            .id(PhoneToolDestination.power)
+            .disabled(wifiPassword.isEmpty)
+            Button("Cancel", role: .cancel) { wifiPassword = "" }
+        } message: { network in
+            Text(verbatim: network.ssid)
         }
     }
 
-    private var internetSection: some View {
-        Section {
-            Toggle(isOn: Binding(
-                get: { relay.senderStatus?.internetEnabled == true },
-                set: { confirmation = .internet($0) }
-            )) {
-                Label("Enable Internet", systemImage: PhoneToolDestination.internet.symbol)
+    private var toolGrid: some View {
+        let live = relay.liveStatusState
+        let columns = [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 184 : 88,
+                                          maximum: typeSize.isAccessibilitySize ? 320 : 156), spacing: 10)]
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
+            ForEach(Self.tools) { tool in
+                toolCard(tool, value: tool.switchValue(in: live))
+                    .id(tool)
             }
-            .tint(Color(uiColor: .systemGreen))
-            .disabled(relay.status != .connected || busy || relay.senderStatus?.internetEnabled == nil)
-            .id(PhoneToolDestination.internet)
-        } footer: {
-            if relay.networkPending {
-                Text("Changing setting on the sending phone…")
-            } else if relay.networkFailed {
-                Text("Change unconfirmed. Check the sending phone before retrying.")
-            } else if relay.senderStatus?.network_allowed == false {
-                Text("Allow remote network control on the sending phone.")
-            } else if let status = relay.senderStatus, status.internetEnabled == nil {
-                if status.network_ready == true {
-                    Text("Internet sharing requires hotspot, mobile data, and Wi-Fi controls on the sending phone.")
-                } else {
-                    Text("Open Sharing on the sending phone and set up network controls.")
+            card(title: Text("Battery"), symbol: PhoneToolDestination.power.symbol,
+                 value: live.batteryPercent.map { Text(Double($0) / 100, format: .percent.precision(.fractionLength(0))) }
+                    ?? Text("Unavailable"))
+                .accessibilityElement(children: .combine)
+                .id(PhoneToolDestination.power)
+        }
+        .padding(.vertical, 4)
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+        .listRowBackground(Color.clear)
+    }
+
+    private func toolCard(_ tool: PhoneToolDestination, value: Bool?) -> some View {
+        let title = tool == .wifi ? Text("Wi-Fi") : Text(String(localized: tool.title))
+        let state: Text = switch value {
+        case true?: Text("On")
+        case false?: Text("Off")
+        case nil: Text("Unavailable")
+        }
+        let symbol = switch tool {
+        case .wifi where value == false: "wifi.slash"
+        case .hotspot: PhoneToolDestination.hotspotSymbol(enabled: value == true)
+        case .ringer where value == false: "bell.slash"
+        default: tool.symbol
+        }
+        return Button {
+            if let value { change(tool, to: !value) }
+        } label: {
+            card(title: title, symbol: symbol, value: state, active: value == true, pending: changing == tool)
+        }
+        .buttonStyle(PhoneToolCardButtonStyle())
+        .disabled(busy || value == nil)
+        .accessibilityLabel(title)
+        .accessibilityValue(changing == tool ? Text("Waiting for the sending phone…") : state)
+    }
+
+    private func card(title: Text, symbol: String, value: Text, active: Bool = false, pending: Bool = false) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let accent = Color(uiColor: .link)
+        return Color.clear.aspectRatio(1, contentMode: .fit)
+            .overlay {
+                VStack(alignment: .leading, spacing: 4) {
+                    if pending {
+                        ProgressView().accessibilityHidden(true)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(active ? accent : Color.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Spacer(minLength: 4)
+                    title.font(.subheadline.weight(.semibold)).lineLimit(3)
+                    value.font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(2)
                 }
+                .minimumScaleFactor(0.75)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .background(active ? accent.opacity(0.16) : Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .overlay { shape.strokeBorder(active ? accent.opacity(0.45) : Color.primary.opacity(0.10)) }
+            .contentShape(shape)
+    }
+
+    private func change(_ tool: PhoneToolDestination, to enabled: Bool) {
+        guard !busy else { return }
+        controlError = nil
+        if tool == .airplane && enabled {
+            confirm(PhoneToolsCommand(action: "airplane", enabled: true))
+            return
+        }
+        changing = tool
+        Task {
+            defer { changing = nil }
+            do {
+                try await relay.setPhoneToolFromControl(tool, enabled: enabled)
+            } catch {
+                controlError = error.localizedDescription
+            }
+        }
+    }
+
+    private var wifiSection: some View {
+        Section("Sending Phone Wi-Fi") {
+            if relay.senderStatus?.wifiEnabled == true {
+                Button("Scan for Wi-Fi Networks", action: scanWiFi)
+                    .disabled(busy)
+                if let wifiNetworks, wifiNetworks.isEmpty { Text("No Wi-Fi networks found.").foregroundStyle(.secondary) }
+                ForEach(wifiNetworks ?? []) { network in
+                    Button {
+                        if network.needsPassword {
+                            wifiPassword = ""
+                            selectedWiFi = network
+                        } else {
+                            joinWiFi(network, password: nil)
+                        }
+                    } label: {
+                        HStack {
+                            Text(verbatim: network.ssid)
+                            Spacer()
+                            if network.connected { Image(systemName: "checkmark").accessibilityLabel("Connected") }
+                            else if network.security != "open" { Image(systemName: "lock").accessibilityLabel("Secured network") }
+                        }
+                    }
+                    .disabled(busy || network.connected)
+                }
+            } else if relay.senderStatus?.network_allowed == false {
+                Text("Allow remote network control on the sending phone.").foregroundStyle(.secondary)
+            } else if relay.senderStatus?.wifiEnabled == nil {
+                Text("Wi-Fi controls require an updated Sender and network setup.").foregroundStyle(.secondary)
+            } else {
+                Text("Turn on Wi-Fi to view networks.").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func scanWiFi() {
+        controlError = nil
+        relay.usePhoneTool(PhoneToolsCommand(action: "wifi_scan")) { result in
+            if relay.senderStatus?.wifiEnabled == true, result.outcome == "ok" {
+                wifiNetworks = result.wifi_networks ?? []
+            }
+        }
+    }
+
+    private func joinWiFi(_ network: SenderWiFiNetwork, password: String?) {
+        controlError = nil
+        relay.usePhoneTool(PhoneToolsCommand(action: "wifi_join", ssid: network.ssid, security: network.security,
+                                           network_id: network.network_id, wifi_password: password)) { result in
+            if result.outcome == "ok" { scanWiFi() }
         }
     }
 
@@ -213,12 +367,6 @@ struct PhoneToolsView: View {
                 } else {
                     radioValue("Default data SIM", icon: "simcard", value: dataLabel)
                 }
-                radioSwitch("Bluetooth tethering", icon: PhoneToolDestination.bluetoothTethering.symbol,
-                            enabled: status.bt_tether, action: "bt_tether")
-                    .id(PhoneToolDestination.bluetoothTethering)
-                radioSwitch("Airplane mode", icon: PhoneToolDestination.airplane.symbol,
-                            enabled: status.airplane, action: "airplane")
-                    .id(PhoneToolDestination.airplane)
             }
         } header: {
             Text("Mobile network")
@@ -227,7 +375,6 @@ struct PhoneToolsView: View {
                 Text("Open Sharing on the sending phone and set up network controls.")
             }
         }
-        .id(PhoneToolDestination.mobileNetwork)
 
         if status.radio_allowed {
             Section("SIM cards") {
@@ -297,19 +444,6 @@ struct PhoneToolsView: View {
             if !status.phone_allowed {
                 Text("Allow Phone Tools in Sharing on the sending phone.")
             } else {
-                if status.find == true {
-                    let finding = status.finding == true
-                    Button {
-                        relay.usePhoneTool(PhoneToolsCommand(action: "find", enabled: !finding))
-                    } label: {
-                        Label(finding ? LocalizedStringKey("Stop sound") : LocalizedStringKey("Find phone"),
-                              systemImage: finding ? "speaker.slash" : "speaker.wave.2")
-                    }
-                    .disabled(busy)
-                    .id(PhoneToolDestination.find)
-                    .accessibilityHint(Text(finding ? LocalizedStringKey("Playing the alarm sound.") :
-                        LocalizedStringKey("Play the alarm sound for up to 20 seconds.")))
-                }
                 if let modes = status.ringer_modes, !modes.isEmpty {
                     Menu {
                         ForEach(modes, id: \.self) { mode in
@@ -319,10 +453,8 @@ struct PhoneToolsView: View {
                         }
                     } label: { LabeledContent("Ringer mode") { Text(ringerLabel(status.ringer)) } }
                     .disabled(busy)
-                    .id(PhoneToolDestination.ringer)
                 } else {
                     LabeledContent("Ringer mode") { Text(ringerLabel(status.ringer)) }
-                        .id(PhoneToolDestination.ringer)
                 }
             }
         }
@@ -343,24 +475,10 @@ struct PhoneToolsView: View {
         }
     }
 
-    @ViewBuilder private func radioSwitch(_ label: LocalizedStringKey, icon: String, enabled: Bool?, action: String) -> some View {
-        if let enabled {
-            Toggle(isOn: Binding(get: { enabled }, set: {
-                confirm(PhoneToolsCommand(action: action, enabled: $0))
-            })) {
-                Label(label, systemImage: icon)
-            }
-            .tint(Color(uiColor: .systemGreen))
-            .disabled(busy)
-        } else {
-            radioValue(label, icon: icon, value: nil)
-        }
-    }
-
     private func confirm(_ command: PhoneToolsCommand) {
         var proposed = command
         proposed.confirmed = true
-        confirmation = .tool(proposed)
+        confirmation = proposed
     }
 
     private func ringerLabel(_ mode: String?) -> LocalizedStringKey {
@@ -381,6 +499,12 @@ struct PhoneToolsView: View {
         case 18: "Wi-Fi calling network"
         default: "Connected network unknown"
         }
+    }
+}
+
+private struct PhoneToolCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.70 : 1)
     }
 }
 
