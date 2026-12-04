@@ -1893,10 +1893,6 @@ final class RelayController: NSObject, ObservableObject {
         send(envelope)
     }
 
-    func setSenderInternet(_ enabled: Bool) {
-        requestSenderNetwork(.internet, enabled: enabled)
-    }
-
     private func requestSenderNetwork(_ setting: NetworkSetting, enabled: Bool, completion: ((Bool) -> Void)? = nil) {
         guard status == .connected, !networkPending, !phoneToolPending, let current = setting.value(in: senderStatus) else {
             completion?(false)
@@ -2014,6 +2010,8 @@ final class RelayController: NSObject, ObservableObject {
 
         let command: PhoneToolsCommand
         switch tool {
+        case .wifi:
+            command = PhoneToolsCommand(action: "wifi_set", enabled: enabled)
         case .bluetoothTethering:
             command = PhoneToolsCommand(action: "bt_tether", enabled: enabled, confirmed: true)
         case .airplane:
