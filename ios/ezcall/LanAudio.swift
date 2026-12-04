@@ -61,7 +61,7 @@ final class LanAudio {
     func send(_ bytes: Data, expires: ContinuousClock.Instant) -> Bool {
         guard let peer = active, let connection = peer.connection, peer.ready,
               LanAudioProof.fresh(confirmedProbe, now: Self.now), ContinuousClock.now < expires,
-              peer.inFlight < 5 else { return false }
+              peer.inFlight < (pcmPreferred ? 12 : 5) else { return false }
         peer.inFlight += 1
         connection.send(content: bytes, completion: .contentProcessed { [weak self, weak peer, weak connection] error in
             DispatchQueue.main.async {

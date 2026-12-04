@@ -2661,7 +2661,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(true)
                 }
             }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt, raw in
-                let deadline = capturedAt.advanced(by: raw ? LANPCM.sendBudget : CallAudio.microphoneBudget)
+                let deadline = raw ? LANPCM.sendDeadline(capturedAt: capturedAt, readyAt: ContinuousClock.now)
+                    : capturedAt.advanced(by: CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted else { return }

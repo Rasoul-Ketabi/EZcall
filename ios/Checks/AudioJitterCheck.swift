@@ -25,6 +25,10 @@ struct AudioJitterCheck {
         precondition(Array(raw.prefix(12)) == [0, 128, 0, 192, 0, 0, 0, 64, 255, 127, 0, 0])
         precondition(LANPCM.decode(raw)?.prefix(6).map { $0 } == [-1, -0.5, 0, 0.5, Float(32_767) / 32_768, 0])
         precondition(LANPCM.decode(raw.dropLast()) == nil)
+        let now = ContinuousClock.now
+        let tapFrames = (0..<10).map { now.advanced(by: .milliseconds(-10 * $0)) }
+        precondition(tapFrames.allSatisfy { LANPCM.sendDeadline(capturedAt: $0, readyAt: now) == now.advanced(by: .milliseconds(30)) })
+        precondition(LANPCM.sendDeadline(capturedAt: now.advanced(by: .milliseconds(-160)), readyAt: now) == now)
         var wifi = Jitter()
         push(&wifi, frames: 2, level: -0.5)
         wifi.setLowLatency(true)

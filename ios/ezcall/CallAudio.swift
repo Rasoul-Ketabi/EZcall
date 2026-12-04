@@ -396,6 +396,11 @@ enum LANPCM {
     static let frameBytes = frameSamples * 2
     static let sendBudget: Duration = .milliseconds(30)
 
+    static func sendDeadline(capturedAt: ContinuousClock.Instant, readyAt: ContinuousClock.Instant) -> ContinuousClock.Instant {
+        // A microphone callback can deliver several blocks at once. Bound capture age and send queue time separately.
+        min(capturedAt.advanced(by: CallAudio.microphoneBudget), readyAt.advanced(by: sendBudget))
+    }
+
     static func encode(_ samples: [Float]) -> Data {
         var result = Data(capacity: frameBytes)
         for sample in samples {
