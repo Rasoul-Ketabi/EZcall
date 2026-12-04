@@ -26,6 +26,14 @@
                 <string>app.xcall.relay.widget</string>
             </array>
         </dict>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>app.xcall.relay.messaging</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>im</string>
+            </array>
+        </dict>
     </array>
     <key>CFBundleShortVersionString</key>
     <string>$(MARKETING_VERSION)</string>

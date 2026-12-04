@@ -436,7 +436,7 @@
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = dwarf;
                 ENABLE_TESTABILITY = YES;
-                CURRENT_PROJECT_VERSION = 79;
+                CURRENT_PROJECT_VERSION = 80;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.38;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -449,7 +449,7 @@
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-                CURRENT_PROJECT_VERSION = 79;
+                CURRENT_PROJECT_VERSION = 80;
                 EZCALL_BUNDLE_IDENTIFIER = app.xcall.relay;
                 MARKETING_VERSION = 0.1.38;
                 SWIFT_COMPILATION_MODE = wholemodule;
@@ -485,7 +485,7 @@
             buildSettings = {
                 ASSETCATALOG_COMPILER_APPICON_NAME = EzcallAppIcon;
                 CODE_SIGN_ENTITLEMENTS = "$(EZCALL_CALLING_APP_ENTITLEMENTS)";
-                EZCALL_CALLING_APP_ENTITLEMENTS = Ezcall.entitlements;
+                EZCALL_CALLING_APP_ENTITLEMENTS = EzcallDefaultCalling.entitlements;
                 CODE_SIGN_STYLE = Automatic;
                 GENERATE_INFOPLIST_FILE = NO;
                 INFOPLIST_FILE = ezcall/Info.plist;

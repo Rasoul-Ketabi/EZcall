@@ -17,7 +17,6 @@ struct MessagesView: View {
     @State private var filter = "inbox"
     @State private var deletingAddress: String?
 
-    let composerDismissed: () -> Void
     let showCalls: (() -> Void)?
     @FocusState private var searching: Bool
 
@@ -137,9 +136,6 @@ struct MessagesView: View {
                     .tint(Color.primary)
                 }
             }
-        }
-        .sheet(isPresented: $composing, onDismiss: composerDismissed) {
-            NavigationStack { NewMessageView(relay: relay) }
         }
         .refreshable { await relay.refresh() }
     }
@@ -626,11 +622,17 @@ private struct BubbleShape: Shape {
 @MainActor
 struct NewMessageView: View {
     @ObservedObject var relay: RelayController
-    var initialText = ""
     @Environment(\.dismiss) private var dismiss
-    @State private var recipient = ""
+    @State private var recipient: String
     @State private var choosing = false
     @FocusState private var recipientFocused: Bool
+    let initialText: String
+
+    init(relay: RelayController, initialText: String = "", initialRecipient: String = "") {
+        self.relay = relay
+        self.initialText = initialText
+        _recipient = State(initialValue: initialRecipient)
+    }
 
     private struct Suggestion: Identifiable {
         let id: String
@@ -692,7 +694,7 @@ struct NewMessageView: View {
                 }
             }
         }
-        .onAppear { recipientFocused = true }
+        .onAppear { recipientFocused = recipient.isEmpty }
     }
 
     private var recipientField: some View {

@@ -21,6 +21,24 @@ struct DialLinkCheck {
         for (link, expected) in cases {
             precondition(URL(string: link).flatMap(DialLink.number(from:)) == expected, link)
         }
-        print("DialLink checks passed (\(cases.count) cases).")
+        let messages: [(String, String?)] = [
+            ("im:+1-202-555.0100", "+12025550100"),
+            ("IM:%2B12025550100", "+12025550100"),
+            ("im:123%23", nil),
+            ("im:123?body=hello", nil),
+            ("im:123#fragment", nil),
+            ("im:123,456", nil),
+            ("im://123", nil),
+            ("im:alice%2Btest%40example.com", "alice+test@example.com"),
+            ("im:alice@example.com?body=hello", nil),
+            ("im:alice@example.com%0A", nil),
+            ("sms:123", nil),
+            ("tel:123", nil),
+            ("app.xcall.relay.widget://messages", nil)
+        ]
+        for (link, expected) in messages {
+            precondition(URL(string: link).flatMap(DialLink.messageRecipient(from:)) == expected, link)
+        }
+        print("Dial and message link checks passed (\(cases.count + messages.count) cases).")
     }
 }

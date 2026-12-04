@@ -98,6 +98,10 @@ When the app has a public App Store listing, set `EZCALL_REVIEW_APP_ID` in the e
 - [TelephonyMessagingKit](https://developer.apple.com/documentation/telephonymessagingkit)
 - [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines)
 
-## Optional Default Calling App
+## Default Calling and Messaging on iPhone
 
-On iOS 18.2 or later, give the app’s provisioning profile the Default Calling App entitlement. Set the ezcall app target’s `EZCALL_CALLING_APP_ENTITLEMENTS` build setting to `EzcallDefaultCalling.entitlements`, or pass that setting to `xcodebuild`. On the signed device, choose EasyCall under **Settings → Apps → Default Apps → Calling**. A `tel:` link uses the paired Sender when available. The link failure sheet can send the displayed number to iPhone Phone after the user taps **Use iPhone Phone**. [Apple’s Default Calling App setup](https://developer.apple.com/documentation/callkit/preparing-your-app-to-be-the-default-calling-app)
+On iOS 18.2 or later, open **Settings → Apps → Default Apps** and choose EasyCall under **Calling** and **Messaging**. A `tel:` link calls via the paired Android when available. If Android is unpaired or the connection does not become ready, **Use iPhone Phone** places the displayed number using the iPhone's line. An `im:` link with a phone number opens **New Message** with the recipient filled in. Tap **Send** to send SMS via the paired Android. SMS addressed to the iPhone's own line continues to use its carrier messaging app.
+
+Calls started via a system phone link or directly by CallKit from Phone Recents use the iPhone's CallKit interface. iOS controls whether it shows the call full screen or in the system call indicator. The app still shows any permissions or audio handoff prompts needed before the call starts.
+
+The Release target uses `EzcallDefaultCalling.entitlements` for both roles. When testing a signed Debug build, set `EZCALL_CALLING_APP_ENTITLEMENTS=EzcallDefaultCalling.entitlements`. Verify that the final app signature carries both default-app entitlements and that the app and widget retain their shared App Group. See Apple's [calling setup](https://developer.apple.com/documentation/callkit/preparing-your-app-to-be-the-default-calling-app) and [messaging setup](https://developer.apple.com/documentation/messages/preparing-your-app-to-be-the-default-messaging-app).
