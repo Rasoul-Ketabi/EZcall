@@ -15,7 +15,6 @@ struct RelayStatusWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
                         RelaySignalIndicator(state: context.state, limit: 8)
-                        Text("EasyCall").font(.headline)
                         if let transport = context.state.callTransport {
                             CallTransportIcon(transport: transport)
                                 .font(.caption.weight(.semibold))
@@ -66,14 +65,6 @@ struct RelayStatusWidget: Widget {
         let badge = RelayStatusBadge(state: state)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                badge.connectionIcon.accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("EasyCall")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    badge.connection.font(.subheadline.weight(.semibold))
-                }
-                .accessibilityElement(children: .combine)
                 if let transport = state.callTransport {
                     CallTransportIcon(transport: transport)
                         .font(.caption.weight(.semibold))
@@ -82,33 +73,42 @@ struct RelayStatusWidget: Widget {
                 badge.hotspotIcon.accessibilityHidden(true)
                 badge.compactBattery
             }
-            details(state)
+            details(state, extended: true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
-    private func details(_ state: RelayLiveState) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            if state.showsHotspot {
-                metric("Hotspot", value: switchLabel(state.hotspotEnabled))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    private func details(_ state: RelayLiveState, extended: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                metric("Internet", value: state.internetEnabled)
+                metric("Wi-Fi", value: state.wifiEnabled)
+                metric("Hotspot", value: state.hotspotEnabled)
+                metric("iPhone Bluetooth", value: bluetoothPower(state.bluetooth))
             }
-            metric("Internet", value: switchLabel(state.internetEnabled))
-                .frame(maxWidth: .infinity, alignment: .leading)
-            metric("iPhone Bluetooth", value: switchLabel(bluetoothPower(state.bluetooth)))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if extended, let controls = state.phoneControls {
+                HStack(alignment: .top, spacing: 8) {
+                    if let enabled = controls.bluetoothTethering { metric("Bluetooth tethering", value: enabled) }
+                    if let enabled = controls.airplane { metric("Airplane mode", value: enabled) }
+                    if let enabled = controls.finding { metric("Find phone", value: enabled) }
+                    if let enabled = controls.ringer { metric("Ringer", value: enabled) }
+                }
+            }
         }
     }
 
-    private func metric(_ title: LocalizedStringKey, value: Text) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func metric(_ title: LocalizedStringKey, value: Bool?) -> some View {
+        HStack(spacing: 4) {
+            WidgetStatusDot(value: value)
             Text(title).font(.caption).foregroundStyle(.secondary)
-            value.font(.subheadline.weight(.semibold))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(WidgetStatusDot.label(value))
     }
 
     private func bluetoothPower(_ bluetooth: RelayLiveState.Bluetooth) -> Bool? {
@@ -119,8 +119,23 @@ struct RelayStatusWidget: Widget {
         }
     }
 
-    private func switchLabel(_ enabled: Bool?) -> Text {
-        switch enabled {
+}
+
+struct WidgetStatusDot: View {
+    let value: Bool?
+
+    var body: some View {
+        Circle()
+            .fill(value == true ? Color.green : Color.clear)
+            .overlay {
+                Circle().strokeBorder(value == true ? Color.clear : Color.primary.opacity(value == nil ? 0.22 : 0.56), lineWidth: 1)
+            }
+            .frame(width: 6, height: 6)
+            .accessibilityHidden(true)
+    }
+
+    static func label(_ value: Bool?) -> Text {
+        switch value {
         case true?: Text("On")
         case false?: Text("Off")
         case nil: Text("Unavailable")

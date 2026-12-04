@@ -34,6 +34,7 @@ struct RelayLiveState: Codable, Hashable, Sendable {
     let batteryPercent: Int?
     let internetEnabled: Bool?
     let hotspotEnabled: Bool?
+    let wifiEnabled: Bool?
     let phoneControls: PhoneControls?
     let callTransport: CallTransport?
     private let cellularSignals: [Int?]?
@@ -48,13 +49,14 @@ struct RelayLiveState: Codable, Hashable, Sendable {
     }
 
     init(isConnected: Bool, bluetooth: Bluetooth, batteryPercent: Int?, internetEnabled: Bool?,
-         hotspotEnabled: Bool?, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil,
+         hotspotEnabled: Bool?, wifiEnabled: Bool? = nil, cellularSignals: [Int?]? = nil, phoneControls: PhoneControls? = nil,
          callTransport: CallTransport? = nil) {
         self.isConnected = isConnected
         self.bluetooth = bluetooth
         self.batteryPercent = isConnected ? batteryPercent : nil
         self.internetEnabled = isConnected ? internetEnabled : nil
         self.hotspotEnabled = isConnected ? hotspotEnabled : nil
+        self.wifiEnabled = isConnected ? wifiEnabled : nil
         self.cellularSignals = isConnected ? cellularSignals : nil
         self.phoneControls = isConnected ? phoneControls : nil
         self.callTransport = isConnected ? callTransport : nil
