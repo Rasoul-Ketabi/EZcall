@@ -111,11 +111,11 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         if (state.phoneToolsPending) {
             if (connection != R.string.ez_tools_working) feedback()
         } else state.phoneToolOutcome?.let { feedback(it) }
-        if (state.connected && keypadEntry == null) {
-            heading(R.string.ez_tools_wifi_title)
-            group { wifiSection() }
+        if (!state.connected) return
+        if (status == null) {
+            if (keypadEntry == null) showWifiSection()
+            return
         }
-        if (!state.connected || status == null) return
 
         val lines = status.optJSONArray("lines").objects()
         if (keypadEntry == null) {
@@ -124,9 +124,15 @@ internal class PhoneToolsActivity : AppCompatActivity() {
             group { mobileNetwork(status, lines) }
             heading(R.string.ez_tools_handset)
             group { handset(status) }
+            showWifiSection()
         }
         if (status.optBoolean("phone_allowed")) group(top = 12) { carrierSection(status, lines) }
         else if (keypadEntry != null) group(top = 12) { note(R.drawable.ic_call, R.string.ez_tools_phone_opt_in) }
+    }
+
+    private fun showWifiSection() {
+        heading(R.string.ez_tools_wifi_title)
+        group { wifiSection() }
     }
 
     private fun LinearLayout.wifiSection() {
@@ -143,7 +149,13 @@ internal class PhoneToolsActivity : AppCompatActivity() {
         state.wifiNetworks?.let { networks ->
             if (networks.isEmpty()) note(R.drawable.receiver_wifi, R.string.ez_tools_wifi_empty)
             for (network in networks) {
-                addRow(R.drawable.receiver_wifi, network.ssid, if (network.connected) getString(R.string.r_sender_connected) else null,
+                val detail = when {
+                    network.connected -> R.string.ez_tools_wifi_current
+                    network.networkId != null -> R.string.ez_tools_wifi_saved
+                    network.needsPassword -> R.string.ez_tools_wifi_password
+                    else -> R.string.ez_tools_wifi_open
+                }
+                addRow(R.drawable.receiver_wifi, network.ssid, getString(detail),
                     if (network.connected) null else ({ selectWifi(network) }))
             }
         }

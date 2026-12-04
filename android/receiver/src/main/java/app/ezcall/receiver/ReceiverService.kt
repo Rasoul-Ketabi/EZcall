@@ -135,7 +135,9 @@ internal fun AudioTestLog.audioChecks() = listOf(
     ReceiverTestStep.ECHO_PLAYED in this
 )
 
-internal class CallAction(val id: String, val command: String, val startedAt: Long) {
+internal class CallAction(val id: String, val command: String, val startedAt: Long, val quickEnd: Boolean = false) {
+    fun hides(callID: String, state: String) = quickEnd && id == callID && state == "dialing"
+
     fun accepts(callID: String, state: String) = id == callID &&
         (state == "ended" || (command != "call_end" && state == "active") ||
             (command == "call_dial" && state == "dialing"))
@@ -143,6 +145,14 @@ internal class CallAction(val id: String, val command: String, val startedAt: Lo
 
 internal class ReceiverService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private var widgetStatus: Pair<Int, Boolean?>? = null
+    private val refreshStatusWidget: () -> Unit = {
+        val status = ReceiverStatusWidget.status() to state.senderWifi
+        if (widgetStatus != status) {
+            widgetStatus = status
+            ReceiverStatusWidget.update(this)
+        }
+    }
     private lateinit var vault: ReceiverVault
     private lateinit var key: PairKey
     private var link: BleReceiver? = null
@@ -193,7 +203,8 @@ internal class ReceiverService : Service() {
     var awaitingSystemCall: String? = null
         private set
     fun answeredLocally(id: String) = id in locallyAnswered
-    fun isDialing(id: String) = pendingCallID == id && state.inCall == null && state.connected
+    fun isDialing(id: String) = pendingCallID == id && pendingCall?.command == "call_dial" &&
+        state.inCall == null && state.connected
     private var lastCallAlert: String? = null
     private var snapshot: Snapshot? = null
     private var syncAgain = false
@@ -236,6 +247,8 @@ internal class ReceiverService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        state.listeners.add(refreshStatusWidget)
+        refreshStatusWidget()
         key = PairKey(this)
         vault = ReceiverVault(this)
         state.paired = key.exists()
@@ -317,6 +330,7 @@ internal class ReceiverService : Service() {
         secret?.fill(0)
         if (current === this) current = null
         disconnected()
+        state.listeners.remove(refreshStatusWidget)
         super.onDestroy()
     }
 
@@ -467,9 +481,15 @@ internal class ReceiverService : Service() {
         if ((!state.canControlCurrentCall || call == null ||
             call.control?.let { !it.owned && call.state != "ringing" } == true) && !isDialing(callID)) return
         if (send("call_end", callID)) {
+            val quickEnd = isDialing(callID) || call?.let { it.state == "dialing" && it.control?.incoming != true } == true
             testStep(ReceiverTestStep.END_QUEUED, callID)
             if (audioID == callID || audioID == null && audioIntentID == callID) stopAudio()
-            waitForCall(callID, "call_end", "Ending the call…")
+            if (quickEnd) {
+                if (recovery?.id == callID) finishRecovery()
+                state.managedCalls = state.managedCalls - callID
+                if (state.inCall?.id == callID) state.inCall = state.managedCalls.values.foregroundCall()
+            }
+            waitForCall(callID, "call_end", "Ending the call…", quickEnd)
         } else testStep(ReceiverTestStep.END_FAILED, callID)
     }
 
@@ -1013,6 +1033,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun receiveCall(call: ReceivedCall) {
+        if (pendingCall?.hides(call.id, call.state) == true) return
         val previous = state.inCall
         val priorManaged = state.managedCalls[call.id]
         if (call.control != null && priorManaged == null && call.state != "ended" && state.managedCalls.size >= 8) return
@@ -1224,8 +1245,8 @@ internal class ReceiverService : Service() {
         return saved
     }
 
-    private fun waitForCall(id: String, command: String, detail: String) {
-        val action = CallAction(id, command, SystemClock.elapsedRealtime())
+    private fun waitForCall(id: String, command: String, detail: String, quickEnd: Boolean = false) {
+        val action = CallAction(id, command, SystemClock.elapsedRealtime(), quickEnd)
         pendingCall = action
         state.pendingCall = true
         updateCallPriority()

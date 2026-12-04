@@ -1361,10 +1361,13 @@ internal class RelayService : Service() {
         if (handsetAudioCall == id || endingCall == id) return
         val testCall = simulatedCall?.takeIf { it.id == id }
         if (usingNativeCalls && testCall == null) {
-            if (owner.owns(id, receiver) && pendingDial?.canCancel(id, call, SystemClock.elapsedRealtime()) == true) {
-                canceledNativeDial = pendingDial
+            val dial = pendingDial
+            if (owner.owns(id, receiver) && dial?.canCancel(id, call, SystemClock.elapsedRealtime()) == true) {
+                canceledNativeDial = dial
                 pendingDial = null
                 releaseCallSetupWakeLock()
+                publishCall(Call(id, dial.address, System.currentTimeMillis(), "ended", fromReceiver = true,
+                    sim = dial.sim, direction = "out"), recipient = receiver)
             } else if (controlAllowed(permission.ANSWER_PHONE_CALLS)) {
                 val owned = nativeCalls.receiverOwns(id, receiver)
                 if (!nativeCalls.end(id, receiver)) {

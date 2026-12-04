@@ -55,6 +55,15 @@
             android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
             <intent-filter><action android:name="android.telecom.ConnectionService" /></intent-filter>
         </service>
+        <service android:name=".ReceiverPhoneToolsTile" android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:label="@string/ez_tools_tile" android:icon="@drawable/tools_signal">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <receiver android:name=".ReceiverStatusWidget" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/receiver_status_widget" />
+        </receiver>
         <!-- The location type is only used on Android 10 and 11, before FOREGROUND_SERVICE_LOCATION. -->
         <service android:name=".ReceiverService" android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|location"

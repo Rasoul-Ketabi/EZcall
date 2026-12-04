@@ -1,0 +1,20 @@
+<resources>
+    <string name="ez_tools_wifi_title">Gönderen telefonun Wi-Fi ağı</string>
+    <string name="ez_tools_wifi">Wi-Fi</string>
+    <string name="ez_tools_wifi_setup">Wi-Fi denetimi için Sender uygulamasını güncelleyin ve ağ denetimini ayarlayın.</string>
+    <string name="ez_tools_wifi_scan">Wi-Fi ağlarını tara</string>
+    <string name="ez_tools_wifi_empty">Wi-Fi ağı bulunamadı.</string>
+    <string name="ez_tools_wifi_password">Wi-Fi parolası</string>
+    <string name="ez_tools_wifi_join">Bağlan</string>
+    <string name="ez_tools_wifi_off">Önce gönderen telefonda Wi-Fi özelliğini açın.</string>
+    <string name="ez_tools_wifi_missing">Bu ağ artık kullanılamıyor. Yeniden tarayın.</string>
+    <string name="ez_tools_wifi_password_error">Wi-Fi parolasını kontrol edin.</string>
+    <string name="ez_tools_wifi_join_failed">Gönderen telefon bu ağa bağlanamadı.</string>
+    <string name="ez_tools_wifi_current">Bağlı</string>
+    <string name="ez_tools_wifi_saved">Kayıtlı ağ</string>
+    <string name="ez_tools_wifi_open">Açık ağ</string>
+    <string name="ez_tools_wifi_on_status">Gönderenin Wi-Fi bağlantısı açık</string>
+    <string name="ez_tools_wifi_off_status">Gönderenin Wi-Fi bağlantısı kapalı</string>
+    <string name="ez_tools_tile">EZcall Telefon Araçları</string>
+    <string name="r_status_widget">Durum widget’ı</string>
+</resources>
