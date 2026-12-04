@@ -33,7 +33,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:text="@string/r_wait_sender"
             android:textColor="@color/receiver_widget_ink"
             android:textSize="14sp" />
@@ -45,7 +45,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:gravity="center_vertical"
-        android:maxLines="1"
+        android:maxLines="2"
         android:minHeight="48dp"
         android:text="@string/ez_tools_title"
         android:textColor="@color/receiver_widget_accent"
