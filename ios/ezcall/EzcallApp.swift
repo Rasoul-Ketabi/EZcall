@@ -1,3 +1,4 @@
+import AuthenticationServices
 import AppIntents
 import AVFoundation
 import BackgroundTasks
@@ -226,6 +227,13 @@ struct EzcallApp: App {
 
     private var routedContent: some View {
         appContent
+            .sheet(isPresented: $settings, onDismiss: {
+                phoneToolDestination = nil
+                openDefaultMessageIfReady()
+                openSiriDestinationIfReady()
+            }) {
+                settingsNavigation
+            }
             .onOpenURL(perform: openURL)
             .onContinueUserActivity("INStartCallIntent", perform: redial)
             .onContinueUserActivity("INStartAudioCallIntent", perform: redial)
@@ -448,13 +456,6 @@ struct EzcallApp: App {
                 guard !Task.isCancelled, visibleNewCallCount > 0 else { return }
                 relay.markCallsViewed()
             }
-            .sheet(isPresented: $settings, onDismiss: {
-                phoneToolDestination = nil
-                openDefaultMessageIfReady()
-                openSiriDestinationIfReady()
-            }) {
-                settingsNavigation
-            }
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
                 NavigationStack {
                     NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
@@ -492,10 +493,7 @@ struct EzcallApp: App {
 
     @ToolbarContentBuilder private var settingsMenu: some ToolbarContent {
         ToolbarItem(placement: .navigationBarTrailing) {
-            Menu {
-                EzcallLanguagePicker()
-                EzcallAppearancePicker()
-            } label: {
+            Button(action: openSettings) {
                 Label("Settings", systemImage: "gearshape")
             }
         }
@@ -717,7 +715,6 @@ private extension View {
 
 @MainActor
 private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
-    private let privacyTag = 824_012
     private var callWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
     private var requestedCall: (id: UUID, relay: RelayController, minimize: (UUID) -> Void)?
@@ -780,8 +777,6 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         EzcallSiriShortcuts.updateAppShortcutParameters()
         NotificationCenter.default.addObserver(self, selector: #selector(refreshSiriContacts(_:)),
                                                name: .CNContactStoreDidChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(coverScene(_:)),
-                                               name: UIScene.willDeactivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealScene(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
         return true
@@ -826,41 +821,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         }
     }
 
-    @objc private func coverScene(_ notification: Notification) {
-        guard let scene = notification.object as? UIWindowScene else { return }
-        for window in scene.windows where (window.isKeyWindow || window === previousKeyWindow) && window.viewWithTag(privacyTag) == nil {
-            let cover = UIView(frame: window.bounds)
-            cover.tag = privacyTag
-            cover.backgroundColor = .systemBackground
-            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            cover.accessibilityViewIsModal = true
-            let logo = UIImageView(image: UIImage(named: "CallProviderIcon")?.withRenderingMode(.alwaysTemplate))
-            logo.tintColor = .label
-            logo.contentMode = .scaleAspectFit
-            let title = UILabel()
-            title.text = "EasyCall"
-            title.textColor = .label
-            title.font = .preferredFont(forTextStyle: .title2)
-            title.adjustsFontForContentSizeCategory = true
-            let preview = UIStackView(arrangedSubviews: [logo, title])
-            preview.axis = .vertical
-            preview.alignment = .center
-            preview.spacing = 12
-            preview.translatesAutoresizingMaskIntoConstraints = false
-            cover.addSubview(preview)
-            NSLayoutConstraint.activate([
-                preview.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
-                preview.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
-                logo.widthAnchor.constraint(equalToConstant: 48),
-                logo.heightAnchor.constraint(equalTo: logo.widthAnchor)
-            ])
-            window.addSubview(cover)
-        }
-    }
-
     @objc private func revealScene(_ notification: Notification) {
-        guard let scene = notification.object as? UIWindowScene else { return }
-        for window in scene.windows { window.viewWithTag(privacyTag)?.removeFromSuperview() }
         updateCallWindow()
     }
 }
@@ -1638,7 +1599,7 @@ private struct KeypadView: View {
         let prefix = typed.hasPrefix("00") ? String(typed.dropFirst(2)) : typed
         let localPrefix = !international && typed.hasPrefix("0") ? String(typed.dropFirst()) : nil
         var seen = Set<String>()
-        return (phoneContacts + relay.data.visibleContacts).flatMap { contact in
+        return relay.data.contactsIncludingDeviceSuggestions(phoneContacts).flatMap { contact in
             Set(contact.numbers).sorted().compactMap { address in
                 let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
                 let body = trimmed.hasPrefix("+") ? trimmed.dropFirst() : trimmed[...]
@@ -1882,7 +1843,7 @@ private struct ContactsView: View {
         self._search = search
     }
 
-    private var contacts: [RelayContact] { phoneContacts + relay.data.visibleContacts }
+    private var contacts: [RelayContact] { relay.data.contactsIncludingDeviceSuggestions(phoneContacts) }
     private var query: String { searchesCalls ? search : contactsSearch }
     private func isFavorite(_ contact: RelayContact) -> Bool {
         !contact.id.hasPrefix("iphone:") && relay.data.isFavorite(contact)
@@ -2086,6 +2047,8 @@ private struct RelaySettings: View {
     @Environment(\.openURL) private var openURL
     @State private var confirmForget = false
     @State private var showLiveStatusError = false
+    @State private var importingDeviceContacts = false
+    @State private var importResult: Bool?
 
     var body: some View {
         Form {
@@ -2367,6 +2330,9 @@ private struct RelaySettings: View {
                 } label: {
                     Label("iPhone Contacts", systemImage: "person.crop.circle")
                 }
+                Button { importingDeviceContacts = true } label: {
+                    Label("Import Contacts to EasyCall", systemImage: "person.crop.circle.badge.plus")
+                }
                 Button {
                     if INPreferences.siriAuthorizationStatus() == .notDetermined {
                         INPreferences.requestSiriAuthorization { _ in }
@@ -2377,9 +2343,27 @@ private struct RelaySettings: View {
                     Label("Siri Calling", systemImage: "waveform")
                 }
             }
+            if #available(iOS 18.0, *) {
+                Section {
+                    PasscodeAutoFillPermission(relay: relay)
+                } footer: {
+                    Text("Suggest recent SMS codes from the linked Android.")
+                }
+            }
         }
         .navigationTitle("Permissions")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $importingDeviceContacts) {
+            ContactImportPicker { contacts in
+                importingDeviceContacts = false
+                if !contacts.isEmpty { importResult = relay.importDeviceContacts(contacts) }
+            }
+        }
+        .alert(importResult == true ? LocalizedStringKey("Contacts Imported") :
+               LocalizedStringKey("Couldn’t save the contact change. Try again."),
+               isPresented: Binding(get: { importResult != nil }, set: { if !$0 { importResult = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func settingsLabel(_ title: LocalizedStringKey, systemImage: String) -> some View {
@@ -2398,6 +2382,40 @@ private struct RelaySettings: View {
 
     private func openNotificationSettings() {
         if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct PasscodeAutoFillPermission: View {
+    @ObservedObject var relay: RelayController
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var enabled = false
+    @State private var requesting = false
+
+    var body: some View {
+        Button {
+            Task {
+                requesting = true
+                defer { requesting = false }
+                if enabled {
+                    ASSettingsHelper.openCredentialProviderAppSettings(completionHandler: nil)
+                } else {
+                    enabled = await ASSettingsHelper.requestToTurnOnCredentialProviderExtension()
+                    if enabled { relay.refreshPasscodes() }
+                }
+            }
+        } label: {
+            LabeledContent {
+                Text(enabled ? "On" : "Off")
+            } label: {
+                Label("SMS Code AutoFill", systemImage: "number.square")
+            }
+        }
+        .disabled(requesting)
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            enabled = await ASCredentialIdentityStore.shared.state().isEnabled
+        }
     }
 }
 

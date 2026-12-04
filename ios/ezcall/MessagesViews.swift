@@ -748,7 +748,8 @@ struct ContactNumberPicker: View {
     @State private var phoneContacts: [RelayContact] = []
 
     var body: some View {
-        let visible = (phoneContacts + contacts).filter(matches)
+        let imported = Set(contacts.map(\.id))
+        let visible = (phoneContacts.filter { !imported.contains(RelayData.keptIDPrefix + $0.id) } + contacts).filter(matches)
         List {
             if !canReadPhoneContacts {
                 Button("iPhone Contacts", action: openPhoneContacts)

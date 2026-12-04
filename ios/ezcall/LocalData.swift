@@ -127,6 +127,30 @@ struct RelayData: Codable {
     private(set) var keptCalls: [RelayCall]? = nil
     private(set) var keptContacts: [RelayContact]? = nil
     private(set) var keptMessageIDs: Set<String>? = nil
+    private static let deviceContactPrefix = keptIDPrefix + "iphone:"
+
+    var hasDeviceContacts: Bool {
+        keptContacts?.contains { $0.id.hasPrefix(Self.deviceContactPrefix) } == true
+    }
+
+    mutating func importDeviceContacts(_ contacts: [RelayContact]) {
+        var entries = Dictionary(uniqueKeysWithValues: (keptContacts ?? []).map { ($0.id, $0) })
+        for contact in contacts where contact.id.hasPrefix("iphone:") {
+            let id = Self.keptIDPrefix + contact.id
+            entries[id] = RelayContact(id: id, name: contact.name, numbers: contact.numbers)
+        }
+        keptContacts = Array(entries.values)
+    }
+
+    func deviceContactsOnly() -> RelayData {
+        let local = (keptContacts ?? []).filter { $0.id.hasPrefix(Self.deviceContactPrefix) }
+        return RelayData(favoriteContacts: favoriteContacts?.intersection(local.map(\.favoriteKey)), keptContacts: local)
+    }
+
+    func contactsIncludingDeviceSuggestions(_ suggestions: [RelayContact]) -> [RelayContact] {
+        let imported = Set((keptContacts ?? []).map(\.id))
+        return suggestions.filter { !imported.contains(Self.keptIDPrefix + $0.id) } + visibleContacts
+    }
 
     var visibleContacts: [RelayContact] {
         guard let keptContacts, !keptContacts.isEmpty else { return contacts }

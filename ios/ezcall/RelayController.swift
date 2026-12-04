@@ -1,3 +1,4 @@
+import AuthenticationServices
 import UniformTypeIdentifiers
 import ActivityKit
 import CallKit
@@ -278,8 +279,12 @@ final class RelayController: NSObject, ObservableObject {
                 oldValue.messages != data.messages || oldValue.smsLocal?.blocked != data.smsLocal?.blocked {
                 publishWidgetHistory()
             }
+            if oldValue.messages != data.messages || oldValue.smsLocal?.blocked != data.smsLocal?.blocked {
+                refreshPasscodes()
+            }
         }
     }
+    private var passcodeRefresh: Task<Void, Never>?
     private(set) var widgetActivity = WidgetConnection.ActivityCounts()
     private var allowsWidgetPreviews: Bool?
     struct PhoneCall {
@@ -487,6 +492,7 @@ final class RelayController: NSObject, ObservableObject {
         protectedDataBecameAvailable()
         refreshAlerts()
         refreshLiveStatus()
+        refreshPasscodes()
         microphone = RelayMicrophonePermission.current
         if let recoveryDeadline, ContinuousClock.now >= recoveryDeadline { expireCallRecovery() }
         if peripheral?.state == .disconnected {
@@ -717,14 +723,79 @@ final class RelayController: NSObject, ObservableObject {
     var hasLocalInbox: Bool { inboxKey != nil }
     private var dataKey: Data? { inboxKey ?? pairing?.cacheKey }
 
+    func importDeviceContacts(_ contacts: [RelayContact]) -> Bool {
+        guard vaultRead else { return false }
+        var next = data
+        next.importDeviceContacts(contacts)
+        let key = dataKey ?? SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        do {
+            try LocalVault.keepInboxKey(key)
+            try LocalVault.saveData(next, using: key)
+            inboxKey = key
+            data = next
+            indexContacts()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func refreshPasscodes() {
+        guard #available(iOS 18.0, *) else { return }
+        passcodeRefresh?.cancel()
+        if !isPaired || sharing?.texts == false { try? RelayPasscodeStore.write([]) }
+        passcodeRefresh = Task { @MainActor [weak self] in
+            let store = ASCredentialIdentityStore.shared
+            let state = await store.state()
+            guard let self, !Task.isCancelled else { return }
+            let now = Date()
+            var codes: [RelayPasscode] = []
+            if state.isEnabled, self.isPaired, self.sharing?.texts != false {
+                let cutoff = now.addingTimeInterval(-RelayPasscode.lifetime)
+                for message in self.data.messages.prefix(while: { $0.timestamp > cutoff }) {
+                    guard message.direction == "in", self.data.keptMessageIDs?.contains(message.id) != true,
+                          !self.isWidgetMessageBlocked(message.address),
+                          let code = RelayPasscode(id: message.id, sender: self.name(for: message.address),
+                              body: message.body, plainCode: SMSCode.extract(message.body),
+                              receivedAt: message.timestamp, now: now)
+                    else { continue }
+                    codes.append(code)
+                    if codes.count == 12 { break }
+                }
+            }
+            do {
+                try RelayPasscodeStore.write(codes)
+            } catch {
+                codes = []
+            }
+            guard state.isEnabled else { return }
+            let identities: [any ASCredentialIdentity] = codes.compactMap { code -> ASOneTimeCodeCredentialIdentity? in
+                guard let domain = code.domain else { return nil }
+                return ASOneTimeCodeCredentialIdentity(
+                    serviceIdentifier: ASCredentialServiceIdentifier(identifier: domain, type: .domain),
+                    label: code.sender, recordIdentifier: code.id)
+            }
+            store.replaceCredentialIdentities(identities, completion: nil)
+            if let expiry = codes.map(\.expiresAt).min() {
+                do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) }
+                catch { return }
+                self.refreshPasscodes()
+            }
+        }
+    }
+
     func forgetPhone(keepingData: Bool = false, acknowledging id: String? = nil) {
         if id == nil { stopBluetooth() }
         do {
-            let keepInbox = keepingData || (id != nil && hasLocalInbox)
+            let keepInbox = keepingData || data.hasDeviceContacts || (id != nil && hasLocalInbox)
             let next: RelayData
             if keepInbox {
                 guard let key = dataKey else { throw LocalVault.Failure.corrupt }
-                next = keepingData ? data.keepingHistory() : data.withoutSenderData()
+                if keepingData {
+                    next = data.keepingHistory()
+                } else {
+                    next = id != nil ? data.withoutSenderData() : data.deviceContactsOnly()
+                }
                 try LocalVault.keepInboxKey(key)
                 inboxKey = key
                 try LocalVault.saveData(next, using: key)
@@ -737,6 +808,7 @@ final class RelayController: NSObject, ObservableObject {
             try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
             isPaired = false
+            refreshPasscodes()
             sharesContacts = false
             ContactCopies.shared.stop()
             connectionPaused = false
@@ -3107,6 +3179,7 @@ final class RelayController: NSObject, ObservableObject {
         removeSMSNotifications(for: data.messages)
         openedSMSNotifications.removeAll()
         data.clearSMS()
+        refreshPasscodes()
         persist()
     }
 

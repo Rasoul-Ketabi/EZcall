@@ -126,6 +126,28 @@ struct WireCheck {
         data.favoriteContacts = [contact.favoriteKey]
         data.smsLocal = SMSLocal(overrides: [message.id: false], pending: [message.id], mirrorRead: true)
         data.smsCursor = "1:1"
+        let phoneContact = RelayContact(id: "iphone:local", name: "On this iPhone", numbers: ["3"])
+        var importedFromPhone = data
+        importedFromPhone.importDeviceContacts([phoneContact, phoneContact])
+        let localOnly = importedFromPhone.deviceContactsOnly()
+        try check(localOnly.visibleContacts.map(\.name) == [phoneContact.name] && localOnly.messages.isEmpty,
+                  "Importing a phone contact is idempotent and keeps it when Sender data is removed")
+        try check(localOnly.contactsIncludingDeviceSuggestions([phoneContact]).count == 1,
+                  "A saved phone contact does not duplicate the live suggestion")
+
+        let now = Date(timeIntervalSince1970: 1_000)
+        let boundCode = RelayPasscode(id: "bound", sender: "Sender", body: "Code 123456\n@Example.com #123456",
+                                      plainCode: nil, receivedAt: now, now: now)
+        try check(boundCode?.code == "123456" && boundCode?.domain == "example.com",
+                  "Only the explicit SMS domain is eligible for a direct suggestion")
+        let plain = RelayPasscode(id: "plain", sender: "Sender", body: "Code 123456",
+                                  plainCode: "123456", receivedAt: now, now: now)
+        try check(plain?.code == "123456" && plain?.domain == nil,
+                  "An unbound code is available only in the picker")
+        try check(RelayPasscode(id: "old", sender: "Sender", body: "Code 123456", plainCode: "123456",
+                                receivedAt: now.addingTimeInterval(-RelayPasscode.lifetime), now: now) == nil,
+                  "Old synced codes cannot be offered to AutoFill")
+
         let kept = data.keepingHistory().keepingHistory()
         let keptInbox = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(kept))
         try check(keptInbox.messages == [message] && keptInbox.visibleContacts.map(\.name) == [contact.name] &&
