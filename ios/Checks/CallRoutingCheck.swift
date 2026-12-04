@@ -172,12 +172,15 @@ expectOrder(openSiri, "case .search(let name):", "contactQuery = name")
 
 let networkControl = method(relay, "func setSenderNetworkFromControl(")
 expectOrder(networkControl, "let target = enabled ?? !current", "requestSenderNetwork(setting, enabled: target)")
-expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)", "setting.value(in: senderStatus) == target")
+expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)",
+            "waitForSenderControl(target) { setting.value(in: senderStatus) }")
 let phoneControl = method(relay, "func setPhoneToolFromControl(")
 expectOrder(phoneControl, "if tool == .hotspot", "setSenderNetworkFromControl(.hotspot, enabled: requestedValue)")
 expectOrder(phoneControl, "try await prepareSenderControl", "let enabled = requestedValue ?? !current")
 expectOrder(phoneControl, "let enabled = requestedValue ?? !current", "usePhoneTool(command)")
-expectOrder(phoneControl, "usePhoneTool(command)", "guard tool.switchValue(in: liveStatusState) == enabled")
+expectOrder(phoneControl, "usePhoneTool(command)", "waitForSenderControl(enabled) { tool.switchValue(in: liveStatusState) }")
+expectOrder(method(relay, "func waitForSenderControl("), "while status == .connected, value() != enabled",
+            "guard value() == enabled")
 let phoneIntents = try String(contentsOfFile: "ios/ezcallWidgets/SetEasyCallHotspotIntent.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
 let homePhoneControl = method(phoneIntents, "struct SetWidgetPhoneToolIntent: LiveActivityIntent", at: "")
