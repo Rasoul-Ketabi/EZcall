@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_permissions">الأذونات</string>
+    <string name="r_import_device_contacts">استيراد جهات اتصال الجهاز</string>
+    <string name="r_import_contacts">استيراد</string>
+    <string name="r_device_contacts_imported">تم استيراد جهات الاتصال إلى EasyCall</string>
+    <string name="r_no_device_contacts">لم يتم العثور على جهات اتصال</string>
+    <string name="r_device_contacts_permission">اسمح بالوصول إلى جهات الاتصال في إعدادات أندرويد.</string>
+    <string name="r_remove_device_contact">إزالة جهة الاتصال من EasyCall</string>
+    <string name="r_sms_autofill">تعبئة رمز الرسالة تلقائيًا</string>
+    <string name="r_sms_autofill_detail">يقترح الرموز الأخيرة من الهاتف المرسل المرتبط.</string>
+    <string name="r_sms_autofill_use">استخدام رمز %1$s من EasyCall</string>
+</resources>

@@ -98,8 +98,10 @@ internal data class ReceiverData(
     val favoriteContacts: Set<String> = emptySet(),
     val importedCalls: List<ReceivedCall> = emptyList(),
     val smsImportComplete: Boolean = false,
-    val callHistoryVersion: String? = null
+    val callHistoryVersion: String? = null,
+    val deviceContacts: List<ReceivedContact> = emptyList(),
 ) {
+    val directory: List<ReceivedContact> get() = contacts + deviceContacts
     val recentCalls: List<ReceivedCall> by lazy {
         val remaining = calls.toMutableList()
         for (history in importedCalls) {
@@ -123,7 +125,8 @@ internal data class ReceiverData(
                 smsImportComplete = false)
         }
         if (contacts == false) {
-            retained = retained.copy(contacts = emptyList(), contactsVersion = null, favoriteContacts = emptySet())
+            retained = retained.copy(contacts = emptyList(), contactsVersion = null,
+                favoriteContacts = favoriteContacts.intersect(deviceContacts.map { it.favoriteKey }.toSet()))
         }
         return retained
     }
@@ -135,7 +138,7 @@ internal data class ReceiverData(
 
     private val contactNames by lazy {
         buildMap {
-            for (contact in contacts) if (contact.name.isNotBlank()) {
+            for (contact in directory) if (contact.name.isNotBlank()) {
                 for (number in contact.numbers) putIfAbsent(conversationKey(number, country), contact.name)
             }
         }
@@ -189,7 +192,7 @@ private fun JSONObject.digest(field: String) = (opt(field) as? String)?.takeIf {
 internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> =
     (0 until minOf(limit, length())).mapNotNull { optJSONObject(it)?.let(parse) }
 
-internal class ReceiverVault(context: Context) {
+internal class ReceiverVault(private val context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
     private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
 
@@ -206,15 +209,16 @@ internal class ReceiverVault(context: Context) {
             value.optJSONArray("favoriteContacts")?.let { favorites ->
                 (0 until minOf(favorites.length(), 5_000)).mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
             }.orEmpty(), value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
-            value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
+            value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String,
+            DeviceContactsStore(context).loadOrEmpty()
         )
     } catch (_: java.io.FileNotFoundException) {
         // A missing file is a new installation. A present but inaccessible file must survive.
         unreadable = file.baseFile.exists()
-        ReceiverData()
+        ReceiverData(deviceContacts = DeviceContactsStore(context).loadOrEmpty())
     } catch (_: Exception) {
         unreadable = true
-        ReceiverData()
+        ReceiverData(deviceContacts = DeviceContactsStore(context).loadOrEmpty())
     }
 
     private fun storedCalls(calls: List<ReceivedCall>) = JSONArray(calls.map {

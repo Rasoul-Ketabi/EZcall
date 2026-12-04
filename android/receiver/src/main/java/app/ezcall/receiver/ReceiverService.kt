@@ -252,7 +252,7 @@ internal class ReceiverService : Service() {
         key = PairKey(this)
         vault = ReceiverVault(this)
         state.paired = key.exists()
-        state.data = if (state.paired) vault.load() else ReceiverData()
+        state.data = if (state.paired) vault.load() else ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
         pendingSmsID = if (state.paired) vault.pendingSms() else null
         pendingSmsRecoverable = pendingSmsID != null
         state.pendingSms = pendingSmsRecoverable
@@ -345,7 +345,7 @@ internal class ReceiverService : Service() {
         enrolling = false
         state.paired = false
         state.audioTest = null
-        state.data = ReceiverData()
+        state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
         state.attempts = emptyList()
         clearSmsAlerts()
         alerts.cancel(CALL_ALERT)
@@ -725,7 +725,7 @@ internal class ReceiverService : Service() {
 
     fun favoriteContact(contact: ReceivedContact): Boolean {
         val data = state.data
-        if (!data.contacts.contains(contact) || sharing?.second == false) return false
+        if (contact !in data.directory || (contact !in data.deviceContacts && sharing?.second == false)) return false
         val key = contact.favoriteKey
         return updateData(data.copy(favoriteContacts = if (key in data.favoriteContacts)
             data.favoriteContacts - key else data.favoriteContacts + key))
@@ -1020,7 +1020,7 @@ internal class ReceiverService : Service() {
                 RelayConnectionService.unregister(this)
                 state.paired = false
                 state.audioTest = null
-                state.data = ReceiverData()
+                state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
                 state.attempts = emptyList()
                 stopAudio()
                 clearSmsAlerts()
@@ -1167,7 +1167,7 @@ internal class ReceiverService : Service() {
                 calls.forEach { stage.calls[it.id] = it }
             }
             "contacts_batch" -> if (stage.begun) packet.getJSONArray("items").read(5_000, JSONObject::contact).forEach {
-                if (stage.contacts.size < 5_000) stage.contacts[it.id] = it
+                if (stage.contacts.size < 5_000 && !it.id.startsWith(DEVICE_CONTACT_PREFIX)) stage.contacts[it.id] = it
             }
             "sync_end" -> if (stage.begun) {
                 val smsAllowed = sharing?.first != false
@@ -1209,7 +1209,7 @@ internal class ReceiverService : Service() {
                 if (sharing?.second != false && (stage.cursor == null || version != null)) {
                     val contacts = stage.contacts.values.sortedBy { it.name.lowercase() }
                     data = data.copy(contacts = contacts, contactsVersion = version,
-                        favoriteContacts = retainContactFavorites(data.contacts, contacts, data.favoriteContacts))
+                        favoriteContacts = retainContactFavorites(data.directory, contacts + data.deviceContacts, data.favoriteContacts))
                 }
                 val callVersion = packet.opt("callHistoryVersion") as? String
                 if (packet.has("callHistoryVersion") && callVersion?.matches(Regex("[a-f0-9]{64}")) != true) {

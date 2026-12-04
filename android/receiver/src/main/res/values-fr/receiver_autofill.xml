@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_permissions">Autorisations</string>
+    <string name="r_import_device_contacts">Importer les contacts de l’appareil</string>
+    <string name="r_import_contacts">Importer</string>
+    <string name="r_device_contacts_imported">Contacts importés dans EasyCall</string>
+    <string name="r_no_device_contacts">Aucun contact trouvé</string>
+    <string name="r_device_contacts_permission">Autorisez l’accès aux contacts dans les paramètres Android.</string>
+    <string name="r_remove_device_contact">Supprimer le contact d’EasyCall</string>
+    <string name="r_sms_autofill">Remplissage des codes SMS</string>
+    <string name="r_sms_autofill_detail">Suggère les codes récents du téléphone associé.</string>
+    <string name="r_sms_autofill_use">Utiliser le code de %1$s dans EasyCall</string>
+</resources>

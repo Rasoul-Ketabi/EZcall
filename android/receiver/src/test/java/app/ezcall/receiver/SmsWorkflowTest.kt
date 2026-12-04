@@ -31,6 +31,27 @@ class SmsWorkflowTest {
         assertNull(smsCode("Verification code: ABC482013"))
     }
 
+    @Test fun autofillUsesOnlyFreshIncomingCodesAndKeepsDomainBinding() {
+        val now = 1_000_000L
+        val sms = ReceivedSms("otp", "1313", "Code 482013\n@Example.com #482013", now, "in")
+        assertEquals(RelayOtp("482013", "example.com"), relayOtp(sms, now))
+        assertEquals(RelayOtp("482013", null), relayOtp(sms.copy(body = "کد ورود: ۴۸۲۰۱۳"), now))
+        assertNull(relayOtp(sms.copy(date = now - 180_000), now))
+        assertNull(relayOtp(sms.copy(direction = "out"), now))
+        assertNull(relayOtp(sms.copy(body = sms.body + " %other.example"), now))
+    }
+
+    @Test fun deviceContactsStayInDirectoryWhenSenderRevokesSharing() {
+        val local = ReceivedContact("device:local", "Local person", listOf("1234567"))
+        val sender = ReceivedContact("sender", "Sender person", listOf("7654321"))
+        val data = ReceiverData(contacts = listOf(sender), deviceContacts = listOf(local),
+            favoriteContacts = setOf(local.favoriteKey, sender.favoriteKey))
+        val revoked = data.retainSharedData(texts = null, contacts = false)
+        assertEquals(listOf(local), revoked.directory)
+        assertEquals("Local person", revoked.name("1234567", "Unknown"))
+        assertEquals(setOf(local.favoriteKey), revoked.favoriteContacts)
+    }
+
     @Test fun localDeletionSurvivesLegacyAndPagedSync() {
         val old = ReceivedSms("old", "1234567", "old text", 1, "in")
         val kept = old.copy(id = "kept", date = 2)
