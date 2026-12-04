@@ -1276,9 +1276,10 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func phoneCallEnded(_ id: UUID) {
-        systemCallUIIDs.remove(id)
         // CallKit can end its presentation while the Android SIM call is still live.
-        guard phoneCall?.id == id, outgoingDial?.id != id else { return }
+        guard outgoingDial?.id != id else { return }
+        systemCallUIIDs.remove(id)
+        guard phoneCall?.id == id else { return }
         phoneCall = nil
         let callID = id.uuidString.lowercased()
         if activeCall?.id == callID, activeCall?.call_control == false { return }

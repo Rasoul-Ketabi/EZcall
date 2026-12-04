@@ -184,7 +184,9 @@ struct EzcallApp: App {
             } message: {
                 Text([ezText(redialError), defaultCallNumber].compactMap { $0 }.joined(separator: "\n"))
             }
-            .alert("Use Messages for Email Addresses", isPresented: Binding(
+            .alert(messageFallbackRecipient?.contains("@") == true
+                   ? LocalizedStringKey("Use Messages for Email Addresses")
+                   : LocalizedStringKey("Link Your Android to Send SMS"), isPresented: Binding(
                 get: { messageFallbackRecipient != nil },
                 set: { if !$0 { messageFallbackRecipient = nil } }
             ), presenting: messageFallbackRecipient) { recipient in
@@ -381,12 +383,11 @@ struct EzcallApp: App {
             settings = false
             return
         }
-        if recipient.contains("@") {
+        if recipient.contains("@") || !relay.isPaired || !setupComplete {
             pendingDefaultMessage = nil
             messageFallbackRecipient = recipient
             return
         }
-        guard relay.isPaired, setupComplete else { return }
         pendingDefaultMessage = nil
         if let id = relay.phoneCall?.id { minimizedCall = id }
         composeRecipient = recipient
