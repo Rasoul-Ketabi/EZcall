@@ -213,7 +213,7 @@ for control in [homePhoneControl, hotspotControl, controlCenterSwitch] {
     expect(control, "IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication")
 }
 expect(hotspotControl, "RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)")
-expectOrder(homePhoneControl, "PhoneToolDestination.standaloneSwitches.contains(destination)",
+expectOrder(homePhoneControl, "PhoneToolDestination.homeWidgetSwitches + PhoneToolDestination.quickWidgetSwitches",
             "try await RelayController.shared.applyWidgetPhoneTool(destination, enabled: enabled, pairingID: pairingID)")
 let widgetPhoneAction = method(relay, "func applyWidgetPhoneTool(")
 expectOrder(widgetPhoneAction, "defer { publishRelayStatus() }",
@@ -226,6 +226,9 @@ let widgets = try String(contentsOfFile: "ios/ezcallWidgets/EzcallWidgets.swift"
 let widgetSwitch = method(widgets, "private func phoneTool(")
 expectOrder(widgetSwitch, "if #available(iOS 17, *), let pairingID = entry.snapshot?.pairingID {",
             "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID))")
+let quickWidgetSwitch = method(widgets, "private func control(_ tool:")
+expectOrder(quickWidgetSwitch, "if let value, let pairingID = snapshot?.pairingID",
+            "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: !value, pairingID: pairingID))")
 expectOrder(method(widgets, "private var widgetTapURL:"), "preview(for: .messages)", "return singleShortcut.map(destination)?.url")
 expect(method(widgets, "private func statusLink("), "Link(destination: WidgetDestination.status.url)")
 let historyIntent = method(phoneIntents, "struct OpenWidgetHistoryIntent: AppIntent", at: "")

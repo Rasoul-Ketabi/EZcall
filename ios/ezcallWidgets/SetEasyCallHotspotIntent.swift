@@ -38,7 +38,8 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     private func apply() async throws {
         let unavailable = SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         guard let destination = PhoneToolDestination(rawValue: tool),
-              PhoneToolDestination.standaloneSwitches.contains(destination) else { throw unavailable }
+              (PhoneToolDestination.homeWidgetSwitches + PhoneToolDestination.quickWidgetSwitches)
+                .contains(destination) else { throw unavailable }
 
         #if EZCALL_WIDGET
         throw unavailable
@@ -51,7 +52,7 @@ struct SetWidgetPhoneToolIntent: LiveActivityIntent {
 // The app process owns the Bluetooth session and updates the relay Live Activity.
 @available(iOS 18, *)
 struct SetEasyCallHotspotIntent: SetValueIntent, LiveActivityIntent {
-    static let title: LocalizedStringResource = "EasyCall Hotspot"
+    static let title: LocalizedStringResource = "Hotspot"
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
     @available(iOS 26, *) static var supportedModes: IntentModes { .background }
