@@ -237,7 +237,7 @@ private struct LegacyEzcallWidgets: Widget {
 
 private extension WidgetConfiguration {
     func callsMessagesWidget() -> some WidgetConfiguration {
-        configurationDisplayName("Calls & Messages")
+        configurationDisplayName("Status Widget")
             .description("See EasyCall status and open Calls or Messages.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
     }
