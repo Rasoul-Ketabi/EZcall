@@ -45,6 +45,32 @@ enum LiveStatusCheck {
         let snapshot = WidgetConnection.Snapshot(status: connected, activity: .init(unreadMessages: 3, newCalls: 2))
         let reloaded = try WidgetConnection.Snapshot.decode(JSONEncoder().encode(snapshot))
         precondition(reloaded == snapshot && !snapshot.needsWidgetReload(since: reloaded))
+        var pairedSnapshot = snapshot
+        pairedSnapshot.pairingID = "paired-android"
+        pairedSnapshot.lastPhoneValues = ["hotspot": true]
+        precondition(pairedSnapshot.needsWidgetReload(since: snapshot))
+        let packedSnapshot = try WidgetConnection.Snapshot.decode(JSONEncoder().encode(pairedSnapshot))
+        precondition(packedSnapshot == pairedSnapshot)
+
+        var queue = WidgetConnection.PhoneRequests(pairingID: "paired-android")
+        queue.enqueue("hotspot", enabled: true)
+        let first = queue.requests["hotspot"]!
+        queue.enqueue("hotspot", enabled: true)
+        precondition(queue.requests["hotspot"] == first)
+        queue.enqueue("ringer", enabled: true)
+        queue.enqueue("hotspot", enabled: false)
+        let replacement = queue.requests["hotspot"]!
+        queue.finish("hotspot", request: first, failed: false)
+        precondition(queue.requests["hotspot"] == replacement && !replacement.enabled)
+        let saved = try JSONDecoder().decode(WidgetConnection.PhoneRequests.self, from: JSONEncoder().encode(queue))
+        precondition(saved == queue && saved.pairingID == pairedSnapshot.pairingID)
+        queue.finish("hotspot", request: replacement, failed: true)
+        precondition(queue.requests["hotspot"]?.failed == true)
+        queue.enqueue("hotspot", enabled: false)
+        let retry = queue.requests["hotspot"]!
+        precondition(!retry.failed && retry.id != replacement.id)
+        queue.finish("hotspot", request: retry, failed: false)
+        precondition(queue.requests["hotspot"] == nil && queue.requests["ringer"]?.enabled == true)
         precondition(snapshot.needsWidgetReload(since: .init(status: connected)))
         let weakerSignal = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
                                           internetEnabled: false, hotspotEnabled: true,

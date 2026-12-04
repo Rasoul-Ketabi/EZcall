@@ -1,5 +1,7 @@
 import Foundation
 #if os(iOS)
+import CoreFoundation
+import Darwin
 import UserNotifications
 import WidgetKit
 #endif
@@ -16,6 +18,8 @@ enum WidgetConnection {
     struct Snapshot: Codable, Equatable, Sendable {
         let status: RelayLiveState
         var activity = ActivityCounts()
+        var pairingID: String?
+        var lastPhoneValues: [String: Bool]?
 
         static func decode(_ data: Data) throws -> Self {
             let decoder = JSONDecoder()
@@ -30,7 +34,33 @@ enum WidgetConnection {
             previous?.status.internetEnabled != status.internetEnabled ||
             previous?.status.signalLevels != status.signalLevels ||
             previous?.status.phoneControls != status.phoneControls ||
-            previous?.activity != activity
+            previous?.activity != activity ||
+            previous?.pairingID != pairingID
+        }
+    }
+
+    struct PhoneRequests: Codable, Equatable, Sendable {
+        struct Request: Codable, Equatable, Sendable {
+            var id = UUID()
+            let enabled: Bool
+            var failed = false
+        }
+
+        let pairingID: String
+        private(set) var requests = [String: Request]()
+
+        mutating func enqueue(_ tool: String, enabled: Bool) {
+            guard requests[tool]?.failed != false || requests[tool]?.enabled != enabled else { return }
+            requests[tool] = Request(enabled: enabled)
+        }
+
+        mutating func finish(_ tool: String, request: Request, failed: Bool) {
+            guard requests[tool]?.id == request.id else { return }
+            if failed {
+                requests[tool]?.failed = true
+            } else {
+                requests.removeValue(forKey: tool)
+            }
         }
     }
 
@@ -129,6 +159,8 @@ enum WidgetConnection {
     }()
     private static let snapshotFile = container?.appendingPathComponent("relay-status.json")
     private static let historyFile = container?.appendingPathComponent("widget-history.json")
+    private static let phoneRequestsFile = container?.appendingPathComponent("widget-phone-requests.json")
+    static let phoneRequestsChanged = CFNotificationName("app.xcall.widget.phoneRequests" as CFString)
 
     static var snapshot: RelayLiveState? { current?.status }
 
@@ -142,12 +174,43 @@ enum WidgetConnection {
         return try? JSONDecoder().decode(History.self, from: data)
     }
 
+    static func phoneRequests(for pairingID: String?) -> PhoneRequests? {
+        guard let pairingID, let phoneRequestsFile,
+              let data = try? Data(contentsOf: phoneRequestsFile),
+              let queue = try? JSONDecoder().decode(PhoneRequests.self, from: data),
+              queue.pairingID == pairingID else { return nil }
+        return queue
+    }
+
+    static func updatePhoneRequests(for pairingID: String, _ update: (inout PhoneRequests) -> Void) throws -> Bool {
+        guard let container, let phoneRequestsFile else { throw CocoaError(.fileNoSuchFile) }
+        // The app and widget may both write the queue. Lock the separate file across atomic replacements.
+        let descriptor = open(container.appendingPathComponent("widget-phone-requests.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX) == 0 else { throw CocoaError(.fileWriteUnknown) }
+        defer { flock(descriptor, LOCK_UN) }
+        guard current?.pairingID == pairingID else { throw CocoaError(.fileWriteNoPermission) }
+        let previous = phoneRequests(for: pairingID)
+        var queue = previous ?? PhoneRequests(pairingID: pairingID)
+        update(&queue)
+        guard queue != previous else { return false }
+        try JSONEncoder().encode(queue).write(to: phoneRequestsFile,
+                                              options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return true
+    }
+
     static func allowsPreviews(_ settings: UNNotificationSettings) -> Bool {
         History.allowsPreviews(authorized: settings.authorizationStatus == .authorized,
                                always: settings.showPreviewsSetting == .always)
     }
 
     #if !EZCALL_WIDGET
+    @MainActor
+    static func reloadHomePhoneTools() {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    }
+
     @MainActor
     static func reloadHomeWidgetAfterUpdate() {
         guard let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String else { return }
@@ -176,9 +239,17 @@ enum WidgetConnection {
     }
 
     @MainActor
-    static func publish(_ snapshot: Snapshot) {
+    static func publish(_ newSnapshot: Snapshot) {
         guard let snapshotFile else { return }
         let previous = current
+        var snapshot = newSnapshot
+        if let scope = snapshot.pairingID {
+            var values = previous?.pairingID == scope ? previous?.lastPhoneValues ?? [:] : [:]
+            for tool in PhoneToolDestination.homeWidgetSwitches {
+                if let value = tool.switchValue(in: snapshot.status) { values[tool.rawValue] = value }
+            }
+            snapshot.lastPhoneValues = values
+        }
         guard previous != snapshot else { return }
         do {
             let state = snapshot.status

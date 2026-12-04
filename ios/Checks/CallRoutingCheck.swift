@@ -172,12 +172,15 @@ expectOrder(openSiri, "case .search(let name):", "contactQuery = name")
 
 let networkControl = method(relay, "func setSenderNetworkFromControl(")
 expectOrder(networkControl, "let target = enabled ?? !current", "requestSenderNetwork(setting, enabled: target)")
-expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)", "setting.value(in: senderStatus) == target")
+expectOrder(networkControl, "requestSenderNetwork(setting, enabled: target)",
+            "waitForSenderControl(target) { setting.value(in: senderStatus) }")
 let phoneControl = method(relay, "func setPhoneToolFromControl(")
 expectOrder(phoneControl, "if tool == .hotspot", "setSenderNetworkFromControl(.hotspot, enabled: requestedValue)")
 expectOrder(phoneControl, "try await prepareSenderControl", "let enabled = requestedValue ?? !current")
 expectOrder(phoneControl, "let enabled = requestedValue ?? !current", "usePhoneTool(command)")
-expectOrder(phoneControl, "usePhoneTool(command)", "guard tool.switchValue(in: liveStatusState) == enabled")
+expectOrder(phoneControl, "usePhoneTool(command)", "waitForSenderControl(enabled) { tool.switchValue(in: liveStatusState) }")
+expectOrder(method(relay, "func waitForSenderControl("), "while status == .connected, value() != enabled",
+            "guard value() == enabled")
 let phoneIntents = try String(contentsOfFile: "ios/ezcallWidgets/SetEasyCallHotspotIntent.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
 let homePhoneControl = method(phoneIntents, "struct SetWidgetPhoneToolIntent: LiveActivityIntent", at: "")
@@ -190,11 +193,17 @@ for control in [homePhoneControl, hotspotControl, controlCenterSwitch] {
 }
 expect(hotspotControl, "RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)")
 expectOrder(homePhoneControl, "PhoneToolDestination.homeWidgetSwitches.contains(destination)",
-            "RelayController.shared.setPhoneToolFromControl(destination, enabled: nil)")
+            "WidgetConnection.updatePhoneRequests(for: activePairing)")
+expectOrder(homePhoneControl, "$0.enqueue(destination.rawValue, enabled: enabled)",
+            "RelayController.shared.processWidgetPhoneRequests(connectIfNeeded: true)")
+let widgetQueue = method(relay, "func processWidgetPhoneRequests(")
+expectOrder(widgetQueue, "handshake == .authenticated", "setPhoneToolFromControl(tool, enabled: request.enabled)")
+expectOrder(widgetQueue, "tool.switchValue(in: liveStatusState) == request.enabled",
+            "$0.finish(tool.rawValue, request: request, failed: !confirmed)")
 let widgets = try String(contentsOfFile: "ios/ezcallWidgets/EzcallWidgets.swift", encoding: .utf8)
     .replacingOccurrences(of: "\r\n", with: "\n")
 let widgetSwitch = method(widgets, "private func phoneTool(")
-expectOrder(widgetSwitch, "if #available(iOS 17, *) {", "Toggle(isOn: value == true, intent: SetWidgetPhoneToolIntent(tool))")
+expectOrder(widgetSwitch, "if #available(iOS 17, *) {", "Button(intent: SetWidgetPhoneToolIntent(tool, enabled: target, pairingID: pairingID))")
 expect(method(widgets, "private var widgetTapURL:"), "if #available(iOS 17, *) { return singleShortcut.map(destination)?.url }")
 expect(method(widgets, "private func statusLink("), "Link(destination: WidgetDestination.status.url)")
 let historyIntent = method(phoneIntents, "struct OpenWidgetHistoryIntent: AppIntent", at: "")
