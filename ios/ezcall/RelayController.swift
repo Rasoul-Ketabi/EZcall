@@ -175,6 +175,7 @@ final class RelayController: NSObject, ObservableObject {
         let dtmf: Bool?
         let lan_hosts: [String]?
         let lan_port: Int?
+        let lan_pcm_10: Bool?
     }
 
     private struct CallResumed: Decodable {
@@ -443,6 +444,7 @@ final class RelayController: NSObject, ObservableObject {
     private var audioReportCallID: UUID?
     private var audioReport: CallAudioReport?
     private var downlinkPacketMs = 20
+    private var reportingLANPCM = false
     @Published private(set) var lastCallAudioReport = UserDefaults.standard.string(forKey: RelayController.callAudioReportKey)
     @Published private(set) var muted = false
     private var canResumeCall = false
@@ -2165,7 +2167,7 @@ final class RelayController: NSObject, ObservableObject {
                 cancelPairing()
                 feedback = "Couldn’t save the link securely. Unlock this iPhone and try again."
             } else {
-                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1", "call_controls": "1", "call_ownership": "1"])
+                send(["type": "ready", "unpair": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1", "lan_pcm_10": "1", "call_controls": "1", "call_ownership": "1"])
             }
             return
         }
@@ -2185,7 +2187,7 @@ final class RelayController: NSObject, ObservableObject {
             namedSuffixes.removeAll()
             outgoingSMS = nil
         }
-        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1", "call_controls": "1", "call_ownership": "1",
+        send(["type": "ready", "unpair": "1", "rekey": "1", "audio_pairs": "1", "call_progress": "1", "audio_route_v2": "1", "lan_audio": "1", "lan_pcm_10": "1", "call_controls": "1", "call_ownership": "1",
               "device_name": UIDevice.current.model])
     }
 
@@ -2664,6 +2666,7 @@ final class RelayController: NSObject, ObservableObject {
         let payloadLimit = min(AudioSeal.maxGattPacket, maxWrite) - AudioSeal.overhead
         let uplink = start.uplink && audioChannel != nil && payloadLimit > 0 &&
             RelayMicrophonePermission.current == .granted
+        let lanPCM = session != nil && start.lan_pcm_10 == true
         downlinkPacketMs = start.audio_pairs == true ? 40 : 20
         if audioReportCallID != id {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
@@ -2672,6 +2675,7 @@ final class RelayController: NSObject, ObservableObject {
             audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
         }
         audioReport?.add("BLE media at setup: GATT")
+        if lanPCM { audioReport?.add("Wi-Fi media offered: 10 ms PCM") }
         audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes downlinkPacketMs=\(downlinkPacketMs)")
         do {
             let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
@@ -2686,7 +2690,7 @@ final class RelayController: NSObject, ObservableObject {
                 microphoneEvent = nil
             }
             let audio = try CallAudio(key: key, uplink: uplink, payloadLimit: payloadLimit,
-                                      pairFrames: start.audio_pairs == true, senderDtmf: start.dtmf == true,
+                                      pairFrames: start.audio_pairs == true, lanPCM: lanPCM, senderDtmf: start.dtmf == true,
                                       routeChanged: { [weak self] in
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.calls.audioActive else { return }
@@ -2694,8 +2698,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(false)
                     self.callAudioSession(true)
                 }
-            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
-                let deadline = capturedAt.advanced(by: CallAudio.microphoneBudget)
+            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt, raw in
+                let deadline = capturedAt.advanced(by: raw ? LANPCM.sendBudget : CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted else { return }
@@ -2704,7 +2708,13 @@ final class RelayController: NSObject, ObservableObject {
                         self.audioReport?.expired += 1
                         return
                     }
-                    if self.lanAudio?.send(packet, expires: deadline) != true {
+                    if raw {
+                        if self.lanAudio?.send(packet, expires: deadline) == true {
+                            self.audioReport?.submitted += 1
+                        } else {
+                            self.audioReport?.expired += 1
+                        }
+                    } else if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
                         self.queueBluetoothAudio(packet, readyAt: capturedAt, expires: deadline)
                     }
                 }
@@ -2716,8 +2726,10 @@ final class RelayController: NSObject, ObservableObject {
                     guard let self, self.audioStreamID == streamID else { return }
                     self.receiveCallAudio(packet, over: .wifi)
                 }, onFallback: { [weak self] packet, expires in
-                    guard let self, self.audioStreamID == streamID else { return }
+                    guard !lanPCM, let self, self.audioStreamID == streamID else { return }
                     self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .zero - CallAudio.microphoneBudget), expires: expires)
+                }, onPCMPreferred: { [weak audio] preferred in
+                    audio?.setLANPCMPreferred(lanPCM && preferred)
                 })
             }
             if calls.audioActive { callAudioSession(true) }
@@ -2725,7 +2737,7 @@ final class RelayController: NSObject, ObservableObject {
                 feedback = RelayMicrophonePermission.current == .granted
                     ? "Connecting…" : "Allow the microphone for ezcall in iPhone Settings to talk on calls."
             } else if !start.uplink {
-                feedback = "Android couldn’t use the iPhone microphone for this call. Speak into Android."
+                feedback = "Android couldn’t use the iPhone microphone for this call."
             }
         } catch {
             audioReport?.add("Could not create the call audio engine")
@@ -2749,7 +2761,8 @@ final class RelayController: NSObject, ObservableObject {
         if let stoppedCall {
             if audioReportCallID == stoppedCall, audioReport != nil {
                 audioReport?.bluetoothWritable()
-                audioReport?.finishDownlink(packetMs: downlinkPacketMs, transport: offeredLanAudio ? "Call" : "BLE")
+                audioReport?.finishDownlink(packetMs: reportingLANPCM ? 10 : downlinkPacketMs,
+                                            transport: reportingLANPCM ? "Wi-Fi PCM" : offeredLanAudio ? "Call" : "BLE")
                 audioReport?.add("Receiver closed the audio stream")
                 lastCallAudioReport = audioReport?.text
                 UserDefaults.standard.set(lastCallAudioReport, forKey: Self.callAudioReportKey)
@@ -2757,6 +2770,7 @@ final class RelayController: NSObject, ObservableObject {
             armSyncDeadline()
             if needsSync, UIApplication.shared.applicationState == .active { checkForUpdates() }
         }
+        reportingLANPCM = false
     }
 
     private func queueBluetoothAudio(_ packet: Data, readyAt: ContinuousClock.Instant, expires: ContinuousClock.Instant) {
@@ -2784,7 +2798,13 @@ final class RelayController: NSObject, ObservableObject {
 
     private func receiveCallAudio(_ packet: Data, over transport: RelayLiveState.CallTransport) {
         guard handshake == .authenticated, !callReconnecting, audioSession == nil || callAudioActive,
-              let sequence = callAudio?.receive(packet) else { return }
+              let audio = callAudio, let sequence = audio.receive(packet, wifi: transport == .wifi) else { return }
+        let raw = audio.lanPCM && transport == .wifi
+        if raw != reportingLANPCM {
+            audioReport?.finishDownlink(packetMs: reportingLANPCM ? 10 : downlinkPacketMs,
+                                        transport: reportingLANPCM ? "Wi-Fi PCM" : "BLE")
+            reportingLANPCM = raw
+        }
         audioReport?.recordDownlink(sequence, simulated: activeCall?.simulated == true)
         let now = ContinuousClock.now
         if transport == .wifi { lastWiFiAudioAt = now }

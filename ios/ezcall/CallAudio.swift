@@ -36,9 +36,7 @@ enum CallAudioError: Error {
     case format, codec, microphone
 }
 
-/// Live audio for one call answered or placed from this iPhone. The far end of the Android SIM call arrives as
-/// 20 ms Opus packets and plays through a small jitter buffer. With two-way audio the microphone goes back the
-/// same way. Playback buffers until CallKit activates the audio session.
+/// Live audio for one call answered or placed from this iPhone. CallKit activates capture and playback.
 final class CallAudio: @unchecked Sendable {
     static let sampleRate = 48_000.0
     static let frameLength = 960
@@ -55,19 +53,22 @@ final class CallAudio: @unchecked Sendable {
     private let maxPacket: Int
     private let payloadLimit: Int
     private let pairFrames: Bool
+    let lanPCM: Bool
+    private let preferLANPCM = OSAllocatedUnfairLock(initialState: false)
     private let playback: OSAllocatedUnfairLock<Jitter>
     private let tones = OSAllocatedUnfairLock(initialState: ArraySlice<Float>())
     private let mute = OSAllocatedUnfairLock(initialState: false)
     private let source: AVAudioSourceNode
     private let routeChanged: @Sendable () -> Void
     private let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
-    private let send: @Sendable (Data, UUID, ContinuousClock.Instant) -> Void
+    private let send: @Sendable (Data, UUID, ContinuousClock.Instant, Bool) -> Void
     private var receiver: AudioSeal
     // Used only on the microphone tap thread.
     private var sender: AudioSeal
     private var resampler: AVAudioConverter?
     private var lastMicrophoneTap: ContinuousClock.Instant?
     private var pending = [Float]()
+    private var capturingLANPCM = false
     private var attached = false
     private var running = false
     private var observer: NSObjectProtocol?
@@ -80,9 +81,10 @@ final class CallAudio: @unchecked Sendable {
         }
     }
 
-    init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, senderDtmf: Bool, routeChanged: @escaping @Sendable () -> Void,
+    init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, lanPCM: Bool, senderDtmf: Bool,
+         routeChanged: @escaping @Sendable () -> Void,
          microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)? = nil,
-         send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant) -> Void) throws {
+         send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant, Bool) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
                                       channels: 1, interleaved: false) else { throw CallAudioError.format }
         var description = AudioStreamBasicDescription(
@@ -108,6 +110,7 @@ final class CallAudio: @unchecked Sendable {
         self.maxPacket = max(encoder?.maximumOutputPacketSize ?? 0, 1_500)
         self.payloadLimit = payloadLimit
         self.pairFrames = pairFrames
+        self.lanPCM = lanPCM
         self.uplink = uplink
         self.senderDtmf = senderDtmf
         self.playback = playback
@@ -198,10 +201,22 @@ final class CallAudio: @unchecked Sendable {
         pending.removeAll(keepingCapacity: true)
     }
 
-    /// Opens one notification from Android and queues its audio. Called on the main thread.
-    func receive(_ packet: Data) -> UInt32? {
+    func setLANPCMPreferred(_ preferred: Bool) {
+        preferLANPCM.withLockUnchecked { $0 = preferred && lanPCM }
+    }
+
+    /// Opens one authenticated packet from Android and queues its audio on the main thread.
+    func receive(_ packet: Data, wifi: Bool) -> UInt32? {
+        let raw = lanPCM && wifi
+        if raw && packet.count != LANPCM.frameBytes + AudioSeal.overhead { return nil }
         guard let payload = receiver.open(packet) else { return nil }
-        if pairFrames {
+        if raw {
+            guard let samples = LANPCM.decode(payload) else { return nil }
+            playback.withLockUnchecked { buffer in
+                buffer.setLowLatency(true)
+                samples.withUnsafeBufferPointer { buffer.push($0) }
+            }
+        } else if pairFrames {
             guard let (first, second) = AudioSeal.splitPair(payload) else { return nil }
             decode(first)
             decode(second)
@@ -230,7 +245,10 @@ final class CallAudio: @unchecked Sendable {
         guard Self.convert(decoder, input, into: output), output.frameLength > 0,
               let channel = output.floatChannelData?[0] else { return }
         let frames = UnsafeBufferPointer(start: channel, count: Int(output.frameLength))
-        playback.withLockUnchecked { $0.push(frames) }
+        playback.withLockUnchecked { buffer in
+            buffer.setLowLatency(false)
+            buffer.push(frames)
+        }
     }
 
     private func capture(_ buffer: AVAudioPCMBuffer, time: AVAudioTime, activation: UUID) {
@@ -269,14 +287,30 @@ final class CallAudio: @unchecked Sendable {
             samples = buffer
         }
         guard let channel = samples.floatChannelData?[0] else { return }
+        let raw = preferLANPCM.withLockUnchecked { $0 }
+        if raw != capturingLANPCM {
+            pending.removeAll(keepingCapacity: true)
+            capturingLANPCM = raw
+        }
+        let frameLength = raw ? LANPCM.frameSamples : Self.frameLength
         pending.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(samples.frameLength)))
         var offset = 0
-        while !muted && pending.count - offset >= Self.frameLength {
-            if let packet = encode(pending[offset..<(offset + Self.frameLength)]),
-               let sealed = try? sender.seal(packet) {
-                send(sealed, activation, now.advanced(by: .zero - age))
+        while !muted && pending.count - offset >= frameLength {
+            let end = offset + frameLength
+            let frame = pending[offset..<end]
+            let packet: Data?
+            if raw {
+                var samples = Array(frame)
+                samples.withUnsafeMutableBufferPointer { mixTone(into: $0) }
+                packet = LANPCM.encode(samples)
+            } else {
+                packet = encode(frame)
             }
-            offset += Self.frameLength
+            if let packet, let sealed = try? sender.seal(packet) {
+                let lag = raw ? Duration.seconds(Double(pending.count - end) / Self.sampleRate) : .zero
+                send(sealed, activation, now.advanced(by: .zero - age - lag), raw)
+            }
+            offset = end
         }
         pending.removeFirst(offset)
     }
@@ -321,12 +355,7 @@ final class CallAudio: @unchecked Sendable {
             guard let base = values.baseAddress else { return }
             channel.update(from: base, count: Self.frameLength)
         }
-        tones.withLockUnchecked { queue in
-            let count = min(Self.frameLength, queue.count)
-            guard count > 0 else { return }
-            queue.withUnsafeBufferPointer { channel.update(from: $0.baseAddress!, count: count) }
-            queue = count == queue.count ? [] : queue.dropFirst(count)
-        }
+        mixTone(into: UnsafeMutableBufferPointer(start: channel, count: Self.frameLength))
         let output = AVAudioCompressedBuffer(format: opus, packetCapacity: 1, maximumPacketSize: maxPacket)
         guard Self.convert(encoder, input, into: output), output.packetCount > 0 else { return nil }
         let description = output.packetDescriptions?.pointee
@@ -334,6 +363,15 @@ final class CallAudio: @unchecked Sendable {
         let start = Int(description?.mStartOffset ?? 0)
         guard size > 0, size <= payloadLimit, start >= 0, start <= Int(output.byteLength) - size else { return nil }
         return Data(bytes: output.data.advanced(by: start), count: size)
+    }
+
+    private func mixTone(into channel: UnsafeMutableBufferPointer<Float>) {
+        tones.withLockUnchecked { queue in
+            let count = min(channel.count, queue.count)
+            guard count > 0, let destination = channel.baseAddress else { return }
+            queue.withUnsafeBufferPointer { destination.update(from: $0.baseAddress!, count: count) }
+            queue = count == queue.count ? [] : queue.dropFirst(count)
+        }
     }
 
     // Feeds one buffer and leaves the converter ready for the next, which keeps codec and resampler state.
@@ -350,6 +388,33 @@ final class CallAudio: @unchecked Sendable {
             return input
         }
         return status != .error && error == nil
+    }
+}
+
+enum LANPCM {
+    static let frameSamples = CallAudio.frameLength / 2
+    static let frameBytes = frameSamples * 2
+    static let sendBudget: Duration = .milliseconds(30)
+
+    static func encode(_ samples: [Float]) -> Data {
+        var result = Data(capacity: frameBytes)
+        for sample in samples {
+            let level = sample.isFinite ? min(max(sample, -1), 1) : 0
+            let value = UInt16(bitPattern: Int16(clamping: Int(level * 32_768)))
+            result.append(UInt8(truncatingIfNeeded: value))
+            result.append(UInt8(value >> 8))
+        }
+        return result
+    }
+
+    static func decode(_ data: Data) -> [Float]? {
+        guard data.count == frameBytes else { return nil }
+        return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            stride(from: 0, to: bytes.count, by: 2).map { offset in
+                let bits = UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
+                return Float(Int16(bitPattern: bits)) / 32_768
+            }
+        }
     }
 }
 
@@ -440,17 +505,15 @@ struct CallAudioReport {
     }
 }
 
-// Jitter buffer between Bluetooth arrivals and the audio render thread.
+// Jitter buffer between network arrivals and the audio render thread.
 struct Jitter {
-    private static let minimum = CallAudio.frameLength * 3
-    private static let maximum = CallAudio.frameLength * 6
-    private static let limit = CallAudio.frameLength * 9
     private static let fadeLength = 240
     private static let stableLength = CallAudio.frameLength * 150
 
     private var samples = [Float]()
     private var head = 0
-    private var start = Jitter.minimum
+    private var lowLatency = false
+    private var start = CallAudio.frameLength * 3
     private var primed = false
     private var stable = 0
     private var needsFade = false
@@ -461,6 +524,20 @@ struct Jitter {
     private(set) var trims = 0
 
     private var count: Int { samples.count - head }
+    private var frameLength: Int { lowLatency ? LANPCM.frameSamples : CallAudio.frameLength }
+    private var minimum: Int { frameLength * (lowLatency ? 2 : 3) }
+    private var maximum: Int { frameLength * 6 }
+    private var limit: Int { frameLength * (lowLatency ? 7 : 9) }
+
+    mutating func setLowLatency(_ enabled: Bool) {
+        guard enabled != lowLatency else { return }
+        lowLatency = enabled
+        samples.removeAll(keepingCapacity: true)
+        head = 0
+        start = minimum
+        primed = false
+        stable = 0
+    }
 
     mutating func push(_ frames: UnsafeBufferPointer<Float>) {
         if head >= 48_000 {
@@ -469,7 +546,7 @@ struct Jitter {
         }
         samples.append(contentsOf: frames)
         // A burst after a Bluetooth stall or clock drift would otherwise grow the delay.
-        if count > Self.limit {
+        if count > limit {
             head = samples.count - start
             needsFade = true
             trims += 1
@@ -497,7 +574,7 @@ struct Jitter {
             let remaining = frames - written
             tail.update(repeating: 0, count: remaining)
             if playing {
-                start = min(start + CallAudio.frameLength, Self.maximum)
+                start = min(start + frameLength, maximum)
                 stable = 0
                 underruns += 1
                 beginFade()
@@ -507,8 +584,8 @@ struct Jitter {
             stable += written
             if stable >= Self.stableLength {
                 stable = 0
-                start = max(Self.minimum, start - CallAudio.frameLength)
-                if count > start + CallAudio.frameLength {
+                start = max(minimum, start - frameLength)
+                if count > start + frameLength {
                     head = samples.count - start
                     needsFade = true
                     trims += 1

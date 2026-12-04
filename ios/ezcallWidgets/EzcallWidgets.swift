@@ -199,6 +199,7 @@ private struct ShortcutEntry: TimelineEntry {
     var call: WidgetConnection.History.Record? = nil
     var message: WidgetConnection.History.Record? = nil
     var phoneRequests: [String: WidgetConnection.PhoneRequests.Request] = [:]
+    var nextCheck: Date { date.addingTimeInterval(30 * 60) }
 
     static let preview = WidgetConnection.Snapshot(
         status: RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: 83,
@@ -217,7 +218,8 @@ private struct ShortcutProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ShortcutEntry>) -> Void) {
-        completion(Timeline(entries: [ShortcutEntry(snapshot: WidgetConnection.current)], policy: .never))
+        let entry = ShortcutEntry(snapshot: WidgetConnection.current)
+        completion(Timeline(entries: [entry], policy: .after(entry.nextCheck)))
     }
 }
 
@@ -235,16 +237,16 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: ConfigureCallsMessagesWidget, in context: Context) async -> Timeline<ShortcutEntry> {
         var entry = ShortcutEntry(snapshot: WidgetConnection.current, appearance: configuration.appearance)
+        let nextCheck = entry.nextCheck
         guard context.family != .systemSmall else {
-            return Timeline(entries: [entry], policy: .never)
+            return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         entry.phoneRequests = WidgetConnection.phoneRequests(for: entry.snapshot?.pairingID)?.requests ?? [:]
-        let nextCheck = entry.date.addingTimeInterval(30 * 60)
         guard WidgetConnection.allowsPreviews(await UNUserNotificationCenter.current().notificationSettings()) else {
             return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         guard let history = WidgetConnection.history else {
-            return Timeline(entries: [entry], policy: .never)
+            return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         let fallback = ShortcutEntry(date: nextCheck, snapshot: entry.snapshot, appearance: entry.appearance,
                                      phoneRequests: entry.phoneRequests)
@@ -252,7 +254,7 @@ private struct ConfigurableShortcutProvider: AppIntentTimelineProvider {
         entry.call = history.record(at: position, in: .calls)
         entry.message = history.record(at: position, in: .messages)
         guard entry.call != nil || entry.message != nil else {
-            return Timeline(entries: [entry], policy: .never)
+            return Timeline(entries: [entry], policy: .after(nextCheck))
         }
         return Timeline(entries: [entry, fallback], policy: .atEnd)
     }

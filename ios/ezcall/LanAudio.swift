@@ -19,9 +19,12 @@ final class LanAudio {
     private let peers: [Peer]
     private let onAudio: (Data) -> Void
     private let onFallback: (Data, ContinuousClock.Instant) -> Void
+    private let onPCMPreferred: ((Bool) -> Void)?
     private var proof: LanAudioProof
     private var active: Peer?
     private var confirmedProbe: UInt64 = 0
+    private var activeSince: UInt64 = 0
+    private var pcmPreferred = false
     private var firstProbe: UInt64 = 0
     private var lastProbe: UInt64 = 0
     private var echo: UInt64 = 0
@@ -30,7 +33,8 @@ final class LanAudio {
     private let logger = Logger(subsystem: "app.xcall.relay", category: "LAN audio")
 
     init?(hosts: [String], port: Int, key: Data, onAudio: @escaping (Data) -> Void,
-          onFallback: @escaping (Data, ContinuousClock.Instant) -> Void) {
+          onFallback: @escaping (Data, ContinuousClock.Instant) -> Void,
+          onPCMPreferred: ((Bool) -> Void)? = nil) {
         guard (1...4).contains(hosts.count), (1024...65535).contains(port),
               let socketPort = NWEndpoint.Port(rawValue: UInt16(port)),
               let proof = try? LanAudioProof(key: key) else { return nil }
@@ -45,6 +49,7 @@ final class LanAudio {
         self.proof = proof
         self.onAudio = onAudio
         self.onFallback = onFallback
+        self.onPCMPreferred = onPCMPreferred
         timer = Task { [weak self] in
             while !Task.isCancelled, self != nil {
                 self?.probe()
@@ -74,7 +79,7 @@ final class LanAudio {
     func close() {
         timer?.cancel()
         timer = nil
-        active = nil
+        use(nil)
         for peer in peers {
             peer.connection?.cancel()
             peer.connection = nil
@@ -166,8 +171,15 @@ final class LanAudio {
         if (active == nil) != (peer == nil) {
             logger.info("Call audio using \(peer == nil ? "Bluetooth" : "direct Wi-Fi", privacy: .public)")
         }
+        let now = Self.now
+        if active !== peer { activeSince = now }
         if peer == nil { echo = 0 }
         active = peer
+        let preferred = peer != nil && now - activeSince >= 300
+        if preferred != pcmPreferred {
+            pcmPreferred = preferred
+            onPCMPreferred?(preferred)
+        }
     }
 
     private static var now: UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
