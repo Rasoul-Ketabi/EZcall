@@ -399,6 +399,7 @@ final class RelayController: NSObject, ObservableObject {
     private var pendingNetworkID: String?
     private var phoneToolCommand: PhoneToolsCommand?
     @Published var phoneToolDestination: PhoneToolDestination?
+    @Published var widgetHistoryIntent: WidgetConnection.HistoryAction?
     private var phoneToolDeadline: Timer?
     private var phoneToolCompletion: ((PhoneToolsResult) -> Void)?
     @Published private(set) var phoneToolPending = false
@@ -1896,19 +1897,17 @@ final class RelayController: NSObject, ObservableObject {
         send(NetworkChange(id: id, setting: setting, enabled: enabled))
     }
 
-    func setSenderInternetFromControl(_ enabled: Bool) async throws {
-        try await setSenderNetworkFromControl(.internet, enabled: enabled)
-    }
-
-    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool) async throws {
+    private func setSenderNetworkFromControl(_ setting: NetworkSetting, enabled: Bool?) async throws {
         try await prepareSenderControl { setting.value(in: senderStatus) == nil && senderStatus?.network_allowed != false }
-        guard setting.value(in: senderStatus) != nil else {
+        guard let current = setting.value(in: senderStatus) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
+        let target = enabled ?? !current
+        guard current != target else { return }
         let confirmed = await withCheckedContinuation { continuation in
-            requestSenderNetwork(setting, enabled: enabled) { continuation.resume(returning: $0) }
+            requestSenderNetwork(setting, enabled: target) { continuation.resume(returning: $0) }
         }
-        guard confirmed, setting.value(in: senderStatus) == enabled else {
+        guard confirmed, setting.value(in: senderStatus) == target else {
             throw SenderControlError(localizedStringResource: "Change unconfirmed. Check the sending phone before retrying.")
         }
     }
@@ -1964,19 +1963,20 @@ final class RelayController: NSObject, ObservableObject {
         send(command)
     }
 
-    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled: Bool) async throws {
+    func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?) async throws {
         if tool == .hotspot {
-            try await setSenderNetworkFromControl(.hotspot, enabled: enabled)
+            try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue)
             return
         }
         if tool == .internet || tool == .mobileNetwork {
-            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: enabled)
+            try await setSenderNetworkFromControl(tool == .internet ? .internet : .mobileData, enabled: requestedValue)
             return
         }
         try await prepareSenderControl { senderStatus == nil }
         guard let current = tool.switchValue(in: liveStatusState) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         }
+        let enabled = requestedValue ?? !current
         guard current != enabled else { return }
 
         let command: PhoneToolsCommand

@@ -76,6 +76,13 @@ enum WidgetConnection {
             self.token = token
         }
 
+        init?(kind: String, section: String, token: String) {
+            guard let kind = Kind(rawValue: kind), let section = HistorySection(rawValue: section),
+                  section == .calls || kind == .message,
+                  token.utf8.count == 44, Data(base64Encoded: token)?.count == 32 else { return nil }
+            self.init(kind: kind, section: section, token: token)
+        }
+
         init?(url: URL) {
             guard url.absoluteString.utf8.count <= 256,
                   let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -84,13 +91,11 @@ enum WidgetConnection {
                   parts.path.isEmpty, parts.fragment == nil,
                   let query = parts.queryItems, query.count == 3,
                   query[0].name == "action", let verb = query[0].value,
-                  query[1].name == "section", let list = query[1].value, let section = HistorySection(rawValue: list),
-                  query[2].name == "id", let token = query[2].value,
-                  token.utf8.count == 44, Data(base64Encoded: token)?.count == 32 else { return nil }
+                  query[1].name == "section", let list = query[1].value,
+                  query[2].name == "id", let token = query[2].value else { return nil }
             // An older widget snapshot may still link to Reply until WidgetKit refreshes it.
-            guard let kind = Kind(rawValue: verb == "reply" && section == .messages ? "message" : verb),
-                  section == .calls || kind == .message else { return nil }
-            self.init(kind: kind, section: section, token: token)
+            self.init(kind: verb == "reply" && list == HistorySection.messages.rawValue ? "message" : verb,
+                      section: list, token: token)
         }
 
         var url: URL {

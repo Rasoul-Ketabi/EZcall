@@ -419,14 +419,14 @@ private struct CallsMessagesWidgetView: View {
     @ViewBuilder
     private func phoneTool(_ tool: PhoneToolDestination, value: Bool?, size: CGFloat) -> some View {
         let label = Text(String(localized: tool.title))
-        if #available(iOS 17, *), let value {
-            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: !value)) {
+        if #available(iOS 17, *) {
+            Button(intent: SetWidgetPhoneToolIntent(tool, enabled: value.map { !$0 })) {
                 phoneToolIcon(tool, value: value, size: size)
                     .invalidatableContent()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(label)
-            .accessibilityValue(value ? Text("On") : Text("Off"))
+            .accessibilityValue(value.map { $0 ? Text("On") : Text("Off") } ?? Text("Unavailable"))
         } else {
             phoneToolIcon(tool, value: nil, size: size)
                 .accessibilityLabel(label)
@@ -546,7 +546,7 @@ private struct CallsMessagesWidgetView: View {
             shortcutLink(.calls)
         }
         if let message = entry.message {
-            Link(destination: WidgetConnection.HistoryAction(kind: .message, section: .messages, token: message.token).url) {
+            historyButton(.init(kind: .message, section: .messages, token: message.token)) {
                 card {
                     recordSummary(message, detail: Text(verbatim: message.detail), section: .messages)
                 }
@@ -615,7 +615,7 @@ private struct CallsMessagesWidgetView: View {
         let action = WidgetConnection.HistoryAction(kind: isCall ? .call : .message, section: .calls, token: record.token)
         let label: LocalizedStringKey = direct ? (isCall ? "Call" : "Message") : title(section)
         let size: CGFloat = isLarge ? 44 : 28
-        return Link(destination: direct ? action.url : destination(section).url) {
+        return historyButton(direct ? action : nil, fallback: destination(section)) {
             Image(systemName: symbol(section))
                 .symbolRenderingMode(.monochrome)
                 .font(.system(size: isLarge ? 19 : 12, weight: .semibold))
@@ -625,6 +625,17 @@ private struct CallsMessagesWidgetView: View {
                 .contentShape(Circle())
         }
         .accessibilityLabel(Text(label))
+    }
+
+    @ViewBuilder
+    private func historyButton<Label: View>(_ action: WidgetConnection.HistoryAction?, fallback: WidgetDestination = .messages,
+                                           @ViewBuilder label: () -> Label) -> some View {
+        if #available(iOS 17, *), let action {
+            Button(intent: OpenWidgetHistoryIntent(action), label: label)
+                .buttonStyle(.plain)
+        } else {
+            Link(destination: action?.url ?? fallback.url, label: label)
+        }
     }
 }
 

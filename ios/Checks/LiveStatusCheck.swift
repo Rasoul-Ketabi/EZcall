@@ -91,6 +91,10 @@ enum LiveStatusCheck {
 
         let action = WidgetConnection.HistoryAction(kind: .message, section: .messages, token: token)
         precondition(WidgetConnection.HistoryAction(url: action.url) == action)
+        precondition(WidgetConnection.HistoryAction(kind: "message", section: "messages", token: token) == action)
+        precondition(WidgetConnection.HistoryAction(kind: "call", section: "calls", token: token)?.kind == .call)
+        precondition(WidgetConnection.HistoryAction(kind: "call", section: "messages", token: token) == nil)
+        precondition(WidgetConnection.HistoryAction(kind: "call", section: "calls", token: "+12025550123") == nil)
         let legacyReply = URL(string: action.url.absoluteString.replacingOccurrences(of: "action=message", with: "action=reply"))!
         precondition(WidgetConnection.HistoryAction(url: legacyReply) == action)
         let wrongSection = WidgetConnection.HistoryAction(kind: .call, section: .messages, token: token)

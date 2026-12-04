@@ -5,21 +5,21 @@ struct SenderControlError: Error, CustomLocalizedStringResourceConvertible {
 }
 
 @available(iOS 17, *)
-struct SetWidgetPhoneToolIntent: AppIntent {
+struct SetWidgetPhoneToolIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Set Android phone control"
     static let isDiscoverable = false
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @available(iOS 26, *) static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @available(iOS 26, *) static var supportedModes: IntentModes { .background }
 
     @Parameter(title: "Phone tool")
     var tool: String
 
     @Parameter(title: "On")
-    var enabled: Bool
+    var enabled: Bool?
 
     init() {}
-    init(_ destination: PhoneToolDestination, enabled: Bool) {
+    init(_ destination: PhoneToolDestination, enabled: Bool?) {
         tool = destination.rawValue
         self.enabled = enabled
     }
@@ -43,18 +43,13 @@ struct SetWidgetPhoneToolIntent: AppIntent {
     }
 }
 
-#if !EZCALL_WIDGET
-// The app process owns the authenticated Bluetooth session.
-@available(iOS 17, *)
-@available(*, deprecated)
-extension SetWidgetPhoneToolIntent: ForegroundContinuableIntent {}
-#endif
-
+// The app process owns the Bluetooth session and updates the relay Live Activity.
 @available(iOS 18, *)
-struct SetEasyCallHotspotIntent: SetValueIntent {
+struct SetEasyCallHotspotIntent: SetValueIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "EasyCall Hotspot"
+    static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @available(iOS 26, *) static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @available(iOS 26, *) static var supportedModes: IntentModes { .background }
 
     @Parameter(title: "On")
     var value: Bool
@@ -68,24 +63,19 @@ struct SetEasyCallHotspotIntent: SetValueIntent {
     @MainActor
     private func updateHotspot() async throws {
         #if EZCALL_WIDGET
-        throw SenderControlError(localizedStringResource: "Open EasyCall and try again.")
+        throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         #else
-        try await RelayController.shared.setSenderInternetFromControl(value)
+        try await RelayController.shared.setPhoneToolFromControl(.hotspot, enabled: value)
         #endif
     }
 }
 
-#if !EZCALL_WIDGET
 @available(iOS 18, *)
-@available(*, deprecated)
-extension SetEasyCallHotspotIntent: ForegroundContinuableIntent {}
-#endif
-
-@available(iOS 18, *)
-struct SetPhoneToolIntent: SetValueIntent {
+struct SetPhoneToolIntent: SetValueIntent, LiveActivityIntent {
     static let title: LocalizedStringResource = "Set Android phone control"
+    static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
-    @available(iOS 26, *) static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    @available(iOS 26, *) static var supportedModes: IntentModes { .background }
 
     @Parameter(title: "On")
     var value: Bool
@@ -107,7 +97,7 @@ struct SetPhoneToolIntent: SetValueIntent {
     @MainActor
     private func updatePhoneTool() async throws {
         #if EZCALL_WIDGET
-        throw SenderControlError(localizedStringResource: "Open EasyCall and try again.")
+        throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
         #else
         guard let destination = PhoneToolDestination(rawValue: tool) else {
             throw SenderControlError(localizedStringResource: "This action is unavailable on the sending phone.")
@@ -116,12 +106,6 @@ struct SetPhoneToolIntent: SetValueIntent {
         #endif
     }
 }
-
-#if !EZCALL_WIDGET
-@available(iOS 18, *)
-@available(*, deprecated)
-extension SetPhoneToolIntent: ForegroundContinuableIntent {}
-#endif
 
 @available(iOS 18, *)
 struct OpenPhoneToolIntent: AppIntent {
@@ -143,6 +127,36 @@ struct OpenPhoneToolIntent: AppIntent {
         #if !EZCALL_WIDGET
         if let destination = PhoneToolDestination(rawValue: tool) {
             RelayController.shared.phoneToolDestination = destination
+        }
+        #endif
+        return .result()
+    }
+}
+
+@available(iOS 17, *)
+struct OpenWidgetHistoryIntent: AppIntent {
+    static let title: LocalizedStringResource = "Calls & Messages"
+    static let isDiscoverable = false
+    static let openAppWhenRun = true
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+    @available(iOS 26, *) static var supportedModes: IntentModes { .foreground(.immediate) }
+
+    @Parameter(title: "Action") var kind: String
+    @Parameter(title: "History") var section: String
+    @Parameter(title: "Item") var token: String
+
+    init() {}
+    init(_ action: WidgetConnection.HistoryAction) {
+        kind = action.kind.rawValue
+        section = action.section.rawValue
+        token = action.token
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if !EZCALL_WIDGET
+        if let action = WidgetConnection.HistoryAction(kind: kind, section: section, token: token) {
+            RelayController.shared.widgetHistoryIntent = action
         }
         #endif
         return .result()
