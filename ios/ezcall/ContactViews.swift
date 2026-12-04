@@ -279,7 +279,7 @@ struct ContactCopiesSettings: View {
         } header: {
             Text("Contacts")
         } footer: {
-            Text("Copies go to the EasyCall group in iPhone Contacts. Turning this off removes copies EasyCall still manages. Connect to a Sender that shares contacts to turn this on.")
+            Text("Copies appear in the EasyCall group. Turning this off removes copies EasyCall manages. Requires contact sharing on Android.")
         }
         .confirmationDialog("Remove EasyCall Copies?", isPresented: $remove, titleVisibility: .visible) {
             Button("Remove EasyCall Copies", role: .destructive) { copies.stop() }

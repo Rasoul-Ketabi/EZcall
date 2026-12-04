@@ -55,10 +55,12 @@ struct EzcallAppearancePicker: View {
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
 
     var body: some View {
-        Picker("Appearance", selection: $appearance) {
+        Picker(selection: $appearance) {
             ForEach(EzcallAppearance.allCases, id: \.self) { choice in
                 Text(LocalizedStringKey(choice.rawValue)).tag(choice)
             }
+        } label: {
+            Label("Appearance", systemImage: "circle.lefthalf.filled")
         }
     }
 }
@@ -67,10 +69,12 @@ struct EzcallLanguagePicker: View {
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
 
     var body: some View {
-        Picker("Language", selection: $language) {
+        Picker(selection: $language) {
             ForEach(EzcallLanguage.allCases, id: \.self) { choice in
                 Text(verbatim: choice.name).tag(choice)
             }
+        } label: {
+            Label("Language", systemImage: "globe")
         }
     }
 }
