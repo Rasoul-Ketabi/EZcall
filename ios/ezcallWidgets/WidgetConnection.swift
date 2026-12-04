@@ -38,7 +38,8 @@ enum WidgetConnection {
         }
 
         func phoneValue(_ key: String, current: Bool?) -> Bool? {
-            current ?? (pairingID == nil ? nil : lastPhoneValues?[key])
+            if status.isConnected || pairingID == nil { return current }
+            return current ?? lastPhoneValues?[key]
         }
     }
 

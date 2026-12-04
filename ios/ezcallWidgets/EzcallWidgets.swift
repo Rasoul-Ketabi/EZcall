@@ -425,7 +425,7 @@ private struct CallsMessagesWidgetView: View {
     @ViewBuilder
     private var mobileDataStatus: some View {
         if let enabled = phoneValue(.mobileNetwork) {
-            Image(systemName: PhoneToolDestination.mobileNetwork.symbol)
+            Image(systemName: enabled ? PhoneToolDestination.mobileNetwork.symbol : "antenna.radiowaves.left.and.right.slash")
                 .foregroundStyle(enabled ? Color.green : Color.secondary)
                 .accessibilityLabel(Text("Mobile data"))
                 .accessibilityValue(enabled ? Text("On") : Text("Off"))

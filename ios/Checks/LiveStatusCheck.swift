@@ -48,6 +48,7 @@ enum LiveStatusCheck {
         var pairedSnapshot = snapshot
         pairedSnapshot.pairingID = "paired-android"
         pairedSnapshot.lastPhoneValues = ["hotspot": true]
+        precondition(pairedSnapshot.phoneValue("hotspot", current: nil) == nil)
         precondition(pairedSnapshot.needsWidgetReload(since: snapshot))
         let packedSnapshot = try WidgetConnection.Snapshot.decode(JSONEncoder().encode(pairedSnapshot))
         precondition(packedSnapshot == pairedSnapshot)
