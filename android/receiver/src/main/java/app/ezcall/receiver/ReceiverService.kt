@@ -72,6 +72,9 @@ internal object ReceiverState {
     var canControl = false
     var canDial = false
     var canSendSms = false
+    var canDeleteSms = false
+    var deletingSms = false
+    var canDeclineWithSms = false
     var canScheduleSms = false
     var schedules: List<ScheduledMessage>? = null
     var scheduleBusy = false
@@ -182,6 +185,13 @@ internal class ReceiverService : Service() {
     private var downlinkReception = BleAudioReception()
     private var audioModeRequested = false
     private var senderSignal: Int? = null
+    private class SmsDeletion(val messages: List<ReceivedSms>, val done: (Boolean) -> Unit) {
+        var next = 0
+        var request: String? = null
+        var allDeleted = true
+    }
+
+    private var smsDeletion: SmsDeletion? = null
     private var pendingSmsID: String? = null
     private var contactWrite: Pair<String, (String) -> Unit>? = null
     private var pendingSmsRecoverable = false
@@ -554,7 +564,18 @@ internal class ReceiverService : Service() {
         return null
     }
 
-    fun sendSms(number: String, body: String, sim: Int? = null): Boolean {
+    fun canReplyToCall(callID: String): Boolean {
+        val call = state.call(callID) ?: return false
+        return state.canDeclineWithSms && state.canControlCurrentCall && !state.pendingCall &&
+            !state.pendingSms && call.state == "ringing" && !call.simulated && smsRecipient(call.address) != null
+    }
+
+    fun declineWithSms(callID: String, body: String): Boolean {
+        val call = state.call(callID) ?: return false
+        return canReplyToCall(callID) && sendSms(call.address, body, decliningCall = callID)
+    }
+
+    fun sendSms(number: String, body: String, sim: Int? = null, decliningCall: String? = null): Boolean {
         if (!state.connected || !state.canSendSms || pendingSmsID != null) return false
         val address = smsRecipient(number)
         if (address == null || !Wire.validSmsBody(body)) {
@@ -569,7 +590,9 @@ internal class ReceiverService : Service() {
         }
         pendingSmsID = request
         pendingSmsRecoverable = smsLookupSupported
-        if (!send("sms_send", request, JSONObject().put("address", address).put("body", body).put("sim", sim))) {
+        val payload = JSONObject().put("address", address).put("body", body).put("sim", sim).put("call", decliningCall)
+        val type = if (decliningCall == null) "sms_send" else "call_decline_sms"
+        if (!send(type, request, payload)) {
             if (state.connected) finishSms(SMS_UNCONFIRMED)
             return false
         }
@@ -627,6 +650,57 @@ internal class ReceiverService : Service() {
                     read = local.read - accepted, pending = local.pending - acknowledged)))) flushSmsRead()
         }
         if (syncAgain && smsReadRequest == null) { syncAgain = false; sync() }
+    }
+
+    fun deleteSms(ids: Set<String>, done: (Boolean) -> Unit): Boolean {
+        if (!state.canDeleteSms || !state.connected || smsDeletion != null) return false
+        val messages = state.data.messages.filter { it.id in ids }
+        if (messages.isEmpty()) return false
+        smsDeletion = SmsDeletion(messages, done)
+        state.deletingSms = true
+        state.changed()
+        sendSmsDeletion()
+        return true
+    }
+
+    private fun sendSmsDeletion() {
+        val deletion = smsDeletion ?: return
+        if (deletion.next == deletion.messages.size) {
+            finishSmsDeletion(deletion.allDeleted)
+            return
+        }
+        val request = id()
+        deletion.request = request
+        val batch = deletion.messages.drop(deletion.next).take(50)
+        val items = JSONArray(batch.map { JSONObject().put("id", it.id).put("row", it.row) })
+        if (!state.canDeleteSms || !send("sms_delete", request, JSONObject().put("items", items))) {
+            finishSmsDeletion(false)
+            return
+        }
+        handler.postDelayed({ if (smsDeletion?.request == request) finishSmsDeletion(false) }, 20_000)
+    }
+
+    private fun smsDeletionResult(id: String, result: JSONObject) {
+        val deletion = smsDeletion?.takeIf { it.request == id } ?: return
+        val batch = deletion.messages.drop(deletion.next).take(50).mapTo(mutableSetOf()) { it.id }
+        val items = result.optJSONArray("applied")
+        val applied = (0 until minOf(items?.length() ?: 0, 50)).mapNotNull { items?.opt(it) as? String }
+            .filter { it in batch }.toSet()
+        if (applied.isNotEmpty() && !editSmsLocal { it.deleting(applied) }) {
+            finishSmsDeletion(false)
+            return
+        }
+        deletion.allDeleted = deletion.allDeleted && applied == batch
+        deletion.next += batch.size
+        sendSmsDeletion()
+    }
+
+    private fun finishSmsDeletion(ok: Boolean) {
+        val deletion = smsDeletion ?: return
+        smsDeletion = null
+        state.deletingSms = false
+        state.changed()
+        deletion.done(ok)
     }
 
     fun editSmsLocal(transform: (SmsLocal) -> SmsLocal): Boolean {
@@ -881,6 +955,8 @@ internal class ReceiverService : Service() {
                     val saved = updateData(retained)
                     if (!saved) state.data = retained
                 }
+                state.canDeleteSms = grants.first == true && message.optBoolean("sms_delete")
+                state.canDeclineWithSms = message.optBoolean("call_decline_sms")
                 val mirror = workflow && grants.first == true && message.optBoolean("sms_read_write")
                 if (!mirror) smsReadRequest = null
                 if (state.data.smsLocal.mirrorRead != mirror) {
@@ -969,6 +1045,7 @@ internal class ReceiverService : Service() {
                 else receiveSms(if (sms.direction == "in" && sms.read == null) sms.copy(read = false) else sms)
             }
             "sms_read_result" -> finishSmsRead(id, message)
+            "sms_delete_result" -> smsDeletionResult(id, message)
             "sms_schedule_changed" -> if (watchSmsSchedules && state.canScheduleSms) requestSmsSchedules()
             "sms_schedule_result" -> finishSmsSchedule(id, message)
             "sync_changed" -> sync()
@@ -1700,6 +1777,9 @@ internal class ReceiverService : Service() {
         state.canControl = false
         state.canDial = false
         state.canSendSms = false
+        state.canDeleteSms = false
+        state.canDeclineWithSms = false
+        finishSmsDeletion(false)
         state.canWriteContacts = false
         contactWrite?.let { finishContactWrite(it.first, "unconfirmed") }
         state.senderBattery = null
@@ -1866,17 +1946,27 @@ internal class ReceiverService : Service() {
             .setContentTitle(incoming)
             .setContentText(description)
             .build()
-        val notification = Notification.Builder(this, callChannel)
+        val notification = NotificationCompat.Builder(this, callChannel)
             .setSmallIcon(R.drawable.ic_ezcall_notification)
             .setContentTitle(incoming)
             .setContentText(if (call.address.isBlank()) description else
                 state.data.name(call.address, description).let { if (it == call.address) locale.receiverNumberDisplay(it) else it })
-            .setCategory(Notification.CATEGORY_CALL)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setContentIntent(screen)
             .apply {
                 if (Build.VERSION.SDK_INT < 34 || alerts.canUseFullScreenIntent()) setFullScreenIntent(screen, true)
+                if (canReplyToCall(callID)) {
+                    val reply = Intent(this@ReceiverService, SmsNotificationAction::class.java)
+                        .setAction(SmsNotificationAction.DECLINE).setIdentifier(callID).putExtra("id", callID)
+                    val action = PendingIntent.getBroadcast(this@ReceiverService, 0, reply,
+                        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT)
+                    addAction(NotificationCompat.Action.Builder(0, locale.getString(R.string.r_decline_with_sms), action)
+                        .addRemoteInput(androidx.core.app.RemoteInput.Builder(SmsNotificationAction.TEXT)
+                            .setLabel(locale.getString(R.string.sms_reply)).build())
+                        .setAuthenticationRequired(true).setShowsUserInterface(false).build())
+                }
             }
             .setOngoing(true)
             .build()

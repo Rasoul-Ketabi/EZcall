@@ -85,7 +85,9 @@ internal data class RelayState(
         @Volatile var lastAudioSetup: String? = null
 
         fun set(state: RelayState) {
+            val linkChanged = current.connected != state.connected
             current = state
+            if (linkChanged) SenderInCallService.current?.refreshNotices()
             listener?.invoke(state)
         }
 
@@ -846,6 +848,10 @@ internal class RelayService : Service() {
             .put("sms_message_id", true)
             .put("sms_workflow", 1)
             .put("sms_read_write", runCatching { SenderSmsInbox(this).canWrite() }.getOrDefault(false))
+            .put("sms_delete", runCatching { SenderSmsInbox(this).canDelete() }.getOrDefault(false))
+            .put("call_decline_sms", Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                calls && hasPermission(permission.ANSWER_PHONE_CALLS) && Feature.CALLER.active(this) &&
+                Feature.SEND_SMS.active(this))
             .put("sms_schedule", Feature.SEND_SMS.active(this))
             .put("contacts", contacts)
             .put("call_history", readableCallHistory())
@@ -1316,6 +1322,8 @@ internal class RelayService : Service() {
             "sms_send" -> sendSms(receiver, id, message.opt("address") as? String, message.opt("body") as? String, message.opt("sim"))
             "sms_status" -> sendSmsStatus(receiver, id)
             "sms_read" -> syncSmsRead(link, id, message)
+            "sms_delete" -> deleteSms(link, id, message)
+            "call_decline_sms" -> declineWithSms(receiver, id, message)
             "sms_schedule", "sms_cancel", "sms_schedule_list" -> handleSmsSchedule(link, type, id, message)
             else -> error("Unsupported request")
         }
@@ -1567,6 +1575,38 @@ internal class RelayService : Service() {
             .onSuccess { packet.put("items", it) }
             .onFailure { if (type == "sms_schedule_list") packet.put("ok", false) }
         transport?.sendTo(link.id, packet)
+    }
+
+    private fun declineWithSms(receiver: String, request: String, message: JSONObject) {
+        if (outgoingSms?.matches(receiver, request) == true || smsResults[receiver]?.get(request) != null ||
+            runCatching { smsOutbox.receipt(receiver, request) != null }.getOrDefault(true)) {
+            sendSmsStatus(receiver, request)
+            return
+        }
+        val callID = message.optString("call").lowercase(java.util.Locale.ROOT)
+        val body = (message.opt("body") as? String)?.takeIf(Wire::validSmsBody)
+        if (!controlAllowed(permission.ANSWER_PHONE_CALLS) || !Feature.CALLER.active(this) ||
+            !Feature.SEND_SMS.active(this) || body == null || outgoingSms != null) {
+            completeSms(receiver, request, "Android could not decline the call with an SMS.")
+            return
+        }
+        val destination = if (usingNativeCalls) nativeCalls.ringingDestination(callID)
+            else call?.takeIf { it.id == callID && it.state == "ringing" }?.let { it.address to it.sim }
+        val number = destination?.first?.let(::smsAddress)
+        val sims = SenderSim(this)
+        val subscription = destination?.second ?: sims.routes.lines.singleOrNull()?.id
+        if (number == null || subscription == null || endingCall == callID ||
+            !runCatching { smsManager(sims.resolve(subscription, calls = false)).divideMessage(body).size in 1..8 }
+                .getOrDefault(false)) {
+            completeSms(receiver, request, "Android could not identify the caller or their SIM, or the message is too long.")
+            return
+        }
+        val declined = if (usingNativeCalls) nativeCalls.decline(callID, receiver) else {
+            hangUp(callID, receiver)
+            endingCall == callID
+        }
+        if (declined) sendSms(receiver, request, number, body, subscription)
+        else completeSms(receiver, request, "The call is no longer available to decline with an SMS.")
     }
 
     private fun sendSms(receiver: String, id: String, address: String?, body: String?, requestedSim: Any?) {
@@ -1840,6 +1880,38 @@ internal class RelayService : Service() {
                 if (generation == activeGeneration && link in liveLinks) {
                     transport?.sendTo(link.id, PhoneData.packet("sms_read_result", id).put("applied", applied))
                 }
+            }
+        }
+    }
+
+    private fun deleteSms(link: ReceiverLink, id: String, message: JSONObject) {
+        val items = message.optJSONArray("items") ?: return
+        if (items.length() !in 1..50) return
+        val generation = activeGeneration
+        fun authorized() = generation == activeGeneration && !stopped && link in liveLinks
+        worker.execute {
+            val applied = org.json.JSONArray()
+            val inbox = SenderSmsInbox(this)
+            val requested = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            val unknown = requested.filter { it.optLong("row", -1) <= 0 }.map { it.optString("id") }.toSet()
+            val resolved = if (unknown.isEmpty() || !authorized()) emptyMap()
+                else runCatching { inbox.findRowsForDeletion(unknown) }.getOrDefault(emptyMap())
+            val deleted = mutableSetOf<String>()
+            for (item in requested) {
+                if (!authorized()) break
+                val sms = item.optString("id")
+                val row = item.optLong("row", -1).takeIf { it > 0 } ?: resolved[sms]
+                if (row == null) {
+                    if (runCatching { inbox.confirmedDeletion(sms) }.getOrDefault(false)) applied.put(sms)
+                } else if (runCatching { inbox.delete(row, sms, ::authorized) }.getOrDefault(false)) {
+                    applied.put(sms)
+                    deleted.add(sms)
+                }
+            }
+            if (deleted.isNotEmpty()) inbox.rememberDeletions(deleted)
+            handler.post {
+                if (authorized()) transport?.sendTo(link.id,
+                    PhoneData.packet("sms_delete_result", id).put("applied", applied))
             }
         }
     }

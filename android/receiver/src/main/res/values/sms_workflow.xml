@@ -41,4 +41,22 @@
     <string name="sms_schedule_failed">Could not change scheduled messages on the sending phone.</string>
     <string name="sms_schedule_saved">SMS scheduled on the sending phone.</string>
     <string name="sms_schedule_delay">Android may send later than the selected time. The sending phone must be on and have SMS permission.</string>
+    <string name="sms_delete_sender_setup">Connect to Android and allow receivers to delete SMS in Sender sharing settings.</string>
+    <string name="sms_delete_sender_confirm">Permanently delete the selected SMS from this phone and the sending Android?</string>
+    <string name="sms_deleted_sender">SMS deleted from the sending Android.</string>
+    <string name="sms_delete_sender_failed">Android did not confirm every deletion. The remaining messages are still shown.</string>
+    <string name="sms_react">React</string>
+    <string name="sms_reaction_sends_sms">Your reaction is sent as a text message.</string>
+    <string name="sms_reaction_failed">Could not send this reaction. Check the connection and message length.</string>
+    <string name="sms_reaction_love">Love</string>
+    <string name="sms_reaction_like">Like</string>
+    <string name="sms_reaction_dislike">Dislike</string>
+    <string name="sms_reaction_laugh">Laugh</string>
+    <string name="sms_reaction_emphasize">Emphasize</string>
+    <string name="sms_reaction_question">Question</string>
+    <string name="sms_select">Select</string>
+    <string name="sms_selected_count">%1$d selected</string>
+    <string name="r_decline_with_sms">Decline with SMS</string>
+    <string name="r_decline_with_sms_failed">The call or SMS is unavailable. The call was not declined by this action.</string>
+    <string name="sms_delete_in_progress">Deleting SMS on the sending Android…</string>
 </resources>

@@ -40,4 +40,22 @@
     <string name="sms_schedule_failed">تغییر پیامک‌های زمان‌بندی‌شده در گوشی فرستنده ممکن نشد.</string>
     <string name="sms_schedule_saved">پیامک در گوشی فرستنده زمان‌بندی شد.</string>
     <string name="sms_schedule_delay">ممکن است Android پیامک را بعد از زمان انتخابی ارسال کند. گوشی فرستنده باید روشن باشد و مجوز ارسال پیامک داشته باشد.</string>
+    <string name="sms_delete_sender_setup">به اندروید وصل شوید و در تنظیمات اشتراک‌گذاری Sender به گیرنده‌ها اجازهٔ حذف پیامک بدهید.</string>
+    <string name="sms_delete_sender_confirm">پیامک‌های انتخاب‌شده برای همیشه از این گوشی و اندروید فرستنده حذف شوند؟</string>
+    <string name="sms_deleted_sender">پیامک از اندروید فرستنده حذف شد.</string>
+    <string name="sms_delete_sender_failed">اندروید حذف همهٔ پیامک‌ها را تأیید نکرد. پیامک‌های باقی‌مانده همچنان نمایش داده می‌شوند.</string>
+    <string name="sms_react">واکنش</string>
+    <string name="sms_reaction_sends_sms">واکنش شما به‌صورت پیامک ارسال می‌شود.</string>
+    <string name="sms_reaction_failed">واکنش ارسال نشد. اتصال و طول پیام را بررسی کنید.</string>
+    <string name="sms_reaction_love">دوست‌داشتن</string>
+    <string name="sms_reaction_like">پسندیدن</string>
+    <string name="sms_reaction_dislike">نپسندیدن</string>
+    <string name="sms_reaction_laugh">خنده</string>
+    <string name="sms_reaction_emphasize">تأکید</string>
+    <string name="sms_reaction_question">پرسش</string>
+    <string name="sms_select">انتخاب</string>
+    <string name="sms_selected_count">%1$d انتخاب شده</string>
+    <string name="r_decline_with_sms">رد تماس همراه با پیامک</string>
+    <string name="r_decline_with_sms_failed">تماس یا ارسال پیامک در دسترس نبود.</string>
+    <string name="sms_delete_in_progress">در حال حذف پیامک از اندروید فرستنده…</string>
 </resources>

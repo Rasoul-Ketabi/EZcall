@@ -121,6 +121,7 @@ final class RelayController: NSObject, ObservableObject {
         let address: String
         var body: String? = nil
         let sim: Int?
+        var call: String? = nil
     }
 
     private enum NetworkSetting: String, Encodable {
@@ -166,6 +167,8 @@ final class RelayController: NSObject, ObservableObject {
         let incremental_sync: Bool?
         let sms_workflow: Int?
         let sms_read_write: Bool?
+        let sms_delete: Bool?
+        let call_decline_sms: Bool?
         let sms_status: Bool?
         let sms_message_id: Bool?
     }
@@ -356,6 +359,9 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var callReconnecting = false
     @Published private(set) var microphone = RelayMicrophonePermission.current
     @Published private(set) var canSendSMS = false
+    @Published private(set) var canDeleteSMS = false
+    @Published private(set) var canDeclineWithSMS = false
+    @Published private(set) var deletingSMS = false
     @Published private(set) var canWriteContacts = false
     @Published private(set) var contactWritePending = false
     @Published private(set) var sharesContacts = false
@@ -465,6 +471,13 @@ final class RelayController: NSObject, ObservableObject {
     private var dialDeadlines = [UUID: Timer]()
     private var smsWorkflow = false
     private var smsReadRequest: SMSReadRequest?
+    private struct SMSDeletion {
+        var remaining: [RelaySMS]
+        var request: SMSDeleteRequest?
+        var allDeleted = true
+    }
+    private var smsDeletion: SMSDeletion?
+    private var callReplyNotifications = Set<String>()
     private var smsStatusLookup = false
     private var smsMessageIDSupported = false
     private var smsChecking = false
@@ -1023,7 +1036,28 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    func sendSMS(to address: String, body: String, sim: Int? = nil, completion: ((Bool, String) -> Void)? = nil) -> String? {
+    var callAvailableToDeclineWithSMS: RelayCall? {
+        guard status == .connected, canSendSMS, canDeclineWithSMS, callControl, !sendingSMS,
+              let call = activeCall, call.state == .ringing, call.call_control != false,
+              call.simulated != true, smsDestination(call.address) != nil else { return nil }
+        return call
+    }
+
+    @discardableResult
+    func declineWithSMS(_ id: String, body: String) -> Bool {
+        guard let call = callAvailableToDeclineWithSMS, call.id == id else {
+            report(ezText("This call is no longer available to decline with an SMS."))
+            return false
+        }
+        let started = sendSMS(to: call.address, body: body, decliningCall: id) { [weak self] sent, message in
+            if !sent { self?.report(ezText(message)) }
+        } != nil
+        if !started { report(ezText("Enter a shorter message and check the connection.")) }
+        return started
+    }
+
+    func sendSMS(to address: String, body: String, sim: Int? = nil, decliningCall: String? = nil,
+                 completion: ((Bool, String) -> Void)? = nil) -> String? {
         guard status == .connected, canSendSMS, smsRequest == nil,
               data.smsLocal?.blocked.contains(address) != true,
               let destination = smsDestination(address),
@@ -1045,7 +1079,8 @@ final class RelayController: NSObject, ObservableObject {
         outgoingSMS = OutgoingSMS(id: id, address: address, body: body, date: Date(), sim: sim,
                                   canStoreInHistory: smsMessageIDSupported)
         sendingSMS = true
-        send(OutgoingRequest(type: "sms_send", id: id, address: destination, body: body, sim: sim))
+        let type = decliningCall == nil ? "sms_send" : "call_decline_sms"
+        send(OutgoingRequest(type: type, id: id, address: destination, body: body, sim: sim, call: decliningCall))
         if smsRequest != nil {
             smsDeadline = after(35) { relay in
                 relay.checkSMS(id)
@@ -1112,14 +1147,64 @@ final class RelayController: NSObject, ObservableObject {
         return true
     }
 
-    func deleteSMSConversation(_ address: String) {
-        let ids = Set(data.messages.lazy.filter { $0.address == address }.map(\.id))
-        guard !ids.isEmpty, editSMSLocal({ local in
-            local.delete(ids)
-            local.pinned?.remove(address)
-            local.muted.remove(address)
-        }) else { return }
-        if let outgoingSMS, outgoingSMS.address == address { discardOutgoingSMS(outgoingSMS.id) }
+    func retainedSMSOnly(_ ids: Set<String>) -> Bool {
+        !ids.isEmpty && ids.isSubset(of: data.keptMessageIDs ?? [])
+    }
+
+    func deleteSMS(_ ids: Set<String>) {
+        guard !ids.isEmpty, smsDeletion == nil else { return }
+        let retained = ids.intersection(data.keptMessageIDs ?? [])
+        let remote = data.messages.filter { ids.contains($0.id) && !retained.contains($0.id) }
+        guard remote.isEmpty || (status == .connected && canDeleteSMS) else {
+            report(ezText("Connect to Android and allow receivers to delete SMS in Sender sharing settings."))
+            return
+        }
+        if !retained.isEmpty, !editSMSLocal({ $0.delete(retained) }) { return }
+        guard !remote.isEmpty else { return }
+        smsDeletion = SMSDeletion(remaining: remote)
+        deletingSMS = true
+        sendSMSDeletion()
+    }
+
+    private func sendSMSDeletion() {
+        guard var deletion = smsDeletion else { return }
+        guard !deletion.remaining.isEmpty else {
+            finishSMSDeletion(deletion.allDeleted)
+            return
+        }
+        guard status == .connected, canDeleteSMS else {
+            finishSMSDeletion(false)
+            return
+        }
+        let request = SMSDeleteRequest(id: UUID().uuidString.lowercased(),
+            items: deletion.remaining.prefix(50).map { .init(id: $0.id, row: $0.row) })
+        deletion.request = request
+        smsDeletion = deletion
+        send(request)
+        _ = after(20) { relay in
+            if relay.smsDeletion?.request?.id == request.id { relay.finishSMSDeletion(false) }
+        }
+    }
+
+    private func receiveSMSDeletion(_ result: SMSReadResult) {
+        guard var deletion = smsDeletion, let request = deletion.request, request.id == result.id else { return }
+        let batch = Set(request.items.map(\.id))
+        let applied = Set(result.applied.prefix(50)).intersection(batch)
+        if !applied.isEmpty, !editSMSLocal({ $0.delete(applied) }) {
+            finishSMSDeletion(false)
+            return
+        }
+        deletion.remaining.removeAll { batch.contains($0.id) }
+        deletion.allDeleted = deletion.allDeleted && applied == batch
+        smsDeletion = deletion
+        sendSMSDeletion()
+    }
+
+    private func finishSMSDeletion(_ success: Bool) {
+        guard smsDeletion != nil else { return }
+        smsDeletion = nil
+        deletingSMS = false
+        if !success { report(ezText("Android did not confirm every deletion. The remaining messages are still shown.")) }
     }
 
     func deleteCalls(_ ids: Set<String>) {
@@ -1787,6 +1872,16 @@ final class RelayController: NSObject, ObservableObject {
         handsetDial = nil
         canDial = false
         canSendSMS = false
+        canDeleteSMS = false
+        canDeclineWithSMS = false
+        finishSMSDeletion(false)
+        if !callReplyNotifications.isEmpty {
+            let identifiers = callReplyNotifications.map { notificationID("call", $0) }
+            let center = UNUserNotificationCenter.current()
+            center.removePendingNotificationRequests(withIdentifiers: identifiers)
+            center.removeDeliveredNotifications(withIdentifiers: identifiers)
+            callReplyNotifications.removeAll()
+        }
         canWriteContacts = false
         sharesContacts = false
         ContactCopies.shared.pause()
@@ -2303,6 +2398,8 @@ final class RelayController: NSObject, ObservableObject {
             } else {
                 logger.debug("SMS live packet already known or deleted")
             }
+        case "sms_delete_result":
+            receiveSMSDeletion(try decoder.decode(SMSReadResult.self, from: payload))
         case "sms_read_result":
             finishSMSRead(try decoder.decode(SMSReadResult.self, from: payload))
         case "sms_status":
@@ -2317,6 +2414,12 @@ final class RelayController: NSObject, ObservableObject {
             let call = try decoder.decode(RelayCall.self, from: payload)
             guard validID(call.id), call.address.utf8.count <= 256, validDate(call.date) else {
                 throw WireError.malformed
+            }
+            if call.state != .ringing && callReplyNotifications.remove(call.id) != nil {
+                let center = UNUserNotificationCenter.current()
+                let identifiers = [notificationID("call", call.id)]
+                center.removePendingNotificationRequests(withIdentifiers: identifiers)
+                center.removeDeliveredNotifications(withIdentifiers: identifiers)
             }
             defer { if receivedCallTransport != nil { refreshLiveStatus() } }
             if call.managed == true {
@@ -2404,6 +2507,8 @@ final class RelayController: NSObject, ObservableObject {
             if callReconnecting { requestCallRecovery() }
             audioMode = AudioMode(rawValue: capabilities.audio) ?? .off
             canSendSMS = capabilities.send_sms ?? false
+            canDeleteSMS = capabilities.texts == true && capabilities.sms_delete == true
+            canDeclineWithSMS = capabilities.call_decline_sms == true
             incrementalSync = capabilities.incremental_sync == true
             smsWorkflow = capabilities.sms_workflow == 1
             if smsWorkflow && capabilities.texts == true && data.smsWorkflow != true { needsSync = true }
@@ -2662,11 +2767,20 @@ final class RelayController: NSObject, ObservableObject {
             }
             if callControl || call.simulated == true, let id {
                 let alertID = notificationID("call", call.id)
+                if isNew && callAvailableToDeclineWithSMS?.id == call.id {
+                    callReplyNotifications.insert(call.id)
+                    alert(ezText("Incoming call on Android"), id: alertID, replyCall: call.id)
+                }
                 calls.reportIncoming(id, address: call.address, name: name(for: call.address),
                                      simulated: call.simulated == true, hold: call.hold == true) { [weak self] in
                     guard let self, activeCall?.id == call.id, activeCall?.state == .ringing,
                           activeCall?.call_control != false else { return }
-                    alert(ezText("Incoming call on Android"), id: alertID)
+                    if callAvailableToDeclineWithSMS?.id == call.id {
+                        callReplyNotifications.insert(call.id)
+                        alert(ezText("Incoming call on Android"), id: alertID, replyCall: call.id)
+                    } else {
+                        alert(ezText("Incoming call on Android"), id: alertID)
+                    }
                 }
             } else if isNew {
                 alert(ezText("Incoming call on Android"), id: notificationID("call", call.id))
@@ -3120,11 +3234,11 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func alert(_ body: String, title: String = "", id: String, messageID: String? = nil,
-                       hasCode: Bool = false, canReply: Bool = false) {
+                       hasCode: Bool = false, canReply: Bool = false, replyCall: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        if messageID == nil || activeCall?.state != .active {
+        if replyCall == nil && (messageID == nil || activeCall?.state != .active) {
             content.sound = .default
         }
         content.threadIdentifier = "android-relay"
@@ -3133,6 +3247,10 @@ final class RelayController: NSObject, ObservableObject {
             content.categoryIdentifier = canReply ? category : category + "-read-only"
             content.userInfo["messageID"] = messageID
             content.threadIdentifier = "android-sms"
+        }
+        if let replyCall {
+            content.categoryIdentifier = "relay-call-reply"
+            content.userInfo["callID"] = replyCall
         }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         let logger = self.logger

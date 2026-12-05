@@ -1,6 +1,205 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Version": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "نسخه"}}, "ar": {"stringUnit": {"state": "translated", "value": "الإصدار"}}, "es": {"stringUnit": {"state": "translated", "value": "Versión"}}, "fr": {"stringUnit": {"state": "translated", "value": "Version"}}, "it": {"stringUnit": {"state": "translated", "value": "Versione"}}, "tr": {"stringUnit": {"state": "translated", "value": "Sürüm"}}}},
+    "Decline with SMS": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رد تماس همراه با پیامک"
+          }
+        }
+      }
+    },
+    "This call is no longer available to decline with an SMS.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیگر نمی‌توان این تماس را همراه با پیامک رد کرد."
+          }
+        }
+      }
+    },
+    "Enter a shorter message and check the connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام کوتاه‌تری بنویسید و اتصال را بررسی کنید."
+          }
+        }
+      }
+    },
+    "Selected Messages": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌های انتخاب‌شده"
+          }
+        }
+      }
+    },
+    "Delete Messages?": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌ها حذف شوند؟"
+          }
+        }
+      }
+    },
+    "Delete the selected messages from this iPhone?": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیام‌های انتخاب‌شده از این آیفون حذف شوند؟"
+          }
+        }
+      }
+    },
+    "Permanently delete the selected SMS from this iPhone and the sending Android?": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیامک‌های انتخاب‌شده برای همیشه از این گوشی و اندروید فرستنده حذف شوند؟"
+          }
+        }
+      }
+    },
+    "Connect to Android and allow receivers to delete SMS in Sender sharing settings.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به اندروید وصل شوید و در تنظیمات اشتراک‌گذاری Sender به گیرنده‌ها اجازهٔ حذف پیامک بدهید."
+          }
+        }
+      }
+    },
+    "Android did not confirm every deletion. The remaining messages are still shown.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اندروید حذف همهٔ پیامک‌ها را تأیید نکرد. پیامک‌های باقی‌مانده همچنان نمایش داده می‌شوند."
+          }
+        }
+      }
+    },
+    "React": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "واکنش"
+          }
+        }
+      }
+    },
+    "Your reaction is sent as a text message.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "واکنش شما به‌صورت پیامک ارسال می‌شود."
+          }
+        }
+      }
+    },
+    "Could not send this reaction. Check the connection and message length.": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "واکنش ارسال نشد. اتصال و طول پیام را بررسی کنید."
+          }
+        }
+      }
+    },
+    "Love": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دوست‌داشتن"
+          }
+        }
+      }
+    },
+    "Like": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پسندیدن"
+          }
+        }
+      }
+    },
+    "Dislike": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نپسندیدن"
+          }
+        }
+      }
+    },
+    "Laugh": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خنده"
+          }
+        }
+      }
+    },
+    "Emphasize": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأکید"
+          }
+        }
+      }
+    },
+    "Question": {
+      "extractionState": "manual",
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پرسش"
+          }
+        }
+      }
+    },
     "Import Contacts to EasyCall": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "وارد کردن مخاطبان به ایزی‌کال"}}, "ar": {"stringUnit": {"state": "translated", "value": "استيراد جهات الاتصال إلى EasyCall"}}, "es": {"stringUnit": {"state": "translated", "value": "Importar contactos a EasyCall"}}, "fr": {"stringUnit": {"state": "translated", "value": "Importer dans EasyCall"}}, "it": {"stringUnit": {"state": "translated", "value": "Importa contatti in EasyCall"}}, "tr": {"stringUnit": {"state": "translated", "value": "Kişileri EasyCall’a aktar"}}}},
     "Contacts Imported": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "مخاطبان وارد شدند"}}, "ar": {"stringUnit": {"state": "translated", "value": "تم استيراد جهات الاتصال"}}, "es": {"stringUnit": {"state": "translated", "value": "Contactos importados"}}, "fr": {"stringUnit": {"state": "translated", "value": "Contacts importés"}}, "it": {"stringUnit": {"state": "translated", "value": "Contatti importati"}}, "tr": {"stringUnit": {"state": "translated", "value": "Kişiler aktarıldı"}}}},
     "SMS Code AutoFill": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "پر کردن خودکار کد پیامک"}}, "ar": {"stringUnit": {"state": "translated", "value": "تعبئة رمز الرسالة تلقائيًا"}}, "es": {"stringUnit": {"state": "translated", "value": "Autorrelleno de códigos SMS"}}, "fr": {"stringUnit": {"state": "translated", "value": "Remplissage des codes SMS"}}, "it": {"stringUnit": {"state": "translated", "value": "Compilazione automatica codici SMS"}}, "tr": {"stringUnit": {"state": "translated", "value": "SMS kodlarını otomatik doldur"}}}},

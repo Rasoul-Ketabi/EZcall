@@ -45,6 +45,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
@@ -1108,6 +1109,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(button(if (ringing) getString(R.string.r_decline) else getString(R.string.r_end_call), R.drawable.receiver_end, danger = true) {
                     ReceiverService.current?.end(call.id)
                 }.apply { isEnabled = !state.pendingCall }, fullWidth(top = if (ringing) 4 else 0))
+                addDeclineWithSms(call)
             }, fullWidth(top = 12))
             addRemoteControls(call)
         })
@@ -1246,9 +1248,32 @@ open class ReceiverActivity : AppCompatActivity() {
                         }, actionWidth())
                     }
                 }, fullWidth())
+                addDeclineWithSms(call)
             }
             addRemoteControls(call)
         })
+    }
+
+    private fun LinearLayout.addDeclineWithSms(call: ReceivedCall) {
+        if (ReceiverService.current?.canReplyToCall(call.id) != true) return
+        addView(button(getString(R.string.r_decline_with_sms), R.drawable.ic_sms, secondary = true) {
+            val field = com.google.android.material.textfield.TextInputLayout(this@ReceiverActivity).apply {
+                hint = getString(R.string.sms_reply)
+            }
+            val input = com.google.android.material.textfield.TextInputEditText(field.context).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 2
+            }
+            field.addView(input)
+            ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.r_decline_with_sms).setView(field)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.r_decline_with_sms) { _, _ ->
+                    if (ReceiverService.current?.declineWithSms(call.id, input.text.toString()) != true) {
+                        android.widget.Toast.makeText(this@ReceiverActivity, R.string.r_decline_with_sms_failed,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }, fullWidth(top = 8))
     }
 
     private fun renderAudioTestCall(test: ReceiverAudioTest, active: Boolean) {
@@ -1411,10 +1436,7 @@ open class ReceiverActivity : AppCompatActivity() {
                         }
                         R.string.sms_mark_read -> { markSmsLocal(ids, true); endSmsSelection() }
                         R.string.sms_mark_unread -> { markSmsLocal(ids, false); endSmsSelection() }
-                        R.string.sms_delete -> ModalSheetBuilder(this).setMessage(R.string.sms_delete_local)
-                            .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_delete) { _, _ ->
-                                if (changeSmsLocal { it.deleting(ids) }) endSmsSelection()
-                            }.show()
+                        R.string.sms_delete -> confirmSmsDeletion(ids, ::endSmsSelection)
                         else -> endSmsSelection()
                     }
                 }.show()
@@ -1728,8 +1750,10 @@ open class ReceiverActivity : AppCompatActivity() {
                 setOnClickListener { confirmForget() }
             }
             addView(forgetSettings, fullWidth(top = 8))
-            packageManager.getPackageInfo(packageName, 0).versionName?.let { version ->
-                addView(label(getString(R.string.ez_installed_version, version),
+            val packageInfo = packageManager.getPackageInfo(packageName, 0)
+            packageInfo.versionName?.let { version ->
+                val installed = "$version (${PackageInfoCompat.getLongVersionCode(packageInfo)})"
+                addView(label(getString(R.string.ez_installed_version, installed),
                     R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
                     gravity = Gravity.CENTER
                 }, fullWidth(top = 16))

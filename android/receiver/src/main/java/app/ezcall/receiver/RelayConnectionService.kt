@@ -167,6 +167,7 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
                 display(call)
                 val control = call.control
                 connectionCapabilities = (if (ReceiverState.microphoneAvailable) CAPABILITY_MUTE else 0) or
+                    (if (relay.canReplyToCall(id)) CAPABILITY_RESPOND_VIA_TEXT else 0) or
                     (if (control?.owned == true && control.hold) CAPABILITY_SUPPORT_HOLD or CAPABILITY_HOLD else 0)
                 if (control != null && !control.owned && call.state != "ringing") {
                     close(if (state == STATE_RINGING) DisconnectCause.ANSWERED_ELSEWHERE else DisconnectCause.OTHER)
@@ -184,7 +185,10 @@ internal class RelayConnection(private val relay: ReceiverService, val id: Strin
     override fun onAnswer(videoState: Int) = onAnswer()
     override fun onReject() = end(DisconnectCause.REJECTED)
     override fun onReject(reason: Int) = onReject()
-    override fun onReject(replyMessage: String?) = onReject()
+    override fun onReject(replyMessage: String?) {
+        if (replyMessage.isNullOrBlank()) onReject()
+        else if (relay.declineWithSms(id, replyMessage)) localEnd = DisconnectCause.REJECTED
+    }
     override fun onAbort() = end(DisconnectCause.CANCELED)
     override fun onDisconnect() = end(DisconnectCause.LOCAL)
     override fun onHold() { relay.control(id, "hold") }
