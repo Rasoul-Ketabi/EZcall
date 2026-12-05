@@ -14,12 +14,13 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 39
+    const val VERSION = 41
     const val HANDSET_ISOLATION_FAILED = "Android couldn't keep audio off the sending phone."
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
     const val FRAME_SAMPLES = Opus.FRAME_SAMPLES
     const val FRAME_BYTES = Opus.FRAME_BYTES
     const val LIVE_QUEUE_FRAMES = 5
+    private const val WIFI_UPLINK_QUEUE_FRAMES = 9
     const val FRAME_MS = FRAME_SAMPLES * 1000L / SAMPLE_RATE
     const val LIVE_QUEUE_MS = LIVE_QUEUE_FRAMES * FRAME_MS
 
@@ -37,6 +38,7 @@ internal object AudioBridge {
     const val ROUTE_FAILED = 0x17
     const val PCM = 0x20
     const val DTMF = 0x21
+    const val WIFI_UPLINK_PCM = 0x22
     const val DTMF_DIGITS = "123456789*0#"
     const val ERROR = 0x30
     const val UPLINK_CHECK = 0x31
@@ -127,11 +129,12 @@ internal object AudioBridge {
         }
     }
 
-    class QueuedPcm(val bytes: ByteArray, val queuedAt: Long)
+    class QueuedPcm(val bytes: ByteArray, val queuedAt: Long, val wifi: Boolean = false)
 
-    class UplinkPcm(extraBufferFrames: Int = 0) {
-        private val reserveFrames = BUFFER_FRAMES + extraBufferFrames
-        private val maxAgeMs = LIVE_QUEUE_MS + extraBufferFrames * FRAME_MS
+    fun uplinkQueueFrames(wifi: Boolean, extraBluetoothFrames: Int) =
+        if (wifi) WIFI_UPLINK_QUEUE_FRAMES else LIVE_QUEUE_FRAMES + extraBluetoothFrames
+
+    class UplinkPcm(private val extraBufferFrames: Int = 0) {
         private val gap = ByteArray(FRAME_BYTES)
         private val fade = SAMPLE_RATE / 250
         private var lastSample = 0
@@ -146,10 +149,11 @@ internal object AudioBridge {
             // Only fresh speech can count toward the startup reserve after a stall.
             while (true) {
                 val head = queue.peek() ?: break
-                if (now - head.queuedAt < maxAgeMs) break
+                if (now - head.queuedAt < uplinkQueueFrames(head.wifi, extraBufferFrames) * FRAME_MS) break
                 if (queue.remove(head)) expiredFrames++
             }
             // Refill before playing so brief uneven arrivals do not immediately become silence.
+            val reserveFrames = BUFFER_FRAMES + if (queue.peek()?.wifi == true) 2 else extraBufferFrames
             if (buffering && queue.size < reserveFrames) return null
             val pcm = queue.poll()
             if (pcm != null) {

@@ -52,7 +52,7 @@ internal fun relayOtp(message: ReceivedSms, now: Long): RelayOtp? {
 private data class OtpField(val id: AutofillId, val position: Int, val focused: Boolean, val webHost: String?)
 private data class OtpTarget(val packageName: String, val ids: List<AutofillId>, val webHost: String?)
 
-private fun AssistStructure.otpTarget(): OtpTarget? {
+private fun AssistStructure.otpTarget(focusedId: AutofillId? = null): OtpTarget? {
     val app = activityComponent?.packageName ?: return null
     for (index in 0 until windowNodeCount) {
         val fields = mutableListOf<OtpField>()
@@ -63,27 +63,40 @@ private fun AssistStructure.otpTarget(): OtpTarget? {
             val host = node.webDomain?.lowercase() ?: parentHost
             val id = node.autofillId
             if (id != null && node.autofillType == View.AUTOFILL_TYPE_TEXT && node.isEnabled) {
-                val hints = node.autofillHints.orEmpty()
-                val single = "smsOTPCode" in hints || node.htmlInfo?.attributes?.any {
-                    it.first.equals("autocomplete", ignoreCase = true) &&
-                        it.second.trim().substringAfterLast(' ').equals("one-time-code", ignoreCase = true)
-                } == true
-                val position = if (single) 0 else hints.asSequence().mapNotNull { hint ->
-                    if (hint.startsWith("smsOTPCode")) hint.removePrefix("smsOTPCode").toIntOrNull()?.takeIf { it in 1..8 }
-                    else null
-                }.firstOrNull()
-                if (position != null) fields.add(OtpField(id, position, node.isFocused, host))
+                val focused = focusedId?.let { it == id } ?: node.isFocused
+                val attributes = node.htmlInfo?.attributes?.associate { it.first.lowercase() to it.second }.orEmpty()
+                val position = otpFieldPosition(node.autofillHints.orEmpty(), attributes, node.maxTextLength,
+                    node.hint, node.idEntry)
+                if (position != null) fields.add(OtpField(id, position, focused, host))
             }
             for (child in 0 until node.childCount) pending.add(node.getChildAt(child) to host)
         }
         val focused = fields.singleOrNull { it.focused } ?: continue
         if (focused.position == 0) return OtpTarget(app, listOf(focused.id), focused.webHost)
         val digits = fields.filter { it.position > 0 && it.webHost == focused.webHost }.sortedBy { it.position }
-        if (digits.map { it.position } == (1..digits.size).toList()) {
+        if (digits.size >= 4 && digits.map { it.position } == (1..digits.size).toList()) {
             return OtpTarget(app, digits.map { it.id }, focused.webHost)
         }
     }
     return null
+}
+
+private val otpFieldLabels = setOf("otp", "otpcode", "smsotpcode", "smscode", "onetimecode",
+    "verificationcode", "کدتایید", "کدتأیید", "کدورود", "رمزیکبارمصرف")
+private val autocompleteSeparator = Regex("""\s+""")
+
+internal fun otpFieldPosition(hints: Array<out String>, attributes: Map<String, String>,
+                              maxLength: Int, hint: String?, id: String?): Int? {
+    val otpHint = "smsOTPCode"
+    val autocomplete = attributes["autocomplete"].orEmpty().split(autocompleteSeparator)
+    if (otpHint in hints || autocomplete.any { it.equals("one-time-code", ignoreCase = true) }) return 0
+    hints.firstNotNullOfOrNull { value ->
+        if (value.startsWith(otpHint)) value.removePrefix(otpHint).toIntOrNull()?.takeIf { it in 1..8 } else null
+    }?.let { return it }
+    val htmlMaxLength = attributes["maxlength"]?.toIntOrNull() ?: -1
+    if (maxLength in 0..3 || htmlMaxLength in 0..3) return null
+    val labels = listOf(hint, id, attributes["id"], attributes["name"], attributes["placeholder"], attributes["aria-label"])
+    return 0.takeIf { labels.filterNotNull().any { it.filter(Char::isLetterOrDigit).lowercase() in otpFieldLabels } }
 }
 
 private fun Context.canFill(otp: RelayOtp, target: OtpTarget): Boolean {
@@ -102,13 +115,22 @@ private fun Context.relayInbox(): ReceiverData? {
     return if (ReceiverService.current == null) ReceiverVault(this).load() else ReceiverState.data
 }
 
-private fun ReceiverData.eligibleOtp(message: ReceivedSms, now: Long): RelayOtp? {
-    if (message.id in smsLocal.deleted || conversationKey(message.address, country) in smsLocal.blocked) return null
-    return relayOtp(message, now)
-}
+internal data class OtpSuggestion(val message: ReceivedSms, val otp: RelayOtp, val source: String)
 
-private const val OTP_MESSAGE_ID = "app.ezcall.receiver.OTP_MESSAGE_ID"
+internal fun ReceiverData.recentOtpSuggestions(now: Long): Sequence<OtpSuggestion> =
+    messages.asSequence().takeWhile { it.date > now - 180_000 }
+        .sortedWith(compareByDescending<ReceivedSms> { it.date }.thenByDescending { it.row ?: 0L })
+        .mapNotNull { message ->
+            val otp = relayOtp(message, now) ?: return@mapNotNull null
+            val sender = conversationKey(message.address, country)
+            if (message.id in smsLocal.deleted || sender in smsLocal.blocked) return@mapNotNull null
+            val source = otp.domain?.let { "domain:$it" } ?: "sender:$sender"
+            OtpSuggestion(message, otp, source)
+        }.distinctBy { it.source }
+
+private const val OTP_SOURCE = "app.ezcall.receiver.OTP_SOURCE"
 private const val OTP_TARGET_APP = "app.ezcall.receiver.OTP_TARGET_APP"
+private const val OTP_FOCUSED_ID = "app.ezcall.receiver.OTP_FOCUSED_ID"
 
 class ReceiverAutofillService : AutofillService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -117,25 +139,28 @@ class ReceiverAutofillService : AutofillService() {
 
     override fun onFillRequest(request: FillRequest, signal: CancellationSignal, callback: FillCallback) {
         clearWait()
-        val target = request.fillContexts.lastOrNull()?.structure?.otpTarget()
+        val context = request.fillContexts.lastOrNull()
+        val focusedId = context?.focusedId
+        val target = context?.structure?.otpTarget(focusedId)
         if (target == null || !PairKey(this).exists() || signal.isCanceled) {
             callback.onSuccess(null)
             return
         }
-        val ready = response(request, target)
-        if (ready != null || Build.VERSION.SDK_INT < 33) {
-            callback.onSuccess(ready)
-            return
-        }
-        val sender = request.delayedFillIntentSender
+        val sender = if (Build.VERSION.SDK_INT >= 33) request.delayedFillIntentSender else null
+        fun suggestions() = relayInbox()?.recentOtpSuggestions(System.currentTimeMillis())
+            ?.filter { canFill(it.otp, target) }?.take(3)?.toList().orEmpty()
+        val matches = suggestions()
         if (sender == null) {
-            callback.onSuccess(null)
+            callback.onSuccess(response(request, target, focusedId, matches, delayFill = false))
             return
         }
 
         val listener: () -> Unit = listener@{
             if (signal.isCanceled) { clearWait(); return@listener }
-            val delayed = response(request, target) ?: return@listener
+            val updated = suggestions()
+            // Same-source suggestions already resolve the latest code when selected.
+            if (matches.map { it.source } == updated.map { it.source }) return@listener
+            val delayed = response(request, target, focusedId, updated, delayFill = false) ?: return@listener
             clearWait()
             runCatching {
                 sender.sendIntent(this, 0, Intent().putExtra(EXTRA_FILL_RESPONSE, delayed), null, null)
@@ -145,19 +170,18 @@ class ReceiverAutofillService : AutofillService() {
         ReceiverState.listeners.add(listener)
         handler.postDelayed(endWait, 90_000)
         signal.setOnCancelListener { handler.post { if (waiting === listener) clearWait() } }
-        callback.onSuccess(FillResponse.Builder().setFlags(FillResponse.FLAG_DELAY_FILL).build())
+        callback.onSuccess(response(request, target, focusedId, matches, delayFill = true))
     }
 
-    private fun response(request: FillRequest, target: OtpTarget): FillResponse? {
+    private fun response(request: FillRequest, target: OtpTarget, focusedId: AutofillId?,
+                         matches: List<OtpSuggestion>, delayFill: Boolean): FillResponse? {
+        if (!delayFill && matches.isEmpty()) return null
         val data = relayInbox() ?: return null
-        val now = System.currentTimeMillis()
-        val matches = data.messages.asSequence().takeWhile { it.date > now - 180_000 }.filter { sms ->
-            data.eligibleOtp(sms, now)?.let { canFill(it, target) } == true
-        }.take(3).toList()
-        if (matches.isEmpty()) return null
         return FillResponse.Builder().apply {
-            for ((index, sms) in matches.withIndex()) {
-                val label = getString(R.string.r_sms_autofill_use, data.name(sms.address, getString(R.string.r_unknown)))
+            if (delayFill) setFlags(FillResponse.FLAG_DELAY_FILL)
+            for ((index, suggestion) in matches.withIndex()) {
+                val issuer = suggestion.otp.domain ?: data.name(suggestion.message.address, getString(R.string.r_unknown))
+                val label = getString(R.string.r_sms_autofill_use, issuer)
                 val menu = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
                     setTextViewText(android.R.id.text1, label)
                 }
@@ -169,11 +193,11 @@ class ReceiverAutofillService : AutofillService() {
                 }
                 val intent = Intent(this@ReceiverAutofillService, ReceiverOtpFillActivity::class.java).apply {
                     identifier = UUID.randomUUID().toString()
-                    putExtra(OTP_MESSAGE_ID, sms.id)
+                    putExtra(OTP_SOURCE, suggestion.source)
                     putExtra(OTP_TARGET_APP, target.packageName)
+                    putExtra(OTP_FOCUSED_ID, focusedId)
                 }
-                val flags = PendingIntent.FLAG_ONE_SHOT or
-                    (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_ONE_SHOT
                 builder.setAuthentication(PendingIntent.getActivity(this@ReceiverAutofillService, 0, intent, flags).intentSender)
                 addDataset(builder.build())
             }
@@ -209,10 +233,10 @@ class ReceiverOtpFillActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val structure = intent.getParcelableExtra<AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE)
-        val target = structure?.otpTarget()
-        val data = relayInbox()
-        val message = data?.messages?.firstOrNull { it.id == intent.getStringExtra(OTP_MESSAGE_ID) }
-        val otp = if (data != null && message != null) data.eligibleOtp(message, System.currentTimeMillis()) else null
+        val target = structure?.otpTarget(intent.getParcelableExtra<AutofillId>(OTP_FOCUSED_ID))
+        val source = intent.getStringExtra(OTP_SOURCE)
+        val otp = relayInbox()?.recentOtpSuggestions(System.currentTimeMillis())
+            ?.firstOrNull { it.source == source }?.otp
         if (target != null && otp != null && target.packageName == intent.getStringExtra(OTP_TARGET_APP) &&
             canFill(otp, target)) {
             val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
@@ -224,7 +248,12 @@ class ReceiverOtpFillActivity : Activity() {
                     setValue(id, AutofillValue.forText(text))
                 }
             }.build()
-            setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, result))
+            setResult(RESULT_OK, Intent().apply {
+                putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, result)
+                if (Build.VERSION.SDK_INT >= 31) {
+                    putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT_EPHEMERAL_DATASET, true)
+                }
+            })
         }
         finish()
     }

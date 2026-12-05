@@ -50,6 +50,14 @@ internal fun matchingSms(messages: List<ReceivedSms>, name: String, query: Strin
     messages.firstOrNull { it.body.contains(query, ignoreCase = true) }
         ?: messages.firstOrNull { name.contains(query, ignoreCase = true) || it.address.matchesReceiverNumber(query) }
 
+internal fun ReceiverData.newSyncedSmsAlerts(previous: ReceiverData, rows: Collection<ReceivedSms>, now: Long): List<ReceivedSms> {
+    if (!previous.smsImportComplete || rows.isEmpty()) return emptyList()
+    val known = previous.messages.mapTo(mutableSetOf()) { it.id }
+    val fresh = rows.filter { it.direction == "in" && it.date in (now - 180_000)..(now + 60_000) && it.id !in known }
+        .mapTo(mutableSetOf()) { it.id }
+    return messages.filter { it.id in fresh && it.read != true && smsLocal.unread(it) }
+}
+
 internal data class ScheduledMessage(val id: String, val at: Long, val address: String, val state: String)
 
 internal fun smsCode(text: String): String? {

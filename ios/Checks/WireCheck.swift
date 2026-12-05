@@ -147,6 +147,20 @@ struct WireCheck {
         try check(RelayPasscode(id: "old", sender: "Sender", body: "Code 123456", plainCode: "123456",
                                 receivedAt: now.addingTimeInterval(-RelayPasscode.lifetime), now: now) == nil,
                   "Old synced codes cannot be offered to AutoFill")
+        let earlier = now.addingTimeInterval(-1)
+        let previousBound = RelayPasscode(id: "old-bound", sender: "Another Sender",
+                                          body: "@example.com #111111", plainCode: nil, receivedAt: earlier, now: now)
+        let previousPlain = RelayPasscode(id: "old-plain", sender: "Old contact name", senderAddress: "1313",
+                                          body: "Code 111111", plainCode: "111111", receivedAt: earlier, now: now)
+        let latestPlain = RelayPasscode(id: "new-plain", sender: "Sender", senderAddress: "1313",
+                                        body: "Code 654321", plainCode: "654321", receivedAt: now, now: now)
+        let otherPlain = RelayPasscode(id: "other-plain", sender: "Sender", senderAddress: "1414",
+                                       body: "Code 222222", plainCode: "222222", receivedAt: earlier, now: now)
+        let latest = RelayPasscode.latestBySource([previousBound, previousPlain, otherPlain, boundCode, latestPlain].compactMap { $0 })
+        try check(latest.map(\.id) == ["bound", "new-plain", "other-plain"],
+                  "AutoFill keeps the newest code for each domain or unbound sender address")
+        try check(latest.first { $0.source == previousPlain?.source }?.code == "654321",
+                  "An opened picker can resolve a replacement code from the selected sender")
 
         let kept = data.keepingHistory().keepingHistory()
         let keptInbox = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(kept))

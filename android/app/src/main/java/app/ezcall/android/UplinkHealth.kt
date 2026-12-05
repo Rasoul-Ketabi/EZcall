@@ -10,6 +10,7 @@ internal object UplinkHealth {
     data class Record(val result: Result, val redirect: Boolean, val at: Long)
 
     private const val PREFS = "call_audio"
+    private const val LAST_ROUTE = "last_automatic_route"
 
     fun result(wire: Int) = if (wire == AudioBridge.CHECK_REACHED) Result.REACHED else Result.UNKNOWN
 
@@ -25,6 +26,26 @@ internal object UplinkHealth {
     fun confirmed(context: Context, redirect: Boolean): Boolean =
         prefs(context).getString(confirmedBuildKey(redirect), null) == Build.FINGERPRINT ||
             load(context)?.let { it.result == Result.REACHED && it.redirect == redirect } == true
+
+    fun lastAutomaticRouteIsNormal(context: Context): Boolean? =
+        when (prefs(context).getString(LAST_ROUTE, null)) {
+            "${Build.FINGERPRINT}|normal" -> true
+            "${Build.FINGERPRINT}|redirect" -> false
+            else -> null
+        }
+
+    fun rememberAutomaticRoute(context: Context, normal: Boolean) {
+        val route = if (normal) "normal" else "redirect"
+        val saved = "${Build.FINGERPRINT}|$route"
+        val preferences = prefs(context)
+        if (preferences.getString(LAST_ROUTE, null) != saved) {
+            preferences.edit().putString(LAST_ROUTE, saved).apply()
+        }
+    }
+
+    fun forgetFailedAutomaticRoute(context: Context, normal: Boolean) {
+        if (lastAutomaticRouteIsNormal(context) == normal) prefs(context).edit().remove(LAST_ROUTE).apply()
+    }
 
     /** Saves the latest check and keeps past confirmations even when this check is undecided. */
     fun save(context: Context, wire: Int, mode: Int): Result {

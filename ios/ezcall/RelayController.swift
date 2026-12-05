@@ -1,3 +1,4 @@
+import AccessorySetupKit
 import AuthenticationServices
 import UniformTypeIdentifiers
 import ActivityKit
@@ -19,7 +20,7 @@ final class RelayController: NSObject, ObservableObject {
     static let outgoingMicrophoneRequired = "Allow microphone access in iPhone Settings to make calls."
 
     enum Status: Equatable {
-        case unlinked, paused, waiting, bluetoothOff, denied, unsupported
+        case unlinked, paused, waiting, bluetoothOff, denied, unsupported, accessorySetup
         case searching, connecting, authenticating, connected, unavailable
 
         var title: String {
@@ -30,6 +31,7 @@ final class RelayController: NSObject, ObservableObject {
             case .bluetoothOff: "Bluetooth is off"
             case .denied: "Bluetooth access is off"
             case .unsupported: "Bluetooth LE unavailable"
+            case .accessorySetup: "Bluetooth setup required"
             case .searching: "Looking for Android"
             case .connecting: "Connecting to Android"
             case .authenticating: "Securing the link"
@@ -262,6 +264,13 @@ final class RelayController: NSObject, ObservableObject {
     private let decoder = JSONDecoder()
     private let logger = Logger(subsystem: "app.xcall.relay", category: "Relay")
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
+    private var accessorySession: AnyObject?
+    private var accessorySessionReady = false
+    @Published private(set) var choosingBluetoothAccessory = false
+    private var accessoryPickerRequest: UUID?
+    private var authorizedPickerPeripheralID: UUID?
+    private var approvedPeripheralID: UUID?
+    private var unavailableMigrationID: UUID?
 
     @Published private(set) var status = Status.unlinked {
         didSet { publishRelayStatus() }
@@ -499,6 +508,7 @@ final class RelayController: NSObject, ObservableObject {
             peripheral = nil
             clearSession()
         }
+        if shouldConnect && (manager == nil || status == .accessorySetup) { prepareBluetooth() }
         tryConnect()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
@@ -698,6 +708,7 @@ final class RelayController: NSObject, ObservableObject {
         guard isPairing else { return }
         pendingPairDeadline?.invalidate()
         pendingSecret = nil
+        approvedPeripheralID = nil
         isPairing = false
         rejected.removeAll()
         stopBluetooth()
@@ -752,16 +763,20 @@ final class RelayController: NSObject, ObservableObject {
             var codes: [RelayPasscode] = []
             if state.isEnabled, self.isPaired, self.sharing?.texts != false {
                 let cutoff = now.addingTimeInterval(-RelayPasscode.lifetime)
-                for message in self.data.messages.prefix(while: { $0.timestamp > cutoff }) {
+                let recent = self.data.messages.prefix(while: { $0.timestamp > cutoff }).sorted {
+                    ($0.date, $0.row ?? 0) > ($1.date, $1.row ?? 0)
+                }
+                for message in recent {
                     guard message.direction == "in", self.data.keptMessageIDs?.contains(message.id) != true,
                           !self.isWidgetMessageBlocked(message.address),
                           let code = RelayPasscode(id: message.id, sender: self.name(for: message.address),
+                              senderAddress: message.address,
                               body: message.body, plainCode: SMSCode.extract(message.body),
                               receivedAt: message.timestamp, now: now)
                     else { continue }
                     codes.append(code)
-                    if codes.count == 12 { break }
                 }
+                codes = Array(RelayPasscode.latestBySource(codes).prefix(12))
             }
             do {
                 try RelayPasscodeStore.write(codes)
@@ -773,7 +788,7 @@ final class RelayController: NSObject, ObservableObject {
                 guard let domain = code.domain else { return nil }
                 return ASOneTimeCodeCredentialIdentity(
                     serviceIdentifier: ASCredentialServiceIdentifier(identifier: domain, type: .domain),
-                    label: code.sender, recordIdentifier: code.id)
+                    label: domain, recordIdentifier: domain)
             }
             store.replaceCredentialIdentities(identities, completion: nil)
             if let expiry = codes.map(\.expiresAt).min() {
@@ -807,6 +822,8 @@ final class RelayController: NSObject, ObservableObject {
             }
             try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
+            approvedPeripheralID = nil
+            unavailableMigrationID = nil
             isPaired = false
             refreshPasscodes()
             sharesContacts = false
@@ -1628,9 +1645,23 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func prepareBluetooth() {
+        guard shouldConnect else { return }
+        if #available(iOS 18, *) {
+            let session = managedAccessorySession()
+            guard accessorySessionReady, !choosingBluetoothAccessory else { return }
+            let authorized = authorizedAccessoryIDs(session)
+            let expected = approvedPeripheralID ?? pairing?.peripheralID
+            guard expected.map({ authorized.contains($0) }) ?? !authorized.isEmpty else {
+                stopBluetooth()
+                status = .accessorySetup
+                return
+            }
+            if status == .accessorySetup { status = .waiting }
+        }
         if let manager {
             centralManagerDidUpdateState(manager)
         } else {
+            logger.notice("Starting the EasyCall Bluetooth connection")
             manager = CBCentralManager(delegate: self, queue: nil, options: [
                 CBCentralManagerOptionRestoreIdentifierKey: "app.xcall.ble.central",
                 CBCentralManagerOptionShowPowerAlertKey: false
@@ -1638,10 +1669,104 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    @available(iOS 18, *)
+    private func authorizedAccessoryIDs(_ session: ASAccessorySession) -> Set<UUID> {
+        var ids = Set(session.accessories.compactMap { $0.state == .authorized ? $0.bluetoothIdentifier : nil })
+        if let authorizedPickerPeripheralID { ids.insert(authorizedPickerPeripheralID) }
+        return ids
+    }
+
+    @available(iOS 18, *)
+    private func managedAccessorySession() -> ASAccessorySession {
+        if let session = accessorySession as? ASAccessorySession { return session }
+        let session = ASAccessorySession()
+        accessorySession = session
+        session.activate(on: .main) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch event.eventType {
+                case .activated:
+                    self.accessorySessionReady = true
+                    self.prepareBluetooth()
+                case .accessoryAdded, .accessoryChanged:
+                    if let accessory = event.accessory, let id = accessory.bluetoothIdentifier {
+                        if self.choosingBluetoothAccessory, event.eventType == .accessoryAdded ||
+                            (self.approvedPeripheralID == nil && accessory.state == .authorized) {
+                            self.approvedPeripheralID = id
+                        }
+                        if id == self.approvedPeripheralID || id == self.authorizedPickerPeripheralID {
+                            self.authorizedPickerPeripheralID = accessory.state == .authorized ? id : nil
+                            if accessory.state == .authorized { self.feedback = nil }
+                        }
+                    }
+                    self.prepareBluetooth()
+                case .accessoryRemoved:
+                    if let id = event.accessory?.bluetoothIdentifier, id == self.authorizedPickerPeripheralID {
+                        self.authorizedPickerPeripheralID = nil
+                    }
+                    self.prepareBluetooth()
+                case .pickerDidDismiss:
+                    self.choosingBluetoothAccessory = false
+                    self.logger.notice("Bluetooth picker dismissed; checking accessory authorization")
+                    self.prepareBluetooth()
+                case .invalidated:
+                    self.accessorySessionReady = false
+                    self.accessorySession = nil
+                    self.accessoryPickerRequest = nil
+                    self.choosingBluetoothAccessory = false
+                    self.authorizedPickerPeripheralID = nil
+                default:
+                    break
+                }
+            }
+        }
+        return session
+    }
+
+    @available(iOS 18, *)
+    func chooseBluetoothAccessory() {
+        guard shouldConnect, !choosingBluetoothAccessory, accessorySessionReady,
+              let image = UIImage(named: "CallProviderIcon") else { return }
+        let session = managedAccessorySession()
+        let saved = pairing?.peripheralID
+        let descriptor = ASDiscoveryDescriptor()
+        descriptor.bluetoothServiceUUID = service
+        let item: ASPickerDisplayItem
+        if let saved, manager == nil, unavailableMigrationID != saved {
+            let migration = ASMigrationDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
+            migration.peripheralIdentifier = saved
+            item = migration
+        } else {
+            descriptor.bluetoothServiceDataBlob = Data("EZ".utf8)
+            descriptor.bluetoothServiceDataMask = Data([0xff, 0xff])
+            item = ASPickerDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
+        }
+        let request = UUID()
+        let migrating = item is ASMigrationDisplayItem
+        accessoryPickerRequest = request
+        choosingBluetoothAccessory = true
+        session.showPicker(for: [item]) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in
+                guard let self, self.accessoryPickerRequest == request else { return }
+                self.accessoryPickerRequest = nil
+                self.choosingBluetoothAccessory = false
+                let code = (error as? ASError)?.code
+                if code != .userCancelled, self.status == .accessorySetup {
+                    if migrating { self.unavailableMigrationID = saved }
+                    if self.shouldConnect { self.feedback = "Couldn’t open Android’s Bluetooth service." }
+                    self.logger.warning("Bluetooth accessory picker error: \((error as NSError).code, privacy: .public)")
+                }
+                self.prepareBluetooth()
+            }
+        }
+    }
+
     private func tryConnect(preferSavedPeer: Bool = true) {
-        guard let manager, manager.state == .poweredOn, shouldConnect,
+        guard let manager, manager.state == .poweredOn, shouldConnect, status != .accessorySetup,
+              !choosingBluetoothAccessory,
               peripheral == nil, retryTimer == nil else { return }
-        if preferSavedPeer, let id = pairing?.peripheralID,
+        if preferSavedPeer, let id = approvedPeripheralID ?? pairing?.peripheralID,
            let saved = manager.retrievePeripherals(withIdentifiers: [id]).first, saved.state != .disconnecting {
             connect(saved)
         } else {
@@ -2206,6 +2331,7 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         pairing = record
+        approvedPeripheralID = nil
         if isPairing {
             vaultRead = true
             isPaired = true
@@ -2276,16 +2402,17 @@ final class RelayController: NSObject, ObservableObject {
             var message = try decoder.decode(RelaySMS.self, from: payload)
             if message.direction == "in", message.read == nil { message.read = false }
             guard valid(message) else { throw WireError.malformed }
-            guard sharing?.texts != false else { return }
+            guard sharing?.texts != false else {
+                logger.info("SMS live packet skipped because sharing is disabled")
+                return
+            }
             var next = data
-            if next.receiveSMS(message), saveLocalData(next), data.unread(message),
-               data.smsLocal?.muted.contains(message.address) != true,
-               data.smsLocal?.blocked.contains(message.address) != true {
-                let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? ezText("New message on Android") : message.body
-                alert(body, title: name(for: message.address), id: notificationID("message", message.id),
-                      messageID: message.id, hasCode: SMSCode.extract(message.body) != nil,
-                      canReply: canSendSMS && smsDestination(message.address) != nil)
+            if next.receiveSMS(message) {
+                let saved = saveLocalData(next)
+                logger.info("SMS live packet saved=\(saved, privacy: .public)")
+                if saved && data.unread(message) { alertSMS(message) }
+            } else {
+                logger.debug("SMS live packet already known or deleted")
             }
         case "sms_read_result":
             finishSMSRead(try decoder.decode(SMSReadResult.self, from: payload))
@@ -2709,7 +2836,7 @@ final class RelayController: NSObject, ObservableObject {
             audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
         }
         audioReport?.add("BLE media at setup: GATT")
-        if lanPCM { audioReport?.add("Wi-Fi media offered: 10 ms PCM") }
+        if lanPCM { audioReport?.add("Wi-Fi downlink offered: 10 ms PCM; microphone uses paced Bluetooth") }
         audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes downlinkPacketMs=\(downlinkPacketMs)")
         do {
             let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
@@ -2732,9 +2859,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(false)
                     self.callAudioSession(true)
                 }
-            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt, raw in
-                let deadline = raw ? LANPCM.sendDeadline(capturedAt: capturedAt, readyAt: ContinuousClock.now)
-                    : capturedAt.advanced(by: CallAudio.microphoneBudget)
+            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
+                let deadline = capturedAt.advanced(by: CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted else { return }
@@ -2743,13 +2869,8 @@ final class RelayController: NSObject, ObservableObject {
                         self.audioReport?.expired += 1
                         return
                     }
-                    if raw {
-                        if self.lanAudio?.send(packet, expires: deadline) == true {
-                            self.audioReport?.submitted += 1
-                        } else {
-                            self.audioReport?.expired += 1
-                        }
-                    } else if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
+                    // Keep the paced microphone path when direct Wi-Fi PCM is available for playback.
+                    if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
                         self.queueBluetoothAudio(packet, readyAt: capturedAt, expires: deadline)
                     }
                 }
@@ -2763,8 +2884,6 @@ final class RelayController: NSObject, ObservableObject {
                 }, onFallback: { [weak self] packet, expires in
                     guard !lanPCM, let self, self.audioStreamID == streamID else { return }
                     self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .zero - CallAudio.microphoneBudget), expires: expires)
-                }, onPCMPreferred: { [weak audio] preferred in
-                    audio?.setLANPCMPreferred(lanPCM && preferred)
                 })
             }
             if calls.audioActive { callAudioSession(true) }
@@ -2962,6 +3081,7 @@ final class RelayController: NSObject, ObservableObject {
             let updateCalls = end.callHistoryVersion != nil && sharesCallHistory && !stage.callsRevoked
             guard let key = dataKey else { throw WireError.malformed }
             do {
+                var freshSMS = Set<String>()
                 if updateSMS || updateContacts || updateCalls {
                     var newData = data
                     if updateCalls {
@@ -2972,10 +3092,12 @@ final class RelayController: NSObject, ObservableObject {
                         if data.smsImportComplete == true, let cursor = stage.smsCursor, cursor != "0:0",
                            !smsWorkflow || data.smsWorkflow == true {
                             let known = Set(data.messages.map(\.id))
+                            let now = Date().timeIntervalSince1970 * 1_000
                             var local = newData.smsLocal ?? SMSLocal()
                             for sms in stage.messages where sms.direction == "in" && !known.contains(sms.id) &&
                                 !local.deleted.contains(sms.id) && local.overrides[sms.id] == nil {
                                 local.overrides[sms.id] = false
+                                if ((now - 180_000)...(now + 60_000)).contains(sms.date) { freshSMS.insert(sms.id) }
                             }
                             newData.smsLocal = local
                         }
@@ -3009,6 +3131,9 @@ final class RelayController: NSObject, ObservableObject {
                         if updateContacts { indexContacts() }
                     }
                 }
+                let newAlerts = data.messages.filter { freshSMS.contains($0.id) && $0.read != true && data.unread($0) }
+                logger.info("SMS sync committed rows=\(stage.messages.count, privacy: .public) more=\(more, privacy: .public) alerts=\(newAlerts.count, privacy: .public)")
+                newAlerts.forEach(alertSMS)
                 if sharesContacts { ContactCopies.shared.refresh(from: data.contacts) }
                 if more {
                     needsSync = true
@@ -3019,9 +3144,11 @@ final class RelayController: NSObject, ObservableObject {
                 }
                 finishSync(more ? nil : "Messages and contacts are up to date.")
             } catch {
+                logger.warning("SMS sync could not save local data")
                 finishSync("Couldn’t save the update. Previous items were kept.")
             }
         case "error":
+            logger.warning("SMS sync failed on Android")
             finishSync("Android couldn’t complete sync. Check sharing on Android.")
         default:
             break
@@ -3089,6 +3216,20 @@ final class RelayController: NSObject, ObservableObject {
         return value.lowercased()
     }
 
+    private func alertSMS(_ message: RelaySMS) {
+        let muted = data.smsLocal?.muted.contains(message.address) == true
+        let blocked = data.smsLocal?.blocked.contains(message.address) == true
+        if muted || blocked || alerts == .denied {
+            logger.info("SMS alert skipped muted=\(muted, privacy: .public) blocked=\(blocked, privacy: .public) authorization=\(self.alerts.rawValue, privacy: .public)")
+            return
+        }
+        let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ezText("New message on Android") : message.body
+        alert(body, title: name(for: message.address), id: notificationID("message", message.id),
+              messageID: message.id, hasCode: SMSCode.extract(message.body) != nil,
+              canReply: canSendSMS && smsDestination(message.address) != nil)
+    }
+
     private func alert(_ body: String, title: String = "", id: String, messageID: String? = nil,
                        hasCode: Bool = false, canReply: Bool = false) {
         let content = UNMutableNotificationContent()
@@ -3108,7 +3249,9 @@ final class RelayController: NSObject, ObservableObject {
         let logger = self.logger
         UNUserNotificationCenter.current().add(request) { @Sendable error in
             if error != nil {
-                logger.info("Could not schedule ezcall notification")
+                logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
+            } else if messageID != nil {
+                logger.info("SMS notification accepted by iOS")
             } else if id.hasPrefix("call-") {
                 logger.info("Call notification accepted by iOS")
             }
@@ -3197,6 +3340,7 @@ final class RelayController: NSObject, ObservableObject {
         // Android holds bulk sync frames until the call's audio stream stops.
         guard syncing, audioCallID == nil else { return }
         syncDeadline = after(25) { relay in
+            relay.logger.warning("SMS and contacts sync timed out")
             relay.finishSync("Android didn’t finish sync. Previous items were kept.")
         }
     }
@@ -3268,6 +3412,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         for candidate in restored {
             if shouldConnect && candidate.identifier == pairing?.peripheralID {
                 restoredPeripheral = candidate
+                logger.info("Restored Bluetooth state for linked Android")
             } else {
                 central.cancelPeripheralConnection(candidate)
             }
@@ -3276,7 +3421,8 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
 
     func centralManager(_ central: CBCentralManager, didDiscover candidate: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard shouldConnect,
+        guard shouldConnect, status != .accessorySetup, !choosingBluetoothAccessory,
+              approvedPeripheralID == nil || approvedPeripheralID == candidate.identifier,
               rejected[candidate.identifier, default: .distantPast] <= Date(),
               candidate.state == .disconnected || candidate.state == .connected else { return }
         if let pending = peripheral {
