@@ -91,8 +91,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                             if (owner === media) owner?.setReceiverReady(readiness)
                         }
                     }
-                    AudioBridge.PCM -> AudioBridge.untag(payload)?.let { (readiness, frame) ->
-                        owner?.play(readiness, frame)
+                    AudioBridge.PCM, AudioBridge.WIFI_UPLINK_PCM -> AudioBridge.untag(payload)?.let { (readiness, frame) ->
+                        owner?.play(readiness, frame, wifi = message == AudioBridge.WIFI_UPLINK_PCM)
                     }
                     AudioBridge.DTMF -> {
                         val digit = payload.singleOrNull()?.toInt()?.toChar()
@@ -181,7 +181,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         @Volatile private var running = true
         private val a05NormalAudio = !allowRedirect && CallAudioRoute.prefersNormal(Build.MODEL, Build.VERSION.INCREMENTAL)
         private val extraUplinkFrames = if (a05NormalAudio) 3 else 0
-        private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.LIVE_QUEUE_FRAMES + extraUplinkFrames)
+        private val uplink = ArrayBlockingQueue<AudioBridge.QueuedPcm>(AudioBridge.uplinkQueueFrames(fastCapture, extraUplinkFrames))
         private val uplinkOverflow = AtomicInteger()
         private val dtmf = ArrayBlockingQueue<Char>(12)
         private val workers = mutableListOf<Thread>()
@@ -224,14 +224,15 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             workers += thread(name = "xcall-uplink") { inject() }
         }
 
-        fun play(expected: Int, pcm: ByteArray) {
-            if (pcm.isEmpty() || pcm.size % 2 != 0) return
-            val frame = AudioBridge.QueuedPcm(pcm, SystemClock.elapsedRealtime())
+        fun play(expected: Int, pcm: ByteArray, wifi: Boolean) {
+            if (pcm.isEmpty() || pcm.size % 2 != 0 || (wifi && (!fastCapture || pcm.size != AudioBridge.FRAME_BYTES))) return
+            val frame = AudioBridge.QueuedPcm(pcm, SystemClock.elapsedRealtime(), wifi)
             synchronized(this@CallAudioServer) {
                 if (media !== this || !running || readiness == 0 || readiness != expected) return
-                while (!uplink.offer(frame)) {
-                    if (uplink.poll() != null) uplinkOverflow.incrementAndGet()
-                }
+                // Wi-Fi microphone callbacks can arrive in batches larger than the Bluetooth queue.
+                val limit = AudioBridge.uplinkQueueFrames(wifi, extraUplinkFrames)
+                while (uplink.size >= limit) if (uplink.poll() != null) uplinkOverflow.incrementAndGet()
+                uplink.add(frame)
             }
         }
 
@@ -433,7 +434,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             var toneOffset = 0
             var firstFrame = true
             val stats = AudioStats("Receiver audio", "received") {
-                ", PCM expired in activation=${voice.expiredFrames}, overflow in stream=${uplinkOverflow.get()}, " +
+                ", PCM expired=${voice.expiredFrames}, overflow in stream=${uplinkOverflow.get()}, " +
                     "track underruns=${runCatching { track?.underrunCount }.getOrNull()}"
             }
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }

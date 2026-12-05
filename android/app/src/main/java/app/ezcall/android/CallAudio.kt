@@ -264,7 +264,8 @@ internal class CallAudio(private val context: Context, private val events: Event
         val output = link?.output ?: return
         synchronized(output) {
             if (stream === current && current.activeReadiness == readiness && !current.uplinkExpired(receivedAt)) {
-                runCatching { AudioBridge.write(output, AudioBridge.PCM, AudioBridge.tagged(readiness, pcm)) }
+                val type = if (raw) AudioBridge.WIFI_UPLINK_PCM else AudioBridge.PCM
+                runCatching { AudioBridge.write(output, type, AudioBridge.tagged(readiness, pcm)) }
             }
         }
     }

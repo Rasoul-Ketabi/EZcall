@@ -347,6 +347,26 @@ class CallAudioTest {
         assertArrayEquals(byteArrayOf(4), uplink.poll(queue, now))
     }
 
+    @Test fun wifiUplinkPlaysBatchedFramesInOrderWithABoundedQueue() {
+        val uplink = AudioBridge.UplinkPcm()
+        val queue = java.util.concurrent.ArrayBlockingQueue<AudioBridge.QueuedPcm>(
+            AudioBridge.uplinkQueueFrames(wifi = true, extraBluetoothFrames = 0))
+        fun enqueue(index: Int, at: Long) =
+            queue.offer(AudioBridge.QueuedPcm(byteArrayOf(index.toByte()), at, wifi = true))
+
+        repeat(4) { assertTrue(enqueue(it, 1_000)) }
+        assertNull(uplink.poll(queue, 1_000))
+        repeat(2) { assertTrue(enqueue(4 + it, 1_000)) }
+        repeat(5) { assertArrayEquals(byteArrayOf(it.toByte()), uplink.poll(queue, 1_000L + it * 20)) }
+        repeat(6) { assertTrue(enqueue(6 + it, 1_100)) }
+        repeat(7) { assertArrayEquals(byteArrayOf((5 + it).toByte()), uplink.poll(queue, 1_100L + it * 20)) }
+
+        assertTrue(enqueue(12, 1_250))
+        assertNull(uplink.poll(queue, 1_430))
+        assertEquals(1, uplink.expiredFrames)
+        assertEquals(5, AudioBridge.uplinkQueueFrames(wifi = false, extraBluetoothFrames = 0))
+    }
+
     @Test fun largerUplinkReservePlaysThroughA100MsArrivalGapAndStillExpiresStaleAudio() {
         val uplink = AudioBridge.UplinkPcm(extraBufferFrames = 3)
         val queue = ArrayDeque<AudioBridge.QueuedPcm>()
