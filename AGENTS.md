@@ -3,7 +3,8 @@
 ## Workspace and Git
 
 - On the owner's Windows workspace, `G:\ezcall\applications` is the main checkout and `G:\ezcall\designs` holds editable design sources and exported publication graphics. Keep existing unfinished worktrees in `applications/.worktrees/<branch>` and retained snapshots and build artifacts in `applications/.local-archive`. Exclude `/.worktrees/` and `/.local-archive/` from the main checkout with the repository's local Git excludes.
-- Do all new application work directly on `main`. Use the main checkout for implementation, commits, verification, and release preparation. Create no new branches or worktrees. Existing unfinished worktrees keep their local branches until their intended changes are integrated into `main`. Use `main` as the sole branch on GitHub.
+- Do all new application work directly on local `main`. Use the main checkout for implementation, commits, verification, and release preparation. Create no new local development branches or worktrees. Existing unfinished worktrees keep their local branches until their intended changes are integrated into `main`.
+- Keep `main` as the sole long-lived branch on GitHub and preserve its branch protection. GitHub requires a pull request and the required checks for publication. Ask the owner before creating a temporary remote branch for a pull request, then remove that branch after merge.
 - Before removing a worktree, check its tracked changes, untracked and ignored files, and whether its intended changes are in the target branch. Preserve local changes and any artifacts that are still needed.
 
 ## Graphic design and Telegram
@@ -21,4 +22,4 @@
 ## Release integration
 
 - Start release preparation from the current `origin/main`. Track each approved change through its source commit or local diff and its verification. Account for duplicates and dependencies before integrating existing work.
-- Integrate and verify approved changes on `main`. Run the relevant Android and iOS checks and record any device tests still pending. Build releases from the verified commit on `main` or a tag on that commit.
+- Integrate and verify approved changes on local `main`, then publish them through GitHub's protected `main` workflow. Run the relevant Android and iOS checks and record any device tests still pending. Build releases from the verified commit on GitHub `main` or a tag on that commit.
