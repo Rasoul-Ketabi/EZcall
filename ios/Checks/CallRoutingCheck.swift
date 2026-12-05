@@ -32,6 +32,11 @@ let phoneTools = try read("PhoneToolsView")
 let view = try read("InCallView")
 let siri = try read("SiriShortcuts")
 
+let reconnectAndroid = method(relay, "func reconnectAndroid()")
+expectOrder(reconnectAndroid, "guard isPaired, !connectionPaused, status.inProgress", "stopBluetooth(allowCallRecovery: true)")
+expectOrder(reconnectAndroid, "stopBluetooth(allowCallRecovery: true)", "tryConnect(preferSavedPeer: false)")
+expect(method(relay, "private func connect(_ candidate: CBPeripheral)"), "scanForRelay(using: manager)")
+
 let end = method(bridge, "perform action: CXEndCallAction)")
 precondition(bridge.components(separatedBy: ".callHangUp(").count == 2)
 let answerExpiry = end.components(separatedBy: "if answerExpired && !fromApp {")
