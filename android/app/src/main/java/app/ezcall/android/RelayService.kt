@@ -133,6 +133,7 @@ internal class RelayService : Service() {
     private var phoneSession: Pair<ReceiverLink, String>? = null
     private var transport: Peripheral? = null
     private val pairings by lazy { PairedReceivers(this) }
+    private var nativeRings = emptySet<String>()
     private var credentials = emptyList<ReceiverCredential>()
     private var enrollment: ReceiverCredential? = null
     private var started = false
@@ -2054,6 +2055,9 @@ internal class RelayService : Service() {
             row == null || row.call.state == confirmation.first
         }
         val active = controlled.firstOrNull { it.call.state == "active" }
+        val ringing = rows.filter { it.call.state == "ringing" }.mapTo(mutableSetOf()) { it.call.id }
+        (ringing - nativeRings).forEach(::requestCallWake)
+        nativeRings = ringing
         val previous = call
         val primary = controlled.firstOrNull { it.call.id == previous?.id && it.call.state != "held" }
             ?: rows.firstOrNull { it.call.state == "ringing" }
@@ -2209,6 +2213,7 @@ internal class RelayService : Service() {
             .withCallerSharing(Feature.CALLER.active(this))
         if (update == previous) return
         call = update
+        if (state == "ringing" && previous?.state != "ringing") requestCallWake(update.id)
         if (update.id != handsetAudioCall || state == "ended") publishCall(update)
         startVisible(RelayState.current.connected)
     }
@@ -2224,6 +2229,12 @@ internal class RelayService : Service() {
             channel.sendTo(link.id, visible.packet(simulated, channel.supportsCallProgress(link.id))
                 .put("call_control", canManage))
         }.any { it }
+    }
+
+    private fun requestCallWake(id: String) {
+        if (!Feature.CALLS.active(this) || !controlAllowed(permission.ANSWER_PHONE_CALLS)) return
+        val connected = transport?.links()?.mapTo(mutableSetOf()) { it.id }.orEmpty()
+        VoipPush.ring(id, pairings.credentials(), connected)
     }
 
     private fun startAudioTest(paired: Boolean): Boolean {

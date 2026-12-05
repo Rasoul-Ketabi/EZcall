@@ -402,7 +402,7 @@ private func connectedSiriRelay() async throws -> RelayController {
     let deadline = ContinuousClock.now + .seconds(12)
     while relay.status != .connected || !relay.receivedCapabilities {
         switch relay.status {
-        case .bluetoothOff, .denied, .unsupported, .unavailable, .accessorySetup:
+        case .bluetoothOff, .denied, .unsupported, .unavailable:
             throw SiriRelayError(localizedStringResource: "Check Bluetooth in EasyCall and try again.")
         default:
             guard ContinuousClock.now < deadline else {

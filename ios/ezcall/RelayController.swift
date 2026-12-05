@@ -1,4 +1,3 @@
-import AccessorySetupKit
 import AuthenticationServices
 import UniformTypeIdentifiers
 import ActivityKit
@@ -9,6 +8,7 @@ import CoreFoundation
 import CryptoKit
 import Foundation
 import OSLog
+import PushKit
 import UIKit
 import UserNotifications
 
@@ -20,7 +20,7 @@ final class RelayController: NSObject, ObservableObject {
     static let outgoingMicrophoneRequired = "Allow microphone access in iPhone Settings to make calls."
 
     enum Status: Equatable {
-        case unlinked, paused, waiting, bluetoothOff, denied, unsupported, accessorySetup
+        case unlinked, paused, waiting, bluetoothOff, denied, unsupported
         case searching, connecting, authenticating, connected, unavailable
 
         var title: String {
@@ -31,7 +31,6 @@ final class RelayController: NSObject, ObservableObject {
             case .bluetoothOff: "Bluetooth is off"
             case .denied: "Bluetooth access is off"
             case .unsupported: "Bluetooth LE unavailable"
-            case .accessorySetup: "Bluetooth setup required"
             case .searching: "Looking for Android"
             case .connecting: "Connecting to Android"
             case .authenticating: "Securing the link"
@@ -264,13 +263,6 @@ final class RelayController: NSObject, ObservableObject {
     private let decoder = JSONDecoder()
     private let logger = Logger(subsystem: "app.xcall.relay", category: "Relay")
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
-    private var accessorySession: AnyObject?
-    private var accessorySessionReady = false
-    @Published private(set) var choosingBluetoothAccessory = false
-    private var accessoryPickerRequest: UUID?
-    private var authorizedPickerPeripheralID: UUID?
-    private var approvedPeripheralID: UUID?
-    private var unavailableMigrationID: UUID?
 
     @Published private(set) var status = Status.unlinked {
         didSet { publishRelayStatus() }
@@ -436,6 +428,12 @@ final class RelayController: NSObject, ObservableObject {
     private var initialized = false
     private var vaultRead = false
     private lazy var calls = CallBridge()
+    private var voipRegistry: PKPushRegistry?
+    private var voipToken: String?
+    private var pushRings = Set<UUID>()
+    private var pendingPushDecline: (id: UUID, deadline: ContinuousClock.Instant, sent: Bool)?
+    private var pushRoutes = Set<String>()
+    private var pushRegistration: Task<Void, Never>?
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var requestingOutgoingMicrophone = false
     private var outgoingCallIDs = Set<UUID>()
@@ -491,6 +489,12 @@ final class RelayController: NSObject, ObservableObject {
         initialized = true
         calls.relay = self
         restoreVault()
+        #if !DEBUG
+        let registry = PKPushRegistry(queue: .main)
+        registry.delegate = self
+        registry.desiredPushTypes = [.voIP]
+        voipRegistry = registry
+        #endif
         publishRelayStatus()
         WidgetConnection.reloadHomeWidgetAfterUpdate()
         refreshAlerts()
@@ -508,8 +512,8 @@ final class RelayController: NSObject, ObservableObject {
             peripheral = nil
             clearSession()
         }
-        if shouldConnect && (manager == nil || status == .accessorySetup) { prepareBluetooth() }
         tryConnect()
+        syncPushRoutes()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
         }
@@ -708,7 +712,6 @@ final class RelayController: NSObject, ObservableObject {
         guard isPairing else { return }
         pendingPairDeadline?.invalidate()
         pendingSecret = nil
-        approvedPeripheralID = nil
         isPairing = false
         rejected.removeAll()
         stopBluetooth()
@@ -720,12 +723,24 @@ final class RelayController: NSObject, ObservableObject {
         guard isPaired, paused != connectionPaused else { return }
         connectionPaused = paused
         UserDefaults.standard.set(paused, forKey: "ezcall.connectionPaused")
+        syncPushRoutes()
         feedback = nil
         if paused {
             stopBluetooth()
             status = .paused
         } else {
             status = .waiting
+            prepareBluetooth()
+        }
+    }
+
+    func reconnectAndroid() {
+        guard isPaired, !connectionPaused, status.inProgress else { return }
+        feedback = nil
+        stopBluetooth(allowCallRecovery: true)
+        if manager?.state == .poweredOn {
+            tryConnect(preferSavedPeer: false)
+        } else {
             prepareBluetooth()
         }
     }
@@ -822,8 +837,7 @@ final class RelayController: NSObject, ObservableObject {
             }
             try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
-            approvedPeripheralID = nil
-            unavailableMigrationID = nil
+            syncPushRoutes()
             isPaired = false
             refreshPasscodes()
             sharesContacts = false
@@ -1250,7 +1264,63 @@ final class RelayController: NSObject, ObservableObject {
 
     // MARK: CallKit actions
 
+    private var pushKeys: [Data] { [pairing?.secret, pairing?.next].compactMap { $0 } }
+
+    private func syncPushRoutes(revoking tokenToRevoke: String? = nil) {
+        guard let token = tokenToRevoke ?? voipToken else { return }
+        let wanted: Set<String> = connectionPaused || tokenToRevoke != nil ? [] : Set(pushKeys.map { secret in
+            HMAC<SHA256>.authenticationCode(for: Data("ezcall-voip-route-v1".utf8), using: SymmetricKey(data: secret))
+                .map { String(format: "%02x", $0) }.joined()
+        })
+        let removed = pushRoutes.subtracting(wanted)
+        pushRoutes = wanted
+        pushRegistration?.cancel()
+        pushRegistration = Task { [weak self] in
+            for (routes, revoke) in [(removed, true), (wanted, false)] {
+                for route in routes {
+                    guard !Task.isCancelled else { return }
+                    var request = URLRequest(url: URL(string: "https://ezcall-push.chbkn.dev/v1/device")!)
+                    request.httpMethod = "POST"
+                    request.timeoutInterval = 10
+                    request.setValue("Bearer \(route)", forHTTPHeaderField: "Authorization")
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token, "revoke": revoke])
+                    do {
+                        let (_, response) = try await URLSession.shared.data(for: request)
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        self?.logger.info("Push registration HTTP \(status, privacy: .public)")
+                    } catch {
+                        if !Task.isCancelled { self?.logger.info("Push registration request did not complete") }
+                    }
+                }
+            }
+        }
+    }
+
+    private func validatedPushCall(_ fields: [AnyHashable: Any]) -> UUID? {
+        guard !connectionPaused, let call = fields["call"] as? String, let id = UUID(uuidString: call),
+              id.uuidString.lowercased() == call, let at = fields["at"] as? Int64,
+              let proof = fields["proof"] as? String, proof.utf8.count == 64 else { return nil }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard at >= now - 30_000, at <= now + 15_000 else { return nil }
+        let hex = Array(proof.utf8)
+        var digest = Data()
+        for offset in stride(from: 0, to: hex.count, by: 2) {
+            guard let byte = UInt8(String(decoding: hex[offset...offset + 1], as: UTF8.self), radix: 16) else { return nil }
+            digest.append(byte)
+        }
+        let message = Data("ezcall-voip-call-v1\n\(call)\n\(at)".utf8)
+        return pushKeys.contains {
+            HMAC<SHA256>.isValidAuthenticationCode(digest, authenticating: message, using: SymmetricKey(data: $0))
+        } ? id : nil
+    }
+
     func callAnswer(_ id: UUID) -> Bool {
+        if pushRings.contains(id) {
+            queuedAnswer = id
+            tryConnect()
+            return true
+        }
         guard let call = managedCalls[id] ?? activeCall, call.state == .ringing, call.call_control != false, UUID(uuidString: call.id) == id,
               call.managed == true || outgoingDial == nil,
               (handshake == .authenticated && (callControl || call.simulated == true)) || callReconnecting else { return false }
@@ -1273,6 +1343,12 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func callHangUp(_ id: UUID) {
+        if pushRings.remove(id) != nil {
+            pendingPushDecline = (id, ContinuousClock.now.advanced(by: .seconds(15)), false)
+            clearCallPresentation(id)
+            tryConnect()
+            return
+        }
         if takeoverID == id {
             takeoverID = nil
             if handshake == .authenticated {
@@ -1303,6 +1379,19 @@ final class RelayController: NSObject, ObservableObject {
         managedCalls.removeValue(forKey: id)
         managedConnectedAt.removeValue(forKey: id)
         closeOutgoingDial(id)
+    }
+
+    private func consumePushDecline(_ call: RelayCall) -> Bool {
+        guard let decline = pendingPushDecline, call.id == decline.id.uuidString.lowercased() else { return false }
+        guard call.state == .ringing, call.call_control != false, ContinuousClock.now < decline.deadline else {
+            pendingPushDecline = nil
+            return false
+        }
+        if !decline.sent {
+            pendingPushDecline?.sent = true
+            sendHangUp(decline.id)
+        }
+        return true
     }
 
     func callPresentationEnded(_ id: UUID) {
@@ -1645,23 +1734,9 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func prepareBluetooth() {
-        guard shouldConnect else { return }
-        if #available(iOS 18, *) {
-            let session = managedAccessorySession()
-            guard accessorySessionReady, !choosingBluetoothAccessory else { return }
-            let authorized = authorizedAccessoryIDs(session)
-            let expected = approvedPeripheralID ?? pairing?.peripheralID
-            guard expected.map({ authorized.contains($0) }) ?? !authorized.isEmpty else {
-                stopBluetooth()
-                status = .accessorySetup
-                return
-            }
-            if status == .accessorySetup { status = .waiting }
-        }
         if let manager {
             centralManagerDidUpdateState(manager)
         } else {
-            logger.notice("Starting the EasyCall Bluetooth connection")
             manager = CBCentralManager(delegate: self, queue: nil, options: [
                 CBCentralManagerOptionRestoreIdentifierKey: "app.xcall.ble.central",
                 CBCentralManagerOptionShowPowerAlertKey: false
@@ -1669,104 +1744,10 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    @available(iOS 18, *)
-    private func authorizedAccessoryIDs(_ session: ASAccessorySession) -> Set<UUID> {
-        var ids = Set(session.accessories.compactMap { $0.state == .authorized ? $0.bluetoothIdentifier : nil })
-        if let authorizedPickerPeripheralID { ids.insert(authorizedPickerPeripheralID) }
-        return ids
-    }
-
-    @available(iOS 18, *)
-    private func managedAccessorySession() -> ASAccessorySession {
-        if let session = accessorySession as? ASAccessorySession { return session }
-        let session = ASAccessorySession()
-        accessorySession = session
-        session.activate(on: .main) { [weak self] event in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                switch event.eventType {
-                case .activated:
-                    self.accessorySessionReady = true
-                    self.prepareBluetooth()
-                case .accessoryAdded, .accessoryChanged:
-                    if let accessory = event.accessory, let id = accessory.bluetoothIdentifier {
-                        if self.choosingBluetoothAccessory, event.eventType == .accessoryAdded ||
-                            (self.approvedPeripheralID == nil && accessory.state == .authorized) {
-                            self.approvedPeripheralID = id
-                        }
-                        if id == self.approvedPeripheralID || id == self.authorizedPickerPeripheralID {
-                            self.authorizedPickerPeripheralID = accessory.state == .authorized ? id : nil
-                            if accessory.state == .authorized { self.feedback = nil }
-                        }
-                    }
-                    self.prepareBluetooth()
-                case .accessoryRemoved:
-                    if let id = event.accessory?.bluetoothIdentifier, id == self.authorizedPickerPeripheralID {
-                        self.authorizedPickerPeripheralID = nil
-                    }
-                    self.prepareBluetooth()
-                case .pickerDidDismiss:
-                    self.choosingBluetoothAccessory = false
-                    self.logger.notice("Bluetooth picker dismissed; checking accessory authorization")
-                    self.prepareBluetooth()
-                case .invalidated:
-                    self.accessorySessionReady = false
-                    self.accessorySession = nil
-                    self.accessoryPickerRequest = nil
-                    self.choosingBluetoothAccessory = false
-                    self.authorizedPickerPeripheralID = nil
-                default:
-                    break
-                }
-            }
-        }
-        return session
-    }
-
-    @available(iOS 18, *)
-    func chooseBluetoothAccessory() {
-        guard shouldConnect, !choosingBluetoothAccessory, accessorySessionReady,
-              let image = UIImage(named: "CallProviderIcon") else { return }
-        let session = managedAccessorySession()
-        let saved = pairing?.peripheralID
-        let descriptor = ASDiscoveryDescriptor()
-        descriptor.bluetoothServiceUUID = service
-        let item: ASPickerDisplayItem
-        if let saved, manager == nil, unavailableMigrationID != saved {
-            let migration = ASMigrationDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
-            migration.peripheralIdentifier = saved
-            item = migration
-        } else {
-            descriptor.bluetoothServiceDataBlob = Data("EZ".utf8)
-            descriptor.bluetoothServiceDataMask = Data([0xff, 0xff])
-            item = ASPickerDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
-        }
-        let request = UUID()
-        let migrating = item is ASMigrationDisplayItem
-        accessoryPickerRequest = request
-        choosingBluetoothAccessory = true
-        session.showPicker(for: [item]) { [weak self] error in
-            guard let error else { return }
-            Task { @MainActor in
-                guard let self, self.accessoryPickerRequest == request else { return }
-                self.accessoryPickerRequest = nil
-                self.choosingBluetoothAccessory = false
-                let code = (error as? ASError)?.code
-                if code != .userCancelled, self.status == .accessorySetup {
-                    if migrating { self.unavailableMigrationID = saved }
-                    if self.shouldConnect { self.feedback = "Couldn’t open Android’s Bluetooth service." }
-                    self.logger.warning("Bluetooth accessory picker error: \((error as NSError).code, privacy: .public)")
-                }
-                self.prepareBluetooth()
-            }
-        }
-    }
-
     private func tryConnect(preferSavedPeer: Bool = true) {
-        guard let manager, manager.state == .poweredOn, shouldConnect, status != .accessorySetup,
-              !choosingBluetoothAccessory,
+        guard let manager, manager.state == .poweredOn, shouldConnect,
               peripheral == nil, retryTimer == nil else { return }
-        if preferSavedPeer, let id = approvedPeripheralID ?? pairing?.peripheralID,
+        if preferSavedPeer, let id = pairing?.peripheralID,
            let saved = manager.retrievePeripherals(withIdentifiers: [id]).first, saved.state != .disconnecting {
             connect(saved)
         } else {
@@ -1847,7 +1828,10 @@ final class RelayController: NSObject, ObservableObject {
         if let peripheral { manager?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
         cancellingConnection = false
-        if !allowCallRecovery { pendingHangUp = nil }
+        if !allowCallRecovery {
+            pendingHangUp = nil
+            pendingPushDecline = nil
+        }
         clearSession(allowCallRecovery: allowCallRecovery)
     }
 
@@ -2331,7 +2315,6 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         pairing = record
-        approvedPeripheralID = nil
         if isPairing {
             vaultRead = true
             isPaired = true
@@ -2355,6 +2338,7 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline = nil
         handshake = .authenticated
         status = .connected
+        syncPushRoutes()
         if audioSubscriptionFailed, let peripheral, let audioOutput {
             subscribe(to: audioOutput, on: peripheral)
         }
@@ -2428,6 +2412,14 @@ final class RelayController: NSObject, ObservableObject {
             let call = try decoder.decode(RelayCall.self, from: payload)
             guard validID(call.id), call.address.utf8.count <= 256, validDate(call.date) else {
                 throw WireError.malformed
+            }
+            if consumePushDecline(call) { return }
+            let pushedID = UUID(uuidString: call.id).flatMap { pushRings.remove($0) }
+            defer {
+                if let pushedID, call.state == .ringing, call.call_control != false, queuedAnswer == pushedID {
+                    phoneCall = PhoneCall(id: pushedID, address: call.address)
+                    sendQueuedAnswer(pushedID)
+                }
             }
             defer { if receivedCallTransport != nil { refreshLiveStatus() } }
             if call.managed == true {
@@ -3366,6 +3358,37 @@ final class RelayController: NSObject, ObservableObject {
     }
 }
 
+extension RelayController: @preconcurrency PKPushRegistryDelegate {
+    func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
+        guard type == .voIP else { return }
+        voipToken = credentials.token.map { String(format: "%02x", $0) }.joined()
+        syncPushRoutes()
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP, let token = voipToken else { return }
+        voipToken = nil
+        syncPushRoutes(revoking: token)
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
+                      for type: PKPushType, completion: @escaping () -> Void) {
+        let verified = type == .voIP ? validatedPushCall(payload.dictionaryPayload) : nil
+        calls.reportPush(verified ?? UUID(), valid: verified != nil, completion: completion)
+        guard let id = verified else { return }
+        if managedCalls[id] == nil, activeCall?.id != id.uuidString.lowercased(), pushRings.insert(id).inserted {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(18))
+                guard let self, self.pushRings.remove(id) != nil else { return }
+                if self.queuedAnswer == id { self.queuedAnswer = nil }
+                self.calls.ended(id, reason: .failed)
+            }
+        }
+        logger.notice("Authenticated PushKit call wake-up received")
+        tryConnect()
+    }
+}
+
 extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         defer { publishRelayStatus() }
@@ -3421,8 +3444,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
 
     func centralManager(_ central: CBCentralManager, didDiscover candidate: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard shouldConnect, status != .accessorySetup, !choosingBluetoothAccessory,
-              approvedPeripheralID == nil || approvedPeripheralID == candidate.identifier,
+        guard shouldConnect,
               rejected[candidate.identifier, default: .distantPast] <= Date(),
               candidate.state == .disconnected || candidate.state == .connected else { return }
         if let pending = peripheral {
