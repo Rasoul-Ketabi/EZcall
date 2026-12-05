@@ -72,6 +72,29 @@ class CallAudioTest {
         assertNull(alternate.alternate())
     }
 
+    @Test fun automaticReusesRedirectAndCanFallBackToNormalOnlyOnce() {
+        val automatic = CallAudioRoute.initial("next", normalOnly = false, trial = null, "other", "other",
+            rememberedNormal = false)
+        assertFalse(automatic.normal)
+        assertTrue(automatic.canRemember)
+        val alternate = checkNotNull(automatic.alternate())
+        assertTrue(alternate.normal)
+        assertTrue(alternate.canRemember)
+        assertNull(alternate.alternate())
+    }
+
+    @Test fun rememberedRedirectDoesNotOverridePinnedNormalOrFirmwareWorkaround() {
+        val manual = CallAudioRoute.initial("call", true, null, "other", "other", rememberedNormal = false)
+        val workaround = CallAudioRoute.initial("call", false, null, "SM-A055F", "A055FXXUJDZJ1", rememberedNormal = false)
+        val trial = CallAudioRoute.initial("call", false, RealCallAudioTest.Mode.NORMAL, "other", "other",
+            rememberedNormal = false)
+        listOf(manual, workaround, trial).forEach {
+            assertTrue(it.normal)
+            assertFalse(it.canRemember)
+            assertNull(it.alternate())
+        }
+    }
+
     @Test fun manualNormalAndGuidedTrialsNeverSwitchModes() {
         val pinned = CallAudioRoute.initial("call", normalOnly = true, trial = null, "other", "other")
         assertTrue(pinned.normal)

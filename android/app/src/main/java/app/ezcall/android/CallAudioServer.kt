@@ -286,6 +286,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                             }
                             if (reason != null) {
                                 mediaFailed("Android lost the call audio route.", IllegalStateException(reason))
+                            } else if (SystemClock.elapsedRealtime() - maxOf(lastDownlinkAt, readyAt) >= DOWNLINK_GAP_MS) {
+                                mediaFailed("Android stopped delivering call audio frames.",
+                                    IOException("Downlink capture stalled"), routeFailed = false)
                             }
                         }
                     }
@@ -305,13 +308,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             val input = record ?: return "Telephony capture is missing"
             val sink = track ?: return "Telephony playback is missing"
             val route = sink.routedDevice?.type
-            val captureGap = SystemClock.elapsedRealtime() - lastDownlinkAt
             return when {
                 !running || failed -> "Telephony streams are closed"
                 input.recordingState != AudioRecord.RECORDSTATE_RECORDING -> "Telephony capture stopped"
                 // Once active, the capture worker waits for persistent silencing before giving up.
                 activating && input.activeRecordingConfiguration?.isClientSilenced == true -> "Android silenced telephony capture"
-                captureGap >= 500 -> "Telephony capture stalled for ${captureGap}ms"
                 sink.playState != AudioTrack.PLAYSTATE_PLAYING -> "Telephony playback stopped"
                 route != null && route != AudioDeviceInfo.TYPE_TELEPHONY -> "Telephony playback moved to device type $route"
                 else -> null
@@ -920,6 +921,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private const val CHECK_TIMEOUT_MS = 45_000L
         private const val PROGRESS_MS = 5_000L
         private const val NO_CAPTURE_MS = 3_000L
+        private const val DOWNLINK_GAP_MS = 3_000L
         private const val STATS_FRAMES = 250 // 5 s
         private const val LOG_LINES = 150
         private val history = ArrayDeque<String>()

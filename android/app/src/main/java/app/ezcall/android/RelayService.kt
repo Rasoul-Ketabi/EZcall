@@ -195,6 +195,7 @@ internal class RelayService : Service() {
     private var lanPcmNegotiated = false
     private var audioTimeout: Runnable? = null
     private var routePlan: CallAudioRoute? = null
+    private var rememberRouteAt = Long.MAX_VALUE
     private var failedAudioTrial: Int? = null
     private var audioRetry: Pair<String, Runnable>? = null
     private var restartAudioAfterStop = false
@@ -298,6 +299,9 @@ internal class RelayService : Service() {
                     return@post
                 }
                 audioCommitted = true
+                val plan = routePlan
+                rememberRouteAt = if (plan?.canRemember == true && plan.normal == (mode == AudioBridge.MODE_IN_CALL))
+                    SystemClock.elapsedRealtime() + AUDIO_ROUTE_STABLE_MS else Long.MAX_VALUE
                 clearAudioDeadline()
                 reportAudioSetup("Call audio active in $route mode")
             }
@@ -324,18 +328,17 @@ internal class RelayService : Service() {
                     return@post
                 }
                 if ((restart || failed) && canRetryAudio(callId)) {
-                    if (failed && routeFailed) {
-                        val plan = routePlan?.takeIf { it.callId == callId }
-                        val alternate = plan?.alternate()
-                        if (alternate != null) {
-                            routePlan = alternate
-                            Log.i("EzcallRelay", "Trying the other SIM audio route")
-                        } else if (plan?.normal == false) {
-                            routePlan = plan.copy(normal = true)
-                        }
+                    val plan = routePlan?.takeIf { failed && routeFailed && it.callId == callId }
+                    if (plan?.canRemember == true) {
+                        UplinkHealth.forgetFailedAutomaticRoute(this@RelayService, plan.normal)
+                    }
+                    val alternate = plan?.alternate()
+                    if (alternate != null) {
+                        routePlan = alternate
+                        Log.i("EzcallRelay", "Trying the other SIM audio route after an Android route failure")
                     }
                     sendAudioState(callId, retrying = true)
-                    scheduleAudioRetry(callId)
+                    scheduleAudioRetry(callId, if (alternate != null) AUDIO_ALTERNATE_ROUTE_RETRY_MS else AUDIO_RETRY_MS)
                     return@post
                 }
                 if (reason != null) {
@@ -361,9 +364,17 @@ internal class RelayService : Service() {
             handler.post {
                 if (audioCommitted && audioPublished && attempt == audioAttempt && readiness == audioReadiness &&
                     audioCall != handsetAudioCall) {
-                    if (lanPcm) lanAudio?.send(packet, expires)
-                    else if (lanPcmNegotiated || lanAudio?.send(packet, expires) != true) {
-                        sendBluetoothAudio(packet, expires)
+                    val queued = when {
+                        lanPcm -> lanAudio?.send(packet, expires) == true
+                        !lanPcmNegotiated && lanAudio?.send(packet, expires) == true -> true
+                        else -> sendBluetoothAudio(packet, expires)
+                    }
+                    if (queued && readyAt >= rememberRouteAt) {
+                        rememberRouteAt = Long.MAX_VALUE
+                        routePlan?.let {
+                            UplinkHealth.rememberAutomaticRoute(this@RelayService, it.normal)
+                            Log.i("EzcallRelay", "Remembered ${if (it.normal) "Normal" else "Redirect"} for the next SIM call")
+                        }
                     }
                 }
             }
@@ -1657,12 +1668,13 @@ internal class RelayService : Service() {
         audioPublished = false
         val plan = routePlan?.takeIf { it.callId == id } ?:
             CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode,
-                Build.MODEL, Build.VERSION.INCREMENTAL).also {
+                Build.MODEL, Build.VERSION.INCREMENTAL, UplinkHealth.lastAutomaticRouteIsNormal(this)).also {
                 routePlan = it
                 RelayState.lastAudioDelivery = null
                 RelayState.lastUplinkReception = null
                 RelayState.lastAudioSetup = null
             }
+        Log.i("EzcallRelay", "Opening ${if (plan.normal) "Normal" else "Redirect"} SIM audio")
         // Reserve the BLE indication slot for call setup while the component opens the SIM route.
         channel.setAudioActive(true)
         awaitAudioRoute(AUDIO_SETUP_TIMEOUT_MS)
@@ -1691,9 +1703,8 @@ internal class RelayService : Service() {
         callAudio?.setReceiverReady(0)
     }
 
-    private fun sendBluetoothAudio(packet: ByteArray, expires: Long) {
-        transport?.sendAudio(packet, expires, expires - AudioBridge.LIVE_QUEUE_MS)
-    }
+    private fun sendBluetoothAudio(packet: ByteArray, expires: Long): Boolean =
+        transport?.sendAudio(packet, expires, expires - AudioBridge.LIVE_QUEUE_MS) == true
 
     private fun closeLanAudio() {
         lanPcmNegotiated = false
@@ -1728,7 +1739,7 @@ internal class RelayService : Service() {
         supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
         RelayState.realAudioTest.trial?.callId != id
 
-    private fun scheduleAudioRetry(id: String) {
+    private fun scheduleAudioRetry(id: String, delayMs: Long = AUDIO_RETRY_MS) {
         clearAudioRetry()
         val retry = Runnable {
             audioRetry = null
@@ -1741,7 +1752,7 @@ internal class RelayService : Service() {
             }
         }
         audioRetry = id to retry
-        handler.postDelayed(retry, AUDIO_RETRY_MS)
+        handler.postDelayed(retry, delayMs)
     }
 
     private fun clearAudioRetry() {
@@ -2534,6 +2545,8 @@ internal class RelayService : Service() {
         private const val AUDIO_RECEIVER_TIMEOUT_MS = 15_000L
         private const val AUDIO_ROUTE_TIMEOUT_MS = 8_000L
         private const val AUDIO_RETRY_MS = 3_000L
+        private const val AUDIO_ALTERNATE_ROUTE_RETRY_MS = 250L
+        private const val AUDIO_ROUTE_STABLE_MS = 2_000L
         private val DIALABLE = Regex("[+]?[0-9*#][0-9*#,;]{0,63}")
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 
