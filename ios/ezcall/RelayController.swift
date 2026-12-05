@@ -872,6 +872,7 @@ final class RelayController: NSObject, ObservableObject {
             smsStatusLookup = false
             sendingSMS = false
             outgoingSMS = nil
+            smsImportStartedAt = nil
             openedSMSNotifications.removeAll()
             let notifications = UNUserNotificationCenter.current()
             notifications.removeAllPendingNotificationRequests()
@@ -935,7 +936,7 @@ final class RelayController: NSObject, ObservableObject {
         }
         guard !Task.isCancelled, incrementalSync, !importingSMS else { return }
         checkForUpdates()
-        while syncing && clock.now < deadline {
+        while (syncing || (needsSync && canSync)) && clock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
         }
     }
@@ -3212,7 +3213,8 @@ final class RelayController: NSObject, ObservableObject {
                     if updateSMS {
                         let known = Set(data.messages.map(\.id))
                         let now = Date().timeIntervalSince1970 * 1_000
-                        let catchingUp = !importingSMS && stage.smsCursor.map { $0 != "0:0" } == true
+                        let catchingUp = data.smsImportComplete == true && (!smsWorkflow || data.smsWorkflow == true) &&
+                            stage.smsCursor.map { $0 != "0:0" } == true
                         var local = newData.smsLocal ?? SMSLocal()
                         for sms in stage.messages where sms.direction == "in" && !known.contains(sms.id) &&
                             !local.deleted.contains(sms.id) && local.overrides[sms.id] == nil {
