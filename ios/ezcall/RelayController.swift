@@ -267,6 +267,8 @@ final class RelayController: NSObject, ObservableObject {
     private var accessorySession: AnyObject?
     private var accessorySessionReady = false
     @Published private(set) var choosingBluetoothAccessory = false
+    private var accessoryPickerRequest: UUID?
+    private var authorizedPickerPeripheralID: UUID?
     private var approvedPeripheralID: UUID?
     private var unavailableMigrationID: UUID?
 
@@ -1659,6 +1661,7 @@ final class RelayController: NSObject, ObservableObject {
         if let manager {
             centralManagerDidUpdateState(manager)
         } else {
+            logger.notice("Starting the EasyCall Bluetooth connection")
             manager = CBCentralManager(delegate: self, queue: nil, options: [
                 CBCentralManagerOptionRestoreIdentifierKey: "app.xcall.ble.central",
                 CBCentralManagerOptionShowPowerAlertKey: false
@@ -1668,7 +1671,9 @@ final class RelayController: NSObject, ObservableObject {
 
     @available(iOS 18, *)
     private func authorizedAccessoryIDs(_ session: ASAccessorySession) -> Set<UUID> {
-        Set(session.accessories.compactMap { $0.state == .authorized ? $0.bluetoothIdentifier : nil })
+        var ids = Set(session.accessories.compactMap { $0.state == .authorized ? $0.bluetoothIdentifier : nil })
+        if let authorizedPickerPeripheralID { ids.insert(authorizedPickerPeripheralID) }
+        return ids
     }
 
     @available(iOS 18, *)
@@ -1683,11 +1688,33 @@ final class RelayController: NSObject, ObservableObject {
                 case .activated:
                     self.accessorySessionReady = true
                     self.prepareBluetooth()
-                case .accessoryAdded, .accessoryChanged, .accessoryRemoved:
+                case .accessoryAdded, .accessoryChanged:
+                    if let accessory = event.accessory, let id = accessory.bluetoothIdentifier {
+                        if self.choosingBluetoothAccessory, event.eventType == .accessoryAdded ||
+                            (self.approvedPeripheralID == nil && accessory.state == .authorized) {
+                            self.approvedPeripheralID = id
+                        }
+                        if id == self.approvedPeripheralID || id == self.authorizedPickerPeripheralID {
+                            self.authorizedPickerPeripheralID = accessory.state == .authorized ? id : nil
+                            if accessory.state == .authorized { self.feedback = nil }
+                        }
+                    }
+                    self.prepareBluetooth()
+                case .accessoryRemoved:
+                    if let id = event.accessory?.bluetoothIdentifier, id == self.authorizedPickerPeripheralID {
+                        self.authorizedPickerPeripheralID = nil
+                    }
+                    self.prepareBluetooth()
+                case .pickerDidDismiss:
+                    self.choosingBluetoothAccessory = false
+                    self.logger.notice("Bluetooth picker dismissed; checking accessory authorization")
                     self.prepareBluetooth()
                 case .invalidated:
                     self.accessorySessionReady = false
                     self.accessorySession = nil
+                    self.accessoryPickerRequest = nil
+                    self.choosingBluetoothAccessory = false
+                    self.authorizedPickerPeripheralID = nil
                 default:
                     break
                 }
@@ -1701,9 +1728,7 @@ final class RelayController: NSObject, ObservableObject {
         guard shouldConnect, !choosingBluetoothAccessory, accessorySessionReady,
               let image = UIImage(named: "CallProviderIcon") else { return }
         let session = managedAccessorySession()
-        let existing = authorizedAccessoryIDs(session)
         let saved = pairing?.peripheralID
-        let secret = pendingSecret
         let descriptor = ASDiscoveryDescriptor()
         descriptor.bluetoothServiceUUID = service
         let item: ASPickerDisplayItem
@@ -1716,27 +1741,23 @@ final class RelayController: NSObject, ObservableObject {
             descriptor.bluetoothServiceDataMask = Data([0xff, 0xff])
             item = ASPickerDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
         }
+        let request = UUID()
+        let migrating = item is ASMigrationDisplayItem
+        accessoryPickerRequest = request
         choosingBluetoothAccessory = true
-        Task { @MainActor in
-            defer {
-                choosingBluetoothAccessory = false
-                prepareBluetooth()
-            }
-            do {
-                try await session.showPicker(for: [item])
-                guard shouldConnect, pairing?.peripheralID == saved, pendingSecret == secret else { return }
-                let authorized = authorizedAccessoryIDs(session)
-                let added = authorized.subtracting(existing)
-                // The picker grants Bluetooth access. The existing QR/key handshake still authenticates the Sender.
-                approvedPeripheralID = saved.flatMap { authorized.contains($0) ? $0 : nil } ??
-                    (added.count == 1 ? added.first : nil)
-                if approvedPeripheralID != nil { feedback = nil }
-            } catch let error as ASError where error.code == .userCancelled {
-                logger.debug("Bluetooth accessory picker cancelled")
-            } catch {
-                if item is ASMigrationDisplayItem { unavailableMigrationID = saved }
-                if shouldConnect { feedback = "Couldn’t open Android’s Bluetooth service." }
-                logger.warning("Bluetooth accessory setup could not finish")
+        session.showPicker(for: [item]) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in
+                guard let self, self.accessoryPickerRequest == request else { return }
+                self.accessoryPickerRequest = nil
+                self.choosingBluetoothAccessory = false
+                let code = (error as? ASError)?.code
+                if code != .userCancelled, self.status == .accessorySetup {
+                    if migrating { self.unavailableMigrationID = saved }
+                    if self.shouldConnect { self.feedback = "Couldn’t open Android’s Bluetooth service." }
+                    self.logger.warning("Bluetooth accessory picker error: \((error as NSError).code, privacy: .public)")
+                }
+                self.prepareBluetooth()
             }
         }
     }
