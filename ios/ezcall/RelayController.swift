@@ -2402,16 +2402,17 @@ final class RelayController: NSObject, ObservableObject {
             var message = try decoder.decode(RelaySMS.self, from: payload)
             if message.direction == "in", message.read == nil { message.read = false }
             guard valid(message) else { throw WireError.malformed }
-            guard sharing?.texts != false else { return }
+            guard sharing?.texts != false else {
+                logger.info("SMS live packet skipped because sharing is disabled")
+                return
+            }
             var next = data
-            if next.receiveSMS(message), saveLocalData(next), data.unread(message),
-               data.smsLocal?.muted.contains(message.address) != true,
-               data.smsLocal?.blocked.contains(message.address) != true {
-                let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? ezText("New message on Android") : message.body
-                alert(body, title: name(for: message.address), id: notificationID("message", message.id),
-                      messageID: message.id, hasCode: SMSCode.extract(message.body) != nil,
-                      canReply: canSendSMS && smsDestination(message.address) != nil)
+            if next.receiveSMS(message) {
+                let saved = saveLocalData(next)
+                logger.info("SMS live packet saved=\(saved, privacy: .public)")
+                if saved && data.unread(message) { alertSMS(message) }
+            } else {
+                logger.debug("SMS live packet already known or deleted")
             }
         case "sms_read_result":
             finishSMSRead(try decoder.decode(SMSReadResult.self, from: payload))
@@ -3080,6 +3081,7 @@ final class RelayController: NSObject, ObservableObject {
             let updateCalls = end.callHistoryVersion != nil && sharesCallHistory && !stage.callsRevoked
             guard let key = dataKey else { throw WireError.malformed }
             do {
+                var freshSMS = Set<String>()
                 if updateSMS || updateContacts || updateCalls {
                     var newData = data
                     if updateCalls {
@@ -3090,10 +3092,12 @@ final class RelayController: NSObject, ObservableObject {
                         if data.smsImportComplete == true, let cursor = stage.smsCursor, cursor != "0:0",
                            !smsWorkflow || data.smsWorkflow == true {
                             let known = Set(data.messages.map(\.id))
+                            let now = Date().timeIntervalSince1970 * 1_000
                             var local = newData.smsLocal ?? SMSLocal()
                             for sms in stage.messages where sms.direction == "in" && !known.contains(sms.id) &&
                                 !local.deleted.contains(sms.id) && local.overrides[sms.id] == nil {
                                 local.overrides[sms.id] = false
+                                if ((now - 180_000)...(now + 60_000)).contains(sms.date) { freshSMS.insert(sms.id) }
                             }
                             newData.smsLocal = local
                         }
@@ -3127,6 +3131,9 @@ final class RelayController: NSObject, ObservableObject {
                         if updateContacts { indexContacts() }
                     }
                 }
+                let newAlerts = data.messages.filter { freshSMS.contains($0.id) && $0.read != true && data.unread($0) }
+                logger.info("SMS sync committed rows=\(stage.messages.count, privacy: .public) more=\(more, privacy: .public) alerts=\(newAlerts.count, privacy: .public)")
+                newAlerts.forEach(alertSMS)
                 if sharesContacts { ContactCopies.shared.refresh(from: data.contacts) }
                 if more {
                     needsSync = true
@@ -3137,9 +3144,11 @@ final class RelayController: NSObject, ObservableObject {
                 }
                 finishSync(more ? nil : "Messages and contacts are up to date.")
             } catch {
+                logger.warning("SMS sync could not save local data")
                 finishSync("Couldn’t save the update. Previous items were kept.")
             }
         case "error":
+            logger.warning("SMS sync failed on Android")
             finishSync("Android couldn’t complete sync. Check sharing on Android.")
         default:
             break
@@ -3207,6 +3216,20 @@ final class RelayController: NSObject, ObservableObject {
         return value.lowercased()
     }
 
+    private func alertSMS(_ message: RelaySMS) {
+        let muted = data.smsLocal?.muted.contains(message.address) == true
+        let blocked = data.smsLocal?.blocked.contains(message.address) == true
+        if muted || blocked || alerts == .denied {
+            logger.info("SMS alert skipped muted=\(muted, privacy: .public) blocked=\(blocked, privacy: .public) authorization=\(self.alerts.rawValue, privacy: .public)")
+            return
+        }
+        let body = message.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? ezText("New message on Android") : message.body
+        alert(body, title: name(for: message.address), id: notificationID("message", message.id),
+              messageID: message.id, hasCode: SMSCode.extract(message.body) != nil,
+              canReply: canSendSMS && smsDestination(message.address) != nil)
+    }
+
     private func alert(_ body: String, title: String = "", id: String, messageID: String? = nil,
                        hasCode: Bool = false, canReply: Bool = false) {
         let content = UNMutableNotificationContent()
@@ -3226,7 +3249,9 @@ final class RelayController: NSObject, ObservableObject {
         let logger = self.logger
         UNUserNotificationCenter.current().add(request) { @Sendable error in
             if error != nil {
-                logger.info("Could not schedule ezcall notification")
+                logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
+            } else if messageID != nil {
+                logger.info("SMS notification accepted by iOS")
             } else if id.hasPrefix("call-") {
                 logger.info("Call notification accepted by iOS")
             }
@@ -3315,6 +3340,7 @@ final class RelayController: NSObject, ObservableObject {
         // Android holds bulk sync frames until the call's audio stream stops.
         guard syncing, audioCallID == nil else { return }
         syncDeadline = after(25) { relay in
+            relay.logger.warning("SMS and contacts sync timed out")
             relay.finishSync("Android didn’t finish sync. Previous items were kept.")
         }
     }

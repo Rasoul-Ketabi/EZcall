@@ -94,4 +94,20 @@ class SmsWorkflowTest {
         assertFalse(SmsLocal(read = mapOf(sms.id to true)).unread(sms))
         assertFalse(SmsLocal().unread(sms.copy(read = null)))
     }
+
+    @Test fun syncAlertsOnlyForFreshUnreadMessagesMissedByLiveDelivery() {
+        val now = 1_000_000L
+        val recent = ReceivedSms("recent", "Shop", "Fixture", now - 30_000, "in", read = false)
+        val known = recent.copy(id = "live")
+        val old = recent.copy(id = "old", date = now - 180_001)
+        val read = recent.copy(id = "read", read = true)
+        val deleted = recent.copy(id = "deleted")
+        val outgoing = recent.copy(id = "sent", direction = "out")
+        val page = listOf(recent, known, old, read, deleted, outgoing)
+        val previous = ReceiverData(messages = listOf(known), smsImportComplete = true,
+            smsLocal = SmsLocal(deleted = setOf(deleted.id)))
+        val synced = previous.mergeSmsPage(page, app.ezcall.android.SmsCursor.START)
+        assertEquals(listOf(recent), synced.newSyncedSmsAlerts(previous, page, now))
+        assertTrue(synced.newSyncedSmsAlerts(previous.copy(smsImportComplete = false), page, now).isEmpty())
+    }
 }

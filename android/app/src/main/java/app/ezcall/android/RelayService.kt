@@ -553,6 +553,9 @@ internal class RelayService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(events, actions, Context.RECEIVER_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(events, actions)
         registered = true
+        Log.i("EzcallSms", "sender listening sdk=${Build.VERSION.SDK_INT} sharing=${Feature.SMS.optedIn(this)} " +
+            "receivePermission=${hasPermission(permission.RECEIVE_SMS)} readPermission=${hasPermission(permission.READ_SMS)} " +
+            "defaultSmsApp=${Telephony.Sms.getDefaultSmsPackage(this) == packageName}")
         val callActions = IntentFilter(ACTION_SUBSCRIPTION_PHONE_STATE).apply {
             addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
         }
@@ -1073,14 +1076,24 @@ internal class RelayService : Service() {
         dataChangePending = false
         if (!stopped && (readableData() != (false to false) || readableCallHistory())) {
             val packet = JSONObject().put("type", "sync_changed")
-            watchingLinks.toList().forEach { transport?.sendTo(it.id, packet) }
+            val queued = watchingLinks.count { transport?.sendTo(it.id, packet) == true }
+            Log.d("EzcallSms", "sender sync_changed queued=$queued watchers=${watchingLinks.size}")
         }
     }
     private val dataObserver = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
             if (watchingData && !dataChangePending) {
+                if (uri?.authority == "sms") Log.d("EzcallSms", "sender provider_changed")
                 dataChangePending = handler.postDelayed(notifyDataChanged, 1_000)
             }
+        }
+    }
+    private val recheckSms = object : Runnable {
+        override fun run() {
+            if (stopped || watchingLinks.isEmpty() || !readableData().first) return
+            // A row becoming visible to this app need not change the provider or notify observers.
+            if (!dataChangePending) notifyDataChanged.run()
+            handler.postDelayed(this, SMS_RECHECK_INTERVAL_MS)
         }
     }
     private var watchingData = false
@@ -1097,6 +1110,8 @@ internal class RelayService : Service() {
             if (sms) {
                 contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, dataObserver)
                 watchingData = true
+                handler.postDelayed(recheckSms, SMS_RECHECK_INTERVAL_MS)
+                Log.d("EzcallSms", "sender provider_observing")
             }
             if (contacts) {
                 contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true, dataObserver)
@@ -1107,6 +1122,7 @@ internal class RelayService : Service() {
                 watchingData = true
             }
         } catch (_: SecurityException) {
+            Log.w("EzcallSms", "sender provider_observer_denied")
             stopWatchingData()
         }
     }
@@ -1115,6 +1131,7 @@ internal class RelayService : Service() {
         if (watchingData) contentResolver.unregisterContentObserver(dataObserver)
         watchingData = false
         handler.removeCallbacks(notifyDataChanged)
+        handler.removeCallbacks(recheckSms)
         dataChangePending = false
     }
     private data class OutgoingSms(val receiver: String, val id: String, val token: String,
@@ -1866,6 +1883,7 @@ internal class RelayService : Service() {
     private fun sync(link: ReceiverLink, id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
                      wantCallHistory: Boolean, callHistoryVersion: String?, callHistoryLimit: Int) {
         if (snapshots.containsKey(link)) {
+            Log.w("EzcallSms", "sender sync_busy")
             sendSyncError(link, id)
             return
         }
@@ -1873,12 +1891,13 @@ internal class RelayService : Service() {
         val snapshot = Snapshot(id)
         val sharing = readableData()
         val callHistory = wantCallHistory && readableCallHistory()
+        Log.d("EzcallSms", "sender sync_requested sms=${sharing.first} incremental=${since != null}")
         snapshots[link] = snapshot
         worker.execute {
             val result = runCatching {
                 PhoneData(this).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion,
                     callHistoryLimit)
-            }.getOrNull()
+            }.onFailure { Log.w("EzcallSms", "sender sync_read_failed exception=${it.javaClass.simpleName}") }.getOrNull()
             handler.post {
                 if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return@post
                 if (result == null) {
@@ -1910,7 +1929,10 @@ internal class RelayService : Service() {
             snapshots.remove(link)
             // Discard any queued frames if sharing changed before refreshSharing ran.
             if (sharingChanged) channel.clearBulk()
-            if (next != frames.size || sharingChanged) sendSyncError(link, snapshot.id)
+            if (next != frames.size || sharingChanged) {
+                Log.w("EzcallSms", "sender sync_queue_incomplete queued=$next frames=${frames.size} sharingChanged=$sharingChanged")
+                sendSyncError(link, snapshot.id)
+            } else if (sharing.first) Log.d("EzcallSms", "sender sync_queued frames=${frames.size}")
         }
         enqueueMore()
     }
@@ -1921,13 +1943,25 @@ internal class RelayService : Service() {
     }
 
     private fun handleSms(intent: Intent) {
-        if (!RelayState.current.connected || !Feature.SMS.active(this) || !hasPermission(permission.RECEIVE_SMS)) return
-        val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent).filterNotNull() }.getOrNull() ?: return
-        val first = parts.firstOrNull() ?: return
+        val connected = RelayState.current.connected
+        val sharing = Feature.SMS.optedIn(this)
+        val allowed = hasPermission(permission.RECEIVE_SMS)
+        if (!connected || !sharing || !allowed) {
+            Log.i("EzcallSms", "sender broadcast_skipped connected=$connected sharing=$sharing receivePermission=$allowed")
+            return
+        }
+        val parts = runCatching { Telephony.Sms.Intents.getMessagesFromIntent(intent).filterNotNull() }.getOrNull()
+        val first = parts?.firstOrNull()
+        if (parts == null || first == null) {
+            Log.w("EzcallSms", "sender broadcast_decode_failed")
+            return
+        }
         val date = System.currentTimeMillis()
-        val message = PhoneData.message(first.originatingAddress.orEmpty(),
+        val address = first.originatingAddress.orEmpty()
+        val message = PhoneData.message(address,
             parts.joinToString("") { it.messageBody.orEmpty() }, date, "in", first.timestampMillis).put("read", false)
-        transport?.send(message.put("type", "sms"))
+        val queued = transport?.send(message.put("type", "sms")) == true
+        Log.i("EzcallSms", "sender broadcast parts=${parts.size} named=${address.any(Char::isLetter)} queued=$queued")
     }
 
     @Suppress("DEPRECATION")
@@ -2536,6 +2570,7 @@ internal class RelayService : Service() {
         }
 
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
+        private val SMS_RECHECK_INTERVAL_MS = TimeUnit.MINUTES.toMillis(30)
         internal const val ACTION_SUBSCRIPTION_PHONE_STATE = "android.intent.action.SUBSCRIPTION_PHONE_STATE"
         private const val HANDSET_AUDIO_MESSAGE = "Call audio is unavailable on the receiver."
         private const val SIM_UNAVAILABLE = "Choose an available SIM on the sending phone."

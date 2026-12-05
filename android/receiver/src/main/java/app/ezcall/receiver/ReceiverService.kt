@@ -217,7 +217,10 @@ internal class ReceiverService : Service() {
     private var sharesCallHistory = false
     private var callHistoryPurgePending = false
     private var incrementalSync = false
-    private val syncTimeout = Runnable { finishSync("Sync timed out. Try again.") }
+    private val syncTimeout = Runnable {
+        Log.w("EzcallSms", "receiver sync_timeout")
+        finishSync("Sync timed out. Try again.")
+    }
     private var recovery: Recovery? = null
     private var resumeSupported = false
     private var supportsAudioRoute = false
@@ -960,8 +963,10 @@ internal class ReceiverService : Service() {
                     show("Call reconnected.")
                 }
             }
-            "sms" -> message.sms()?.let { sms ->
-                receiveSms(if (sms.direction == "in" && sms.read == null) sms.copy(read = false) else sms)
+            "sms" -> {
+                val sms = message.sms()
+                if (sms == null) Log.w("EzcallSms", "receiver live_invalid")
+                else receiveSms(if (sms.direction == "in" && sms.read == null) sms.copy(read = false) else sms)
             }
             "sms_read_result" -> finishSmsRead(id, message)
             "sms_schedule_changed" -> if (watchSmsSchedules && state.canScheduleSms) requestSmsSchedules()
@@ -1125,14 +1130,19 @@ internal class ReceiverService : Service() {
     }
 
     private fun receiveSms(sms: ReceivedSms) {
-        if (sharing?.first == false || sms.id in state.data.smsLocal.deleted) return
+        if (sharing?.first == false || sms.id in state.data.smsLocal.deleted) {
+            Log.d("EzcallSms", "receiver live_skipped sharing=${sharing?.first != false}")
+            return
+        }
         val known = state.data.messages.any { it.id == sms.id }
         snapshot?.let { it.live = mergeSms(listOf(sms), it.live, keepHistory = true) }
         var data = state.data.mergeSmsPage(listOf(sms), state.data.smsCursor)
         if (!known && sms.direction == "in" && sms.id !in data.smsLocal.read) {
             data = data.copy(smsLocal = data.smsLocal.copy(read = data.smsLocal.read + (sms.id to false)))
         }
-        if (updateData(data) && !known && data.smsLocal.unread(sms)) alertSms(sms)
+        val saved = updateData(data)
+        Log.i("EzcallSms", "receiver live known=$known saved=$saved named=${sms.address.any(Char::isLetter)}")
+        if (saved && !known && data.smsLocal.unread(sms)) alertSms(sms)
     }
 
     private fun receiveSnapshot(type: String, id: String, packet: JSONObject) {
@@ -1144,7 +1154,10 @@ internal class ReceiverService : Service() {
                 stage.country = packet.optString("country").uppercase(java.util.Locale.ROOT)
                     .takeIf { it.length == 2 && it.all { letter -> letter in 'A'..'Z' } }.orEmpty()
             }
-            "error" -> finishSync(packet.optString("message", "Sync failed. Try again.").take(250))
+            "error" -> {
+                Log.w("EzcallSms", "receiver sync_sender_error")
+                finishSync(packet.optString("message", "Sync failed. Try again.").take(250))
+            }
             "sms_batch" -> if (stage.begun) packet.getJSONArray("items").read(100, JSONObject::sms).forEach {
                 if (stage.messages.size < 100) stage.messages[it.id] = it
             }
@@ -1181,6 +1194,7 @@ internal class ReceiverService : Service() {
                     (packet.has("smsCursor") && (stage.cursor == null || cursor == null || cursor < stage.cursor)) ||
                     (more && (cursor == null || cursor == stage.cursor || stage.messages.isEmpty())) ||
                     (packet.has("contactsVersion") && version == null)) {
+                    Log.w("EzcallSms", "receiver sync_invalid")
                     finishSync("Sync failed. Try again.")
                     return
                 }
@@ -1220,12 +1234,17 @@ internal class ReceiverService : Service() {
                 }
                 val before = state.data
                 if (data != before && !updateData(data)) {
+                    Log.w("EzcallSms", "receiver sync_save_failed rows=${stage.messages.size}")
                     finishSync("Could not save the sync. Try again.")
                 } else {
                     if (hasReadState && before != data) {
                         val unread = before.messages.filter(before.smsLocal::unread).mapTo(mutableSetOf()) { it.id }
                         data.messages.filter { it.id in unread && !data.smsLocal.unread(it) }.forEach { clearSmsAlert(it.id) }
                     }
+                    val alerts = if (smsAllowed && stage.cursor != null && stage.cursor != SmsCursor.START)
+                        data.newSyncedSmsAlerts(before, stage.messages.values, System.currentTimeMillis()) else emptyList()
+                    Log.i("EzcallSms", "receiver sync_committed rows=${stage.messages.size} more=$more alerts=${alerts.size}")
+                    alerts.forEach(::alertSms)
                     if (more) syncAgain = true
                     finishSync(if (more) "Syncing messages and contacts…" else "Messages and contacts are up to date.")
                 }
@@ -1867,8 +1886,14 @@ internal class ReceiverService : Service() {
 
     private fun alertSms(sms: ReceivedSms) {
         val thread = conversationKey(sms.address, state.data.country)
-        if (!alerts.areNotificationsEnabled() || thread in state.data.smsLocal.muted ||
-            thread in state.data.smsLocal.blocked || !state.data.smsLocal.unread(sms)) return
+        val allowed = alerts.areNotificationsEnabled()
+        val channelBlocked = alerts.getNotificationChannel("messages")?.importance == NotificationManager.IMPORTANCE_NONE
+        val muted = thread in state.data.smsLocal.muted
+        val blocked = thread in state.data.smsLocal.blocked
+        if (!allowed || channelBlocked || muted || blocked || !state.data.smsLocal.unread(sms)) {
+            Log.i("EzcallSms", "receiver alert_skipped allowed=$allowed channelBlocked=$channelBlocked muted=$muted blocked=$blocked")
+            return
+        }
         val locale = ezcallContext()
         val body = sms.body.ifBlank { locale.getString(R.string.r_open_message_alert) }
         val redacted = Notification.Builder(this, "messages")
@@ -1909,6 +1934,7 @@ internal class ReceiverService : Service() {
             ), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true)
             .build())
+        Log.i("EzcallSms", "receiver alert_submitted silent=${state.inCall?.state == "active"}")
     }
 
     private fun smsAction(sms: ReceivedSms, action: String, mutable: Boolean): PendingIntent {

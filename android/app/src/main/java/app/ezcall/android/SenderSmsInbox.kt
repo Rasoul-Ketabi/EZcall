@@ -7,7 +7,9 @@ import android.content.Context
 import android.database.Cursor
 import android.provider.Telephony
 import android.provider.Telephony.Sms
+import android.util.Log
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 internal class SenderSmsInbox(private val context: Context) {
     fun canWrite(): Boolean = Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS) &&
@@ -48,14 +50,29 @@ internal class SenderSmsInbox(private val context: Context) {
                     if (since != null) end.put("moreSMS", true)
                     break
                 }
-                val row = cursor.message()
-                row.put("read", cursor.getInt(6) != 0)
-                if (floor != null) row.put("row", cursor.getLong(5))
-                result.add(row)
+                result.add(cursor.syncMessage(includeRow = floor != null))
                 if (since != null) after = cursor.positionKey()
             }
         }
+        val newerRows = result.size
+        if (since != null && floor != null && result.size < 100) {
+            val recent = SmsCursor(maxOf(0, System.currentTimeMillis() - SMS_RECHECK_WINDOW_MS), 0)
+            val start = maxOf(floor, recent)
+            if (start <= since) {
+                // Android can expose an older inbox row after a newer row already advanced the sync cursor.
+                // shortcut: recheck the newest rows that fit in this page, add paging if high-volume inboxes need it.
+                query("${Sms.TYPE} = ? AND (${Sms.DATE} > ? OR (${Sms.DATE} = ? AND ${Sms._ID} >= ?))" +
+                    " AND (${Sms.DATE} < ? OR (${Sms.DATE} = ? AND ${Sms._ID} <= ?))",
+                    arrayOf(Sms.MESSAGE_TYPE_INBOX.toString(), start.date.toString(), start.date.toString(),
+                        start.row.toString(), since.date.toString(), since.date.toString(), since.row.toString()),
+                    ascending = false) { cursor ->
+                    while (result.size < 100 && cursor.moveToNext()) result.add(cursor.syncMessage(includeRow = true))
+                }
+            }
+        }
         after?.let { end.put("smsCursor", it.encode()) }
+        val named = result.count { item -> item.optString("address").any(Char::isLetter) }
+        Log.i("EzcallSms", "sender provider_page rows=${result.size} rechecked=${result.size - newerRows} named=$named more=${end.optBoolean("moreSMS")}")
         return result
     }
 
@@ -101,6 +118,11 @@ internal class SenderSmsInbox(private val context: Context) {
 
     private fun Cursor.positionKey() = SmsCursor(getLong(2), getLong(5))
 
+    private fun Cursor.syncMessage(includeRow: Boolean): JSONObject = message().apply {
+        put("read", getInt(6) != 0)
+        if (includeRow) put("row", getLong(5))
+    }
+
     private fun Cursor.message(): JSONObject {
         val date = getLong(2)
         val incoming = getInt(4) == Sms.MESSAGE_TYPE_INBOX
@@ -108,5 +130,8 @@ internal class SenderSmsInbox(private val context: Context) {
         return PhoneData.message(getString(0).orEmpty(), getString(1).orEmpty(), date, if (incoming) "in" else "out", originalTime)
     }
 
-    companion object { const val HISTORY = 5_000 }
+    companion object {
+        const val HISTORY = 5_000
+        private val SMS_RECHECK_WINDOW_MS = TimeUnit.HOURS.toMillis(6)
+    }
 }
