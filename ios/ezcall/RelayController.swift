@@ -431,6 +431,7 @@ final class RelayController: NSObject, ObservableObject {
     private var voipRegistry: PKPushRegistry?
     private var voipToken: String?
     private var pushRings = Set<UUID>()
+    private var pendingPushDecline: (id: UUID, deadline: ContinuousClock.Instant, sent: Bool)?
     private var pushRoutes = Set<String>()
     private var pushRegistration: Task<Void, Never>?
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
@@ -1343,7 +1344,7 @@ final class RelayController: NSObject, ObservableObject {
 
     func callHangUp(_ id: UUID) {
         if pushRings.remove(id) != nil {
-            pendingHangUp = (id, ContinuousClock.now.advanced(by: .seconds(15)))
+            pendingPushDecline = (id, ContinuousClock.now.advanced(by: .seconds(15)), false)
             clearCallPresentation(id)
             tryConnect()
             return
@@ -1378,6 +1379,19 @@ final class RelayController: NSObject, ObservableObject {
         managedCalls.removeValue(forKey: id)
         managedConnectedAt.removeValue(forKey: id)
         closeOutgoingDial(id)
+    }
+
+    private func consumePushDecline(_ call: RelayCall) -> Bool {
+        guard let decline = pendingPushDecline, call.id == decline.id.uuidString.lowercased() else { return false }
+        guard call.state == .ringing, call.call_control != false, ContinuousClock.now < decline.deadline else {
+            pendingPushDecline = nil
+            return false
+        }
+        if !decline.sent {
+            pendingPushDecline?.sent = true
+            sendHangUp(decline.id)
+        }
+        return true
     }
 
     func callPresentationEnded(_ id: UUID) {
@@ -1814,7 +1828,10 @@ final class RelayController: NSObject, ObservableObject {
         if let peripheral { manager?.cancelPeripheralConnection(peripheral) }
         peripheral = nil
         cancellingConnection = false
-        if !allowCallRecovery { pendingHangUp = nil }
+        if !allowCallRecovery {
+            pendingHangUp = nil
+            pendingPushDecline = nil
+        }
         clearSession(allowCallRecovery: allowCallRecovery)
     }
 
@@ -2396,6 +2413,7 @@ final class RelayController: NSObject, ObservableObject {
             guard validID(call.id), call.address.utf8.count <= 256, validDate(call.date) else {
                 throw WireError.malformed
             }
+            if consumePushDecline(call) { return }
             let pushedID = UUID(uuidString: call.id).flatMap { pushRings.remove($0) }
             defer {
                 if let pushedID, call.state == .ringing, call.call_control != false, queuedAnswer == pushedID {

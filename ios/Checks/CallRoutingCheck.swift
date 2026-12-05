@@ -69,6 +69,12 @@ let assignments = assignmentPattern.matches(in: relay, range: NSRange(relay.star
     .map { (relay as NSString).substring(with: $0.range) }
 precondition(assignments == [queueAssignment])
 expect(hangup, "sendHangUp(id)")
+expectOrder(hangup, "if pushRings.remove(id) != nil", "pendingPushDecline = (id,")
+let pushDecline = method(relay, "private func consumePushDecline(")
+expectOrder(pushDecline, "call.id == decline.id.uuidString.lowercased()", "sendHangUp(decline.id)")
+expectOrder(pushDecline, "call.state == .ringing, call.call_control != false", "sendHangUp(decline.id)")
+expectOrder(pushDecline, "pendingPushDecline?.sent = true", "sendHangUp(decline.id)")
+expect(method(relay, "func handle(_ header:"), "if consumePushDecline(call) { return }")
 let sendHangUp = method(relay, "func sendHangUp(")
 expectOrder(sendHangUp, #"send(type: "call_end", id: id.uuidString.lowercased())"#, "closeOutgoingDial(id)")
 expect(sendHangUp, "guard handshake == .authenticated, sentOutgoingCall?.id == id, phoneCall?.connectedAt == nil")
