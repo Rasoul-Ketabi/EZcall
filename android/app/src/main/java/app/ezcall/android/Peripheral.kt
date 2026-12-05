@@ -430,7 +430,7 @@ internal class Peripheral(
 
     fun stop() {
         stopAdvertising()
-        setAudioActive(false, resumeDiscovery = false)
+        setAudioActive(false)
         val old = peers.keys.toList()
         peers.values.forEach {
             handler.removeCallbacks(it.setupDeadline)
@@ -573,7 +573,7 @@ internal class Peripheral(
 
     /** Holds back bulk sync frames while a call streams audio, since each indication blocks the shared slot. */
     @SuppressLint("WakelockTimeout")
-    fun setAudioActive(active: Boolean, resumeDiscovery: Boolean = true) {
+    fun setAudioActive(active: Boolean) {
         if (active != audioActive) {
             if (!active) audioPeer?.let { connection -> audioDelivery?.cancelled = connection.audio.size }
             audioDelivery?.takeIf { it.offered > 0 }?.let {
@@ -583,14 +583,6 @@ internal class Peripheral(
             }
             audioDelivery = if (active) AudioDelivery(audioPeer?.mtu) else null
             audioActive = active
-            // Match the single-receiver release's radio behavior while audio is live.
-            if (active) {
-                stopAdvertising()
-                trace("GATT discovery paused during call audio")
-            } else if (resumeDiscovery) {
-                advertise()
-                trace("GATT discovery resumed after call audio")
-            }
         }
         if (active && !audioWakeLock.isHeld) audioWakeLock.acquire()
         if (!active && audioWakeLock.isHeld) audioWakeLock.release()
@@ -719,7 +711,8 @@ internal class Peripheral(
     }
 
     private fun advertise() {
-        if (advertisement != null || !serviceAdded || audioActive) return
+        // Keep the advertised address available for the iPhone's pending reconnect during a call.
+        if (advertisement != null || !serviceAdded) return
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
                 handler.post {
