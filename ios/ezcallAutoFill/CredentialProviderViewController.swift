@@ -7,7 +7,8 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         let identity = credentialRequest.credentialIdentity
         guard #available(iOS 18.0, *), credentialRequest.type == .oneTimeCode, let id = identity.recordIdentifier,
               let domain = domain(of: identity.serviceIdentifier),
-              let entry = RelayPasscodeStore.current().first(where: { $0.id == id && $0.domain == domain }) else {
+              let entry = RelayPasscodeStore.current().first(where: { $0.domain == domain }),
+              id == domain || id == entry.id else {
             cancel(.credentialIdentityNotFound)
             return
         }
@@ -30,7 +31,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
             List {
                 ForEach(entries) { entry in
                     Button {
-                        guard let current = RelayPasscodeStore.current().first(where: { $0.id == entry.id }) else {
+                        guard let current = RelayPasscodeStore.current().first(where: { $0.source == entry.source }) else {
                             self.cancel(.credentialIdentityNotFound)
                             return
                         }
