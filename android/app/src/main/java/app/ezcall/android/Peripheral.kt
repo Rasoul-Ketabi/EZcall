@@ -206,8 +206,7 @@ internal class Peripheral(
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     val sinceOpen = SystemClock.elapsedRealtime() - openedAt
                     val carried = device in carriedLinks || (advertisement == null && sinceOpen < CARRIED_LINK_MS)
-                    // Connectable legacy advertising stops when a central connects.
-                    if (advertisement != null) stopAdvertising()
+                    // Restarting an active advertisement here changes the address the iPhone just approved.
                     advertise()
                     if (device in peers || device in disconnecting) return@post
                     if (peers.size >= MAX_LINKS) {
