@@ -85,6 +85,22 @@ final class CallBridge: NSObject {
         }
     }
 
+    func reportPush(_ id: UUID, valid: Bool, completion: @escaping () -> Void) {
+        let label = ezText("Incoming call on Android")
+        let details = CXCallUpdate()
+        details.remoteHandle = CXHandle(type: .generic, value: label)
+        details.localizedCallerName = label
+        let wasReported = entries[id] != nil
+        if valid, !wasReported { entries[id] = Entry(outgoing: false) }
+        provider.reportNewIncomingCall(with: id, update: details) { [weak self] error in
+            Task { @MainActor in
+                if !valid, error == nil { self?.provider.reportCall(with: id, endedAt: nil, reason: .failed) }
+                if valid, !wasReported, error != nil { self?.entries[id] = nil }
+                completion()
+            }
+        }
+    }
+
     func requestOutgoingCall(_ action: CXStartCallAction, takeover: Bool = false,
                              onRejection: @escaping @MainActor () -> Void) {
         let actionID = action.uuid

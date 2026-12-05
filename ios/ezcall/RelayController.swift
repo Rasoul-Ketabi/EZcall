@@ -8,6 +8,7 @@ import CoreFoundation
 import CryptoKit
 import Foundation
 import OSLog
+import PushKit
 import UIKit
 import UserNotifications
 
@@ -427,6 +428,11 @@ final class RelayController: NSObject, ObservableObject {
     private var initialized = false
     private var vaultRead = false
     private lazy var calls = CallBridge()
+    private var voipRegistry: PKPushRegistry?
+    private var voipToken: String?
+    private var pushRings = Set<UUID>()
+    private var pushRoutes = Set<String>()
+    private var pushRegistration: Task<Void, Never>?
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var requestingOutgoingMicrophone = false
     private var outgoingCallIDs = Set<UUID>()
@@ -482,6 +488,12 @@ final class RelayController: NSObject, ObservableObject {
         initialized = true
         calls.relay = self
         restoreVault()
+        #if !DEBUG
+        let registry = PKPushRegistry(queue: .main)
+        registry.delegate = self
+        registry.desiredPushTypes = [.voIP]
+        voipRegistry = registry
+        #endif
         publishRelayStatus()
         WidgetConnection.reloadHomeWidgetAfterUpdate()
         refreshAlerts()
@@ -500,6 +512,7 @@ final class RelayController: NSObject, ObservableObject {
             clearSession()
         }
         tryConnect()
+        syncPushRoutes()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
         }
@@ -709,6 +722,7 @@ final class RelayController: NSObject, ObservableObject {
         guard isPaired, paused != connectionPaused else { return }
         connectionPaused = paused
         UserDefaults.standard.set(paused, forKey: "ezcall.connectionPaused")
+        syncPushRoutes()
         feedback = nil
         if paused {
             stopBluetooth()
@@ -822,6 +836,7 @@ final class RelayController: NSObject, ObservableObject {
             }
             try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
+            syncPushRoutes()
             isPaired = false
             refreshPasscodes()
             sharesContacts = false
@@ -1248,7 +1263,63 @@ final class RelayController: NSObject, ObservableObject {
 
     // MARK: CallKit actions
 
+    private var pushKeys: [Data] { [pairing?.secret, pairing?.next].compactMap { $0 } }
+
+    private func syncPushRoutes(revoking tokenToRevoke: String? = nil) {
+        guard let token = tokenToRevoke ?? voipToken else { return }
+        let wanted: Set<String> = connectionPaused || tokenToRevoke != nil ? [] : Set(pushKeys.map { secret in
+            HMAC<SHA256>.authenticationCode(for: Data("ezcall-voip-route-v1".utf8), using: SymmetricKey(data: secret))
+                .map { String(format: "%02x", $0) }.joined()
+        })
+        let removed = pushRoutes.subtracting(wanted)
+        pushRoutes = wanted
+        pushRegistration?.cancel()
+        pushRegistration = Task { [weak self] in
+            for (routes, revoke) in [(removed, true), (wanted, false)] {
+                for route in routes {
+                    guard !Task.isCancelled else { return }
+                    var request = URLRequest(url: URL(string: "https://ezcall-push.chbkn.dev/v1/device")!)
+                    request.httpMethod = "POST"
+                    request.timeoutInterval = 10
+                    request.setValue("Bearer \(route)", forHTTPHeaderField: "Authorization")
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token, "revoke": revoke])
+                    do {
+                        let (_, response) = try await URLSession.shared.data(for: request)
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        self?.logger.info("Push registration HTTP \(status, privacy: .public)")
+                    } catch {
+                        if !Task.isCancelled { self?.logger.info("Push registration request did not complete") }
+                    }
+                }
+            }
+        }
+    }
+
+    private func validatedPushCall(_ fields: [AnyHashable: Any]) -> UUID? {
+        guard !connectionPaused, let call = fields["call"] as? String, let id = UUID(uuidString: call),
+              id.uuidString.lowercased() == call, let at = fields["at"] as? Int64,
+              let proof = fields["proof"] as? String, proof.utf8.count == 64 else { return nil }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        guard at >= now - 30_000, at <= now + 15_000 else { return nil }
+        let hex = Array(proof.utf8)
+        var digest = Data()
+        for offset in stride(from: 0, to: hex.count, by: 2) {
+            guard let byte = UInt8(String(decoding: hex[offset...offset + 1], as: UTF8.self), radix: 16) else { return nil }
+            digest.append(byte)
+        }
+        let message = Data("ezcall-voip-call-v1\n\(call)\n\(at)".utf8)
+        return pushKeys.contains {
+            HMAC<SHA256>.isValidAuthenticationCode(digest, authenticating: message, using: SymmetricKey(data: $0))
+        } ? id : nil
+    }
+
     func callAnswer(_ id: UUID) -> Bool {
+        if pushRings.contains(id) {
+            queuedAnswer = id
+            tryConnect()
+            return true
+        }
         guard let call = managedCalls[id] ?? activeCall, call.state == .ringing, call.call_control != false, UUID(uuidString: call.id) == id,
               call.managed == true || outgoingDial == nil,
               (handshake == .authenticated && (callControl || call.simulated == true)) || callReconnecting else { return false }
@@ -1271,6 +1342,12 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func callHangUp(_ id: UUID) {
+        if pushRings.remove(id) != nil {
+            pendingHangUp = (id, ContinuousClock.now.advanced(by: .seconds(15)))
+            clearCallPresentation(id)
+            tryConnect()
+            return
+        }
         if takeoverID == id {
             takeoverID = nil
             if handshake == .authenticated {
@@ -2244,6 +2321,7 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline = nil
         handshake = .authenticated
         status = .connected
+        syncPushRoutes()
         if audioSubscriptionFailed, let peripheral, let audioOutput {
             subscribe(to: audioOutput, on: peripheral)
         }
@@ -2317,6 +2395,13 @@ final class RelayController: NSObject, ObservableObject {
             let call = try decoder.decode(RelayCall.self, from: payload)
             guard validID(call.id), call.address.utf8.count <= 256, validDate(call.date) else {
                 throw WireError.malformed
+            }
+            let pushedID = UUID(uuidString: call.id).flatMap { pushRings.remove($0) }
+            defer {
+                if let pushedID, call.state == .ringing, call.call_control != false, queuedAnswer == pushedID {
+                    phoneCall = PhoneCall(id: pushedID, address: call.address)
+                    sendQueuedAnswer(pushedID)
+                }
             }
             defer { if receivedCallTransport != nil { refreshLiveStatus() } }
             if call.managed == true {
@@ -3252,6 +3337,37 @@ final class RelayController: NSObject, ObservableObject {
         ping = nil
         testing = false
         testResult = result
+    }
+}
+
+extension RelayController: @preconcurrency PKPushRegistryDelegate {
+    func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
+        guard type == .voIP else { return }
+        voipToken = credentials.token.map { String(format: "%02x", $0) }.joined()
+        syncPushRoutes()
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+        guard type == .voIP, let token = voipToken else { return }
+        voipToken = nil
+        syncPushRoutes(revoking: token)
+    }
+
+    func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
+                      for type: PKPushType, completion: @escaping () -> Void) {
+        let verified = type == .voIP ? validatedPushCall(payload.dictionaryPayload) : nil
+        calls.reportPush(verified ?? UUID(), valid: verified != nil, completion: completion)
+        guard let id = verified else { return }
+        if managedCalls[id] == nil, activeCall?.id != id.uuidString.lowercased(), pushRings.insert(id).inserted {
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(18))
+                guard let self, self.pushRings.remove(id) != nil else { return }
+                if self.queuedAnswer == id { self.queuedAnswer = nil }
+                self.calls.ended(id, reason: .failed)
+            }
+        }
+        logger.notice("Authenticated PushKit call wake-up received")
+        tryConnect()
     }
 }
 
