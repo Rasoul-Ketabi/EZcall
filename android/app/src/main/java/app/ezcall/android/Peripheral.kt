@@ -746,11 +746,14 @@ internal class Peripheral(
         handler.removeCallbacks(discoveryDeadline)
         handler.postDelayed(discoveryDeadline, DISCOVERY_TIMEOUT_MS)
         try {
+            val service = ParcelUuid(Wire.service)
             advertiser?.startAdvertising(
                 AdvertiseSettings.Builder().setConnectable(true)
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                     .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).build(),
-                AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(ParcelUuid(Wire.service)).build(),
+                AdvertiseData.Builder().addServiceUuid(service).build(),
+                // Keep the advertised UUID in the primary packet and the iOS picker marker in the scan response.
+                AdvertiseData.Builder().addServiceData(service, "EZ".toByteArray(Charsets.US_ASCII)).build(),
                 callback
             )
         } catch (_: SecurityException) {

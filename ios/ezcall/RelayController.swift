@@ -1,3 +1,4 @@
+import AccessorySetupKit
 import AuthenticationServices
 import UniformTypeIdentifiers
 import ActivityKit
@@ -19,7 +20,7 @@ final class RelayController: NSObject, ObservableObject {
     static let outgoingMicrophoneRequired = "Allow microphone access in iPhone Settings to make calls."
 
     enum Status: Equatable {
-        case unlinked, paused, waiting, bluetoothOff, denied, unsupported
+        case unlinked, paused, waiting, bluetoothOff, denied, unsupported, accessorySetup
         case searching, connecting, authenticating, connected, unavailable
 
         var title: String {
@@ -30,6 +31,7 @@ final class RelayController: NSObject, ObservableObject {
             case .bluetoothOff: "Bluetooth is off"
             case .denied: "Bluetooth access is off"
             case .unsupported: "Bluetooth LE unavailable"
+            case .accessorySetup: "Bluetooth setup required"
             case .searching: "Looking for Android"
             case .connecting: "Connecting to Android"
             case .authenticating: "Securing the link"
@@ -262,6 +264,11 @@ final class RelayController: NSObject, ObservableObject {
     private let decoder = JSONDecoder()
     private let logger = Logger(subsystem: "app.xcall.relay", category: "Relay")
     private let lastSyncPreference = "ezcall.lastSuccessfulSync"
+    private var accessorySession: AnyObject?
+    private var accessorySessionReady = false
+    @Published private(set) var choosingBluetoothAccessory = false
+    private var approvedPeripheralID: UUID?
+    private var unavailableMigrationID: UUID?
 
     @Published private(set) var status = Status.unlinked {
         didSet { publishRelayStatus() }
@@ -499,6 +506,7 @@ final class RelayController: NSObject, ObservableObject {
             peripheral = nil
             clearSession()
         }
+        if shouldConnect && (manager == nil || status == .accessorySetup) { prepareBluetooth() }
         tryConnect()
         if needsSync || lastSyncedAt.map({ Date().timeIntervalSince($0) >= 60 }) != false {
             checkForUpdates()
@@ -698,6 +706,7 @@ final class RelayController: NSObject, ObservableObject {
         guard isPairing else { return }
         pendingPairDeadline?.invalidate()
         pendingSecret = nil
+        approvedPeripheralID = nil
         isPairing = false
         rejected.removeAll()
         stopBluetooth()
@@ -807,6 +816,8 @@ final class RelayController: NSObject, ObservableObject {
             }
             try LocalVault.removePairing(keepingInbox: keepInbox)
             pairing = nil
+            approvedPeripheralID = nil
+            unavailableMigrationID = nil
             isPaired = false
             refreshPasscodes()
             sharesContacts = false
@@ -1628,6 +1639,19 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func prepareBluetooth() {
+        guard shouldConnect else { return }
+        if #available(iOS 18, *) {
+            let session = managedAccessorySession()
+            guard accessorySessionReady, !choosingBluetoothAccessory else { return }
+            let authorized = authorizedAccessoryIDs(session)
+            let expected = approvedPeripheralID ?? pairing?.peripheralID
+            guard expected.map({ authorized.contains($0) }) ?? !authorized.isEmpty else {
+                stopBluetooth()
+                status = .accessorySetup
+                return
+            }
+            if status == .accessorySetup { status = .waiting }
+        }
         if let manager {
             centralManagerDidUpdateState(manager)
         } else {
@@ -1638,10 +1662,86 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    @available(iOS 18, *)
+    private func authorizedAccessoryIDs(_ session: ASAccessorySession) -> Set<UUID> {
+        Set(session.accessories.compactMap { $0.state == .authorized ? $0.bluetoothIdentifier : nil })
+    }
+
+    @available(iOS 18, *)
+    private func managedAccessorySession() -> ASAccessorySession {
+        if let session = accessorySession as? ASAccessorySession { return session }
+        let session = ASAccessorySession()
+        accessorySession = session
+        session.activate(on: .main) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch event.eventType {
+                case .activated:
+                    self.accessorySessionReady = true
+                    self.prepareBluetooth()
+                case .accessoryAdded, .accessoryChanged, .accessoryRemoved:
+                    self.prepareBluetooth()
+                case .invalidated:
+                    self.accessorySessionReady = false
+                    self.accessorySession = nil
+                default:
+                    break
+                }
+            }
+        }
+        return session
+    }
+
+    @available(iOS 18, *)
+    func chooseBluetoothAccessory() {
+        guard shouldConnect, !choosingBluetoothAccessory, accessorySessionReady,
+              let image = UIImage(named: "CallProviderIcon") else { return }
+        let session = managedAccessorySession()
+        let existing = authorizedAccessoryIDs(session)
+        let saved = pairing?.peripheralID
+        let secret = pendingSecret
+        let descriptor = ASDiscoveryDescriptor()
+        descriptor.bluetoothServiceUUID = service
+        let item: ASPickerDisplayItem
+        if let saved, manager == nil, unavailableMigrationID != saved {
+            let migration = ASMigrationDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
+            migration.peripheralIdentifier = saved
+            item = migration
+        } else {
+            descriptor.bluetoothServiceDataBlob = Data("EZ".utf8)
+            descriptor.bluetoothServiceDataMask = Data([0xff, 0xff])
+            item = ASPickerDisplayItem(name: ezText("Android"), productImage: image, descriptor: descriptor)
+        }
+        choosingBluetoothAccessory = true
+        Task { @MainActor in
+            defer {
+                choosingBluetoothAccessory = false
+                prepareBluetooth()
+            }
+            do {
+                try await session.showPicker(for: [item])
+                guard shouldConnect, pairing?.peripheralID == saved, pendingSecret == secret else { return }
+                let authorized = authorizedAccessoryIDs(session)
+                let added = authorized.subtracting(existing)
+                // The picker grants Bluetooth access. The existing QR/key handshake still authenticates the Sender.
+                approvedPeripheralID = saved.flatMap { authorized.contains($0) ? $0 : nil } ??
+                    (added.count == 1 ? added.first : nil)
+                if approvedPeripheralID != nil { feedback = nil }
+            } catch let error as ASError where error.code == .userCancelled {
+                logger.debug("Bluetooth accessory picker cancelled")
+            } catch {
+                if item is ASMigrationDisplayItem { unavailableMigrationID = saved }
+                if shouldConnect { feedback = "Couldn’t open Android’s Bluetooth service." }
+                logger.warning("Bluetooth accessory setup could not finish")
+            }
+        }
+    }
+
     private func tryConnect(preferSavedPeer: Bool = true) {
-        guard let manager, manager.state == .poweredOn, shouldConnect,
+        guard let manager, manager.state == .poweredOn, shouldConnect, status != .accessorySetup,
+              !choosingBluetoothAccessory,
               peripheral == nil, retryTimer == nil else { return }
-        if preferSavedPeer, let id = pairing?.peripheralID,
+        if preferSavedPeer, let id = approvedPeripheralID ?? pairing?.peripheralID,
            let saved = manager.retrievePeripherals(withIdentifiers: [id]).first, saved.state != .disconnecting {
             connect(saved)
         } else {
@@ -2206,6 +2306,7 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         pairing = record
+        approvedPeripheralID = nil
         if isPairing {
             vaultRead = true
             isPaired = true
@@ -2709,7 +2810,7 @@ final class RelayController: NSObject, ObservableObject {
             audioReport = CallAudioReport(device: "\(UIDevice.current.model), iOS \(UIDevice.current.systemVersion), app \(version) (\(build))")
         }
         audioReport?.add("BLE media at setup: GATT")
-        if lanPCM { audioReport?.add("Wi-Fi media offered: 10 ms PCM") }
+        if lanPCM { audioReport?.add("Wi-Fi downlink offered: 10 ms PCM; microphone uses paced Bluetooth") }
         audioReport?.add("Audio setup: uplink=\(uplink) payload=\(payloadLimit) bytes downlinkPacketMs=\(downlinkPacketMs)")
         do {
             let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
@@ -2732,9 +2833,8 @@ final class RelayController: NSObject, ObservableObject {
                     self.callAudioSession(false)
                     self.callAudioSession(true)
                 }
-            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt, raw in
-                let deadline = raw ? LANPCM.sendDeadline(capturedAt: capturedAt, readyAt: ContinuousClock.now)
-                    : capturedAt.advanced(by: CallAudio.microphoneBudget)
+            }, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
+                let deadline = capturedAt.advanced(by: CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted else { return }
@@ -2743,13 +2843,8 @@ final class RelayController: NSObject, ObservableObject {
                         self.audioReport?.expired += 1
                         return
                     }
-                    if raw {
-                        if self.lanAudio?.send(packet, expires: deadline) == true {
-                            self.audioReport?.submitted += 1
-                        } else {
-                            self.audioReport?.expired += 1
-                        }
-                    } else if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
+                    // Keep the paced microphone path when direct Wi-Fi PCM is available for playback.
+                    if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
                         self.queueBluetoothAudio(packet, readyAt: capturedAt, expires: deadline)
                     }
                 }
@@ -2763,8 +2858,6 @@ final class RelayController: NSObject, ObservableObject {
                 }, onFallback: { [weak self] packet, expires in
                     guard !lanPCM, let self, self.audioStreamID == streamID else { return }
                     self.queueBluetoothAudio(packet, readyAt: expires.advanced(by: .zero - CallAudio.microphoneBudget), expires: expires)
-                }, onPCMPreferred: { [weak audio] preferred in
-                    audio?.setLANPCMPreferred(lanPCM && preferred)
                 })
             }
             if calls.audioActive { callAudioSession(true) }
@@ -3268,6 +3361,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         for candidate in restored {
             if shouldConnect && candidate.identifier == pairing?.peripheralID {
                 restoredPeripheral = candidate
+                logger.info("Restored Bluetooth state for linked Android")
             } else {
                 central.cancelPeripheralConnection(candidate)
             }
@@ -3276,7 +3370,8 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
 
     func centralManager(_ central: CBCentralManager, didDiscover candidate: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard shouldConnect,
+        guard shouldConnect, status != .accessorySetup, !choosingBluetoothAccessory,
+              approvedPeripheralID == nil || approvedPeripheralID == candidate.identifier,
               rejected[candidate.identifier, default: .distantPast] <= Date(),
               candidate.state == .disconnected || candidate.state == .connected else { return }
         if let pending = peripheral {
