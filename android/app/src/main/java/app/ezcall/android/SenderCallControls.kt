@@ -109,6 +109,15 @@ internal class SenderCallControls(private val context: Context) {
         return runCatching { native.answerAudio() }.isSuccess.also { if (!it) release(id, receiver) }
     }
 
+    fun ringingDestination(id: String): Pair<String, Int?>? =
+        call(id)?.takeIf { state(it) == "ringing" }?.let { number(it) to it.sendableSim(context) }
+
+    fun decline(id: String, receiver: String): Boolean {
+        val native = call(id) ?: return false
+        if (state(native) != "ringing" || ownership.receiver(id) != null || !ownership.claim(id, receiver)) return false
+        return runCatching { native.reject(false, null) }.isSuccess.also { if (!it) release(id, receiver) }
+    }
+
     fun end(id: String, receiver: String): Boolean {
         val native = call(id) ?: return false
         val owner = ownership.receiver(id)

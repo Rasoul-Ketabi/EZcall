@@ -200,4 +200,11 @@
     <string name="s_share_call_history">صد تماس اخیر اندروید را با گیرنده‌های متصل همگام کن.</string>
     <string name="s_relay_open_call_audio">کنترل صدای تماس</string>
     <string name="s_android_setting_unchanged">این تنظیم اندروید تغییر نکرد.</string>
+    <string name="s_linked_call_notice">خاموش ماندن صفحه هنگام اتصال</string>
+    <string name="s_linked_call_notice_detail">وقتی گیرنده وصل است، تماس ورودی با اعلان دارای دکمه‌های پاسخ و رد نمایش داده می‌شود.</string>
+    <string name="s_remote_sms_delete">اجازهٔ حذف پیامک به گیرنده‌ها</string>
+    <string name="s_remote_sms_delete_detail">گیرنده‌های جفت‌شده می‌توانند پیامک‌های انتخاب‌شده را برای همیشه از این گوشی حذف کنند.</string>
+    <string name="s_remote_sms_delete_setup">ابتدا اشکال‌زدایی بی‌سیم را روی همین گوشی راه‌اندازی کنید.</string>
+    <string name="s_remote_sms_delete_confirm">به EZcall از طریق اشکال‌زدایی بی‌سیم همین گوشی اجازهٔ تغییر صندوق پیامک بدهید. برنامهٔ پیام‌رسان پیش‌فرض عوض نمی‌شود.</string>
+    <string name="s_remote_sms_delete_unavailable">اندروید اجازهٔ حذف پیامک را نداد.</string>
 </resources>

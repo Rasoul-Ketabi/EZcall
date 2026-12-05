@@ -124,3 +124,9 @@ For an interrupted SMS send, query the original UUID after reconnecting. The sen
 An optional `sim_routes` object in `sender_status` reports `lines` with `id`, `label`, and `calls`, optional system defaults `call_default` and `sms_default`, and optional `configured` for the owner's EasyCall default. Receivers can display the applicable default and select an active line for an individual action. Omit `sim` to use the sender's configured line or Android default. A requested SIM that is inactive or cannot perform the action is rejected so the operation cannot switch to another line.
 
 Fixed values for interoperability tests are in [protocol-v1.json](../tests/protocol-v1.json), including audio packets in both directions. Its predictable QR secret and audio key are for tests only.
+
+### SMS deletion and declining a call with an SMS
+
+A sender advertises `sms_delete: true` only when the owner has enabled deletion and Android grants SMS provider write access. A receiver sends `sms_delete` with a request ID and up to 50 `items` of `{id, row?}`. The sender verifies each SMS ID against the inbox or sent row before deleting it. If the receiver does not know the provider row yet, the sender accepts only a unique matching ID in the synced SMS history. An `sms_delete_result` with the same request ID lists confirmed IDs in `applied`. Unconfirmed items remain visible on the receiver.
+
+A sender advertising `call_decline_sms: true` accepts `call_decline_sms` with the ordinary SMS request ID, a ringing call ID in `call`, and the reply in `body`. The sender derives the recipient and SIM from the actual call. After the call is declined, the ordinary `sms_result` and `sms_status` messages report the reply's outcome. Reactions are ordinary SMS, using the same English action phrase and curly-quoted original message on both receivers.

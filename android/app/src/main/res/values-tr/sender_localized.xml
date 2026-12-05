@@ -194,4 +194,11 @@
     <string name="s_share_call_history">Son 100 Android aramasını bağlı alıcılarla paylaşın.</string>
     <string name="s_relay_open_call_audio">Arama sesi denetimleri</string>
     <string name="s_android_setting_unchanged">Android ayarı değişmedi.</string>
+    <string name="s_linked_call_notice">Alıcı bağlıyken ekranı kapalı tut</string>
+    <string name="s_linked_call_notice_detail">Alıcı bağlıyken gelen aramayı Yanıtla ve Reddet seçenekleri bulunan bir bildirimle göster.</string>
+    <string name="s_remote_sms_delete">Alıcıların SMS silmesine izin ver</string>
+    <string name="s_remote_sms_delete_detail">Eşleştirilen alıcılar seçili SMS’leri bu telefondan kalıcı olarak silebilir.</string>
+    <string name="s_remote_sms_delete_setup">Önce bu telefonda kablosuz hata ayıklamayı ayarlayın.</string>
+    <string name="s_remote_sms_delete_confirm">Bu telefonun kablosuz hata ayıklamasıyla EZcall’a SMS kutusunu değiştirme izni verin. Geçerli mesajlaşma uygulaması seçili kalır.</string>
+    <string name="s_remote_sms_delete_unavailable">Android SMS silme izni vermedi.</string>
 </resources>

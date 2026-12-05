@@ -29,6 +29,8 @@ struct EzcallApp: App {
     @State private var searchListID = UUID()
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
+    @State private var decliningCall: RelayCall?
+    @State private var declineText = ""
     @State private var composeRecipient: String?
     @State private var composeText = ""
     @State private var pendingDefaultMessage: String?
@@ -442,6 +444,15 @@ struct EzcallApp: App {
                 }
                 if let call = relay.phoneCall, call.id == minimizedCall,
                    !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
+                if let call = relay.callAvailableToDeclineWithSMS {
+                    Button {
+                        declineText = ""
+                        decliningCall = call
+                    } label: {
+                        Label("Decline with SMS", systemImage: "message").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 if let call = relay.availableHandsetCall {
                     takeCallButton(call)
                         .padding(.horizontal)
@@ -459,6 +470,25 @@ struct EzcallApp: App {
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
                 NavigationStack {
                     NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
+                }
+            }
+            .sheet(item: $decliningCall) { call in
+                NavigationStack {
+                    Form {
+                        TextField("Text Message · SMS", text: $declineText, axis: .vertical)
+                    }
+                    .navigationTitle("Decline with SMS")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { decliningCall = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Send") {
+                                if relay.declineWithSMS(call.id, body: declineText) { decliningCall = nil }
+                            }
+                            .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                      declineText.utf8.count > 1_024 || relay.callAvailableToDeclineWithSMS?.id != call.id)
+                        }
+                    }
                 }
             }
             .environment(\.openSMSForward, { text in
@@ -763,7 +793,11 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
             options: [.authenticationRequired], textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
         let read = UNNotificationAction(identifier: "relay-sms-read", title: ezText("Mark as Read"), options: [.authenticationRequired])
         let copy = UNNotificationAction(identifier: "relay-sms-copy", title: ezText("Copy Code"), options: [.authenticationRequired])
+        let decline = UNTextInputNotificationAction(identifier: "relay-call-decline-sms",
+            title: ezText("Decline with SMS"), options: [.authenticationRequired],
+            textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
         UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "relay-call-reply", actions: [decline], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "relay-sms", actions: [reply, read], intentIdentifiers: [],
                                    hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
             UNNotificationCategory(identifier: "relay-sms-code", actions: [copy, reply, read], intentIdentifiers: [],
@@ -808,6 +842,15 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
+        if response.actionIdentifier == "relay-call-decline-sms",
+           let call = request.content.userInfo["callID"] as? String,
+           let body = (response as? UNTextInputNotificationResponse)?.userText {
+            Task { @MainActor in
+                RelayController.shared.declineWithSMS(call, body: body)
+                completionHandler()
+            }
+            return
+        }
         guard request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("message-") else {
             completionHandler()
             return

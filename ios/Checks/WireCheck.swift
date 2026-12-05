@@ -295,6 +295,24 @@ struct WireCheck {
         activity.update(stale.ended)
         try check(activity.contacts.isEmpty && activity.favoriteContacts?.isEmpty == true && activity.calls == [current],
                   "Deleted records stay gone after restore and replay while the active call stays")
+        for text in ["OTP:482913", "PIN:482913", "کد:۴۸۲۹۱۳", "رمز:٤٨٢٩١٣"] {
+            precondition(SMSCode.extract(text) == "482913")
+        }
+        for text in ["Your postcode is 482913", "Your shipping number is 482913", "Your verification code is +482913",
+                     "Code costs $ 482913", "Loved “OTP:482913”", "Code 482013 or 182401"] {
+            precondition(SMSCode.extract(text) == nil)
+        }
+        let reactionText = "Line 1\nسلام"
+        precondition(SMSReaction.like.message(quoting: reactionText) == "Liked “Line 1\nسلام”")
+        for reaction in SMSReaction.allCases {
+            let parsed = SMSReaction.parse(reaction.message(quoting: reactionText))
+            precondition(parsed?.0 == reaction && parsed?.1 == reactionText)
+        }
+        precondition(SMSReaction.parse("Liked “hello” later") == nil)
+        let deleteRequest = SMSDeleteRequest(id: "delete-test", items: [.init(id: "sms", row: 9)])
+        let deleteJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(deleteRequest)) as? [String: Any]
+        precondition(deleteJSON?["type"] as? String == "sms_delete")
+        precondition((deleteJSON?["items"] as? [[String: Any]])?.first?["row"] as? Int == 9)
         let oldSMSLocal = Data(#"{"overrides":{},"pending":[],"deleted":[],"muted":[],"blocked":[],"mirrorRead":false}"#.utf8)
         var settings = try JSONDecoder().decode(SMSLocal.self, from: oldSMSLocal)
         settings.togglePin(message.address)

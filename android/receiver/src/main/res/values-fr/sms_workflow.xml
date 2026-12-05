@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_delete_sender_setup">Connectez-vous à Android et autorisez les récepteurs à supprimer des SMS dans les réglages de partage de l’émetteur.</string>
+    <string name="sms_delete_sender_confirm">Supprimer définitivement les SMS sélectionnés de ce téléphone et de l’Android émetteur ?</string>
+    <string name="sms_deleted_sender">SMS supprimés de l’Android émetteur.</string>
+    <string name="sms_delete_sender_failed">Android n’a pas confirmé toutes les suppressions. Les messages restants sont toujours affichés.</string>
+    <string name="sms_react">Réagir</string>
+    <string name="sms_reaction_sends_sms">Votre réaction est envoyée sous forme de SMS.</string>
+    <string name="sms_reaction_failed">Impossible d’envoyer la réaction. Vérifiez la connexion et la longueur du message.</string>
+    <string name="sms_reaction_love">Adorer</string>
+    <string name="sms_reaction_like">Aimer</string>
+    <string name="sms_reaction_dislike">Ne pas aimer</string>
+    <string name="sms_reaction_laugh">Rire</string>
+    <string name="sms_reaction_emphasize">Souligner</string>
+    <string name="sms_reaction_question">Questionner</string>
+    <string name="sms_select">Sélectionner</string>
+    <string name="sms_selected_count">%1$d sélectionnés</string>
+    <string name="r_decline_with_sms">Refuser avec un SMS</string>
+    <string name="r_decline_with_sms_failed">L’appel ou l’envoi de SMS est indisponible.</string>
+    <string name="sms_delete_in_progress">Suppression des SMS sur l’Android émetteur…</string>
+</resources>

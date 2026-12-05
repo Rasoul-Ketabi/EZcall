@@ -195,4 +195,11 @@
     <string name="s_share_call_history">Comparte las últimas 100 llamadas de Android con los receptores vinculados.</string>
     <string name="s_relay_open_call_audio">Controles de audio de la llamada</string>
     <string name="s_android_setting_unchanged">El ajuste de Android no ha cambiado.</string>
+    <string name="s_linked_call_notice">Mantener la pantalla apagada con un receptor conectado</string>
+    <string name="s_linked_call_notice_detail">Mostrar una notificación con opciones para contestar o rechazar mientras haya un receptor conectado.</string>
+    <string name="s_remote_sms_delete">Permitir que los receptores eliminen SMS</string>
+    <string name="s_remote_sms_delete_detail">Los receptores vinculados pueden eliminar permanentemente los SMS seleccionados de este teléfono.</string>
+    <string name="s_remote_sms_delete_setup">Completa primero la configuración de depuración inalámbrica en este teléfono.</string>
+    <string name="s_remote_sms_delete_confirm">Permite a EZcall modificar la bandeja de SMS mediante la depuración inalámbrica de este teléfono. Se conservará la aplicación de mensajes actual.</string>
+    <string name="s_remote_sms_delete_unavailable">Android no permitió eliminar SMS.</string>
 </resources>
