@@ -54,21 +54,19 @@ final class CallAudio: @unchecked Sendable {
     private let payloadLimit: Int
     private let pairFrames: Bool
     let lanPCM: Bool
-    private let preferLANPCM = OSAllocatedUnfairLock(initialState: false)
     private let playback: OSAllocatedUnfairLock<Jitter>
     private let tones = OSAllocatedUnfairLock(initialState: ArraySlice<Float>())
     private let mute = OSAllocatedUnfairLock(initialState: false)
     private let source: AVAudioSourceNode
     private let routeChanged: @Sendable () -> Void
     private let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
-    private let send: @Sendable (Data, UUID, ContinuousClock.Instant, Bool) -> Void
+    private let send: @Sendable (Data, UUID, ContinuousClock.Instant) -> Void
     private var receiver: AudioSeal
     // Used only on the microphone tap thread.
     private var sender: AudioSeal
     private var resampler: AVAudioConverter?
     private var lastMicrophoneTap: ContinuousClock.Instant?
     private var pending = [Float]()
-    private var capturingLANPCM = false
     private var attached = false
     private var running = false
     private var observer: NSObjectProtocol?
@@ -84,7 +82,7 @@ final class CallAudio: @unchecked Sendable {
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, lanPCM: Bool, senderDtmf: Bool,
          routeChanged: @escaping @Sendable () -> Void,
          microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)? = nil,
-         send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant, Bool) -> Void) throws {
+         send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
                                       channels: 1, interleaved: false) else { throw CallAudioError.format }
         var description = AudioStreamBasicDescription(
@@ -201,10 +199,6 @@ final class CallAudio: @unchecked Sendable {
         pending.removeAll(keepingCapacity: true)
     }
 
-    func setLANPCMPreferred(_ preferred: Bool) {
-        preferLANPCM.withLockUnchecked { $0 = preferred && lanPCM }
-    }
-
     /// Opens one authenticated packet from Android and queues its audio on the main thread.
     func receive(_ packet: Data, wifi: Bool) -> UInt32? {
         let raw = lanPCM && wifi
@@ -287,28 +281,14 @@ final class CallAudio: @unchecked Sendable {
             samples = buffer
         }
         guard let channel = samples.floatChannelData?[0] else { return }
-        let raw = preferLANPCM.withLockUnchecked { $0 }
-        if raw != capturingLANPCM {
-            pending.removeAll(keepingCapacity: true)
-            capturingLANPCM = raw
-        }
-        let frameLength = raw ? LANPCM.frameSamples : Self.frameLength
+        let frameLength = Self.frameLength
         pending.append(contentsOf: UnsafeBufferPointer(start: channel, count: Int(samples.frameLength)))
         var offset = 0
         while !muted && pending.count - offset >= frameLength {
             let end = offset + frameLength
             let frame = pending[offset..<end]
-            let packet: Data?
-            if raw {
-                var samples = Array(frame)
-                samples.withUnsafeMutableBufferPointer { mixTone(into: $0) }
-                packet = LANPCM.encode(samples)
-            } else {
-                packet = encode(frame)
-            }
-            if let packet, let sealed = try? sender.seal(packet) {
-                let lag = raw ? Duration.seconds(Double(pending.count - end) / Self.sampleRate) : .zero
-                send(sealed, activation, now.advanced(by: .zero - age - lag), raw)
+            if let packet = encode(frame), let sealed = try? sender.seal(packet) {
+                send(sealed, activation, now.advanced(by: .zero - age))
             }
             offset = end
         }
@@ -394,24 +374,6 @@ final class CallAudio: @unchecked Sendable {
 enum LANPCM {
     static let frameSamples = CallAudio.frameLength / 2
     static let frameBytes = frameSamples * 2
-    static let sendBudget: Duration = .milliseconds(30)
-
-    static func sendDeadline(capturedAt: ContinuousClock.Instant, readyAt: ContinuousClock.Instant) -> ContinuousClock.Instant {
-        // A microphone callback can deliver several blocks at once. Bound capture age and send queue time separately.
-        min(capturedAt.advanced(by: CallAudio.microphoneBudget), readyAt.advanced(by: sendBudget))
-    }
-
-    static func encode(_ samples: [Float]) -> Data {
-        var result = Data(capacity: frameBytes)
-        for sample in samples {
-            let level = sample.isFinite ? min(max(sample, -1), 1) : 0
-            let value = UInt16(bitPattern: Int16(clamping: Int(level * 32_768)))
-            result.append(UInt8(truncatingIfNeeded: value))
-            result.append(UInt8(value >> 8))
-        }
-        return result
-    }
-
     static func decode(_ data: Data) -> [Float]? {
         guard data.count == frameBytes else { return nil }
         return data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in

@@ -938,7 +938,10 @@ private struct PairView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.updatesFrequently)
 
-                if relay.status == .denied {
+                if #available(iOS 18, *), relay.status == .accessorySetup || relay.status == .searching {
+                    ProminentButton(title: "Choose Android in Bluetooth", action: relay.chooseBluetoothAccessory)
+                        .disabled(relay.choosingBluetoothAccessory)
+                } else if relay.status == .denied {
                     ProminentButton(title: "Open Settings", action: openSettings)
                 }
                 Button("Cancel") { relay.cancelPairing() }
@@ -2157,6 +2160,12 @@ private struct RelaySettings: View {
         Form {
             Section {
                 LabeledContent("Status") { Text(LocalizedStringKey(relay.status.title)) }
+                if #available(iOS 18, *), relay.status == .accessorySetup {
+                    Button(action: relay.chooseBluetoothAccessory) {
+                        Label("Enable Background Connection", systemImage: "link")
+                    }
+                    .disabled(relay.choosingBluetoothAccessory)
+                }
                 if relay.status == .denied {
                     Button(action: openSettings) {
                         Label("Allow Bluetooth in Settings", systemImage: "gearshape")

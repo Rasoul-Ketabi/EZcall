@@ -206,8 +206,7 @@ internal class Peripheral(
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     val sinceOpen = SystemClock.elapsedRealtime() - openedAt
                     val carried = device in carriedLinks || (advertisement == null && sinceOpen < CARRIED_LINK_MS)
-                    // Connectable legacy advertising stops when a central connects.
-                    if (advertisement != null) stopAdvertising()
+                    // Restarting an active advertisement here changes the address the iPhone just approved.
                     advertise()
                     if (device in peers || device in disconnecting) return@post
                     if (peers.size >= MAX_LINKS) {
@@ -431,7 +430,7 @@ internal class Peripheral(
 
     fun stop() {
         stopAdvertising()
-        setAudioActive(false, resumeDiscovery = false)
+        setAudioActive(false)
         val old = peers.keys.toList()
         peers.values.forEach {
             handler.removeCallbacks(it.setupDeadline)
@@ -574,7 +573,7 @@ internal class Peripheral(
 
     /** Holds back bulk sync frames while a call streams audio, since each indication blocks the shared slot. */
     @SuppressLint("WakelockTimeout")
-    fun setAudioActive(active: Boolean, resumeDiscovery: Boolean = true) {
+    fun setAudioActive(active: Boolean) {
         if (active != audioActive) {
             if (!active) audioPeer?.let { connection -> audioDelivery?.cancelled = connection.audio.size }
             audioDelivery?.takeIf { it.offered > 0 }?.let {
@@ -584,14 +583,6 @@ internal class Peripheral(
             }
             audioDelivery = if (active) AudioDelivery(audioPeer?.mtu) else null
             audioActive = active
-            // Match the single-receiver release's radio behavior while audio is live.
-            if (active) {
-                stopAdvertising()
-                trace("GATT discovery paused during call audio")
-            } else if (resumeDiscovery) {
-                advertise()
-                trace("GATT discovery resumed after call audio")
-            }
         }
         if (active && !audioWakeLock.isHeld) audioWakeLock.acquire()
         if (!active && audioWakeLock.isHeld) audioWakeLock.release()
@@ -720,7 +711,8 @@ internal class Peripheral(
     }
 
     private fun advertise() {
-        if (advertisement != null || !serviceAdded || audioActive) return
+        // Keep the advertised address available for the iPhone's pending reconnect during a call.
+        if (advertisement != null || !serviceAdded) return
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings) {
                 handler.post {
@@ -746,11 +738,14 @@ internal class Peripheral(
         handler.removeCallbacks(discoveryDeadline)
         handler.postDelayed(discoveryDeadline, DISCOVERY_TIMEOUT_MS)
         try {
+            val service = ParcelUuid(Wire.service)
             advertiser?.startAdvertising(
                 AdvertiseSettings.Builder().setConnectable(true)
                     .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
                     .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).build(),
-                AdvertiseData.Builder().setIncludeDeviceName(false).addServiceUuid(ParcelUuid(Wire.service)).build(),
+                AdvertiseData.Builder().addServiceUuid(service).build(),
+                // Keep the advertised UUID in the primary packet and the iOS picker marker in the scan response.
+                AdvertiseData.Builder().addServiceData(service, "EZ".toByteArray(Charsets.US_ASCII)).build(),
                 callback
             )
         } catch (_: SecurityException) {
