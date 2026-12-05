@@ -41,6 +41,30 @@ class SmsWorkflowTest {
         assertNull(relayOtp(sms.copy(body = sms.body + " %other.example"), now))
     }
 
+    @Test fun autofillSelectionUsesTheLatestCodeFromTheChosenSource() {
+        val now = 1_000_000L
+        val old = ReceivedSms("old", "1313", "Code 482013", now - 1_000, "in", row = 10)
+        val new = old.copy(id = "new", body = "Code 937518", row = 11)
+        val bound = old.copy(id = "bound", body = "@example.com #232323", date = now)
+        val other = old.copy(id = "other", address = "1414", body = "Code 123456")
+        val initial = ReceiverData(messages = listOf(old))
+        val source = initial.recentOtpSuggestions(now).single().source
+        val updated = initial.copy(messages = listOf(bound, old, other, new)).recentOtpSuggestions(now).toList()
+
+        assertEquals(listOf("bound", "new", "other"), updated.map { it.message.id })
+        assertEquals("937518", updated.single { it.source == source }.otp.code)
+    }
+
+    @Test fun autofillRecognizesExplicitOtpFieldsWithoutGuessingGenericInputs() {
+        assertEquals(0, otpFieldPosition(emptyArray(), mapOf("autocomplete" to "section-login\tone-time-code webauthn"),
+            -1, null, null))
+        assertEquals(0, otpFieldPosition(emptyArray(), emptyMap(), 6, "کد تأیید", null))
+        assertEquals(0, otpFieldPosition(emptyArray(), mapOf("name" to "verification_code"), -1, null, null))
+        assertEquals(2, otpFieldPosition(arrayOf("smsOTPCode2"), emptyMap(), 1, null, null))
+        assertNull(otpFieldPosition(emptyArray(), mapOf("name" to "otp", "maxlength" to "1"), -1, null, null))
+        assertNull(otpFieldPosition(emptyArray(), emptyMap(), 6, "Code", "postal_code"))
+    }
+
     @Test fun deviceContactsStayInDirectoryWhenSenderRevokesSharing() {
         val local = ReceivedContact("device:local", "Local person", listOf("1234567"))
         val sender = ReceivedContact("sender", "Sender person", listOf("7654321"))

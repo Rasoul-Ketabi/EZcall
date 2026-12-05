@@ -4,11 +4,24 @@ struct RelayPasscode: Codable, Identifiable {
     static let lifetime: TimeInterval = 180
     let id: String
     let sender: String
+    let senderAddress: String?
     let code: String
     let domain: String?
     let expiresAt: Date
 
-    init?(id: String, sender: String, body: String, plainCode: String?, receivedAt: Date, now: Date) {
+    var source: String {
+        if let domain { return "domain:\(domain)" }
+        if let senderAddress { return "sender:\(senderAddress)" }
+        return "message:\(id)"
+    }
+
+    static func latestBySource(_ entries: [Self]) -> [Self] {
+        var seen = Set<String>()
+        return entries.sorted { $0.expiresAt > $1.expiresAt }.filter { seen.insert($0.source).inserted }
+    }
+
+    init?(id: String, sender: String, senderAddress: String? = nil, body: String, plainCode: String?,
+          receivedAt: Date, now: Date) {
         let expiresAt = receivedAt.addingTimeInterval(Self.lifetime)
         guard receivedAt <= now, now < expiresAt else { return nil }
 
@@ -33,6 +46,7 @@ struct RelayPasscode: Codable, Identifiable {
         }
         self.id = id
         self.sender = sender
+        self.senderAddress = senderAddress
         self.expiresAt = expiresAt
     }
 
@@ -55,7 +69,7 @@ enum RelayPasscodeStore {
         let now = Date()
         guard let file, let bytes = try? Data(contentsOf: file),
               let entries = try? JSONDecoder().decode([RelayPasscode].self, from: bytes) else { return [] }
-        return entries.filter { now < $0.expiresAt }
+        return RelayPasscode.latestBySource(entries.filter { now < $0.expiresAt })
     }
 
     static func write(_ entries: [RelayPasscode]) throws {

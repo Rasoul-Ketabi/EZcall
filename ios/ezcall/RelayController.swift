@@ -761,16 +761,20 @@ final class RelayController: NSObject, ObservableObject {
             var codes: [RelayPasscode] = []
             if state.isEnabled, self.isPaired, self.sharing?.texts != false {
                 let cutoff = now.addingTimeInterval(-RelayPasscode.lifetime)
-                for message in self.data.messages.prefix(while: { $0.timestamp > cutoff }) {
+                let recent = self.data.messages.prefix(while: { $0.timestamp > cutoff }).sorted {
+                    ($0.date, $0.row ?? 0) > ($1.date, $1.row ?? 0)
+                }
+                for message in recent {
                     guard message.direction == "in", self.data.keptMessageIDs?.contains(message.id) != true,
                           !self.isWidgetMessageBlocked(message.address),
                           let code = RelayPasscode(id: message.id, sender: self.name(for: message.address),
+                              senderAddress: message.address,
                               body: message.body, plainCode: SMSCode.extract(message.body),
                               receivedAt: message.timestamp, now: now)
                     else { continue }
                     codes.append(code)
-                    if codes.count == 12 { break }
                 }
+                codes = Array(RelayPasscode.latestBySource(codes).prefix(12))
             }
             do {
                 try RelayPasscodeStore.write(codes)
@@ -782,7 +786,7 @@ final class RelayController: NSObject, ObservableObject {
                 guard let domain = code.domain else { return nil }
                 return ASOneTimeCodeCredentialIdentity(
                     serviceIdentifier: ASCredentialServiceIdentifier(identifier: domain, type: .domain),
-                    label: code.sender, recordIdentifier: code.id)
+                    label: domain, recordIdentifier: domain)
             }
             store.replaceCredentialIdentities(identities, completion: nil)
             if let expiry = codes.map(\.expiresAt).min() {
