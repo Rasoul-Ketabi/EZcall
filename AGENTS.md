@@ -2,8 +2,8 @@
 
 ## Workspace and Git
 
-- On the owner's Windows workspace, `G:\ezcall\applications` is the application repository and `G:\ezcall\designs` holds editable design sources and exported publication graphics. Keep additional local application worktrees in `applications/.worktrees/<branch>`. Keep historical checkouts and retained build artifacts in `applications/.local-archive`. Exclude `/.worktrees/` and `/.local-archive/` from the main checkout with the repository's local Git excludes.
-- Use short, descriptive branch names without a `codex/` prefix or any reference to Codex. Use the same names locally and on GitHub. Reuse an existing checkout when possible and use a worktree when parallel work needs its own checkout.
+- On the owner's Windows workspace, `G:\ezcall\applications` is the main checkout and `G:\ezcall\designs` holds editable design sources and exported publication graphics. Keep existing unfinished worktrees in `applications/.worktrees/<branch>` and retained snapshots and build artifacts in `applications/.local-archive`. Exclude `/.worktrees/` and `/.local-archive/` from the main checkout with the repository's local Git excludes.
+- Do all new application work directly on `main`. Use the main checkout for implementation, commits, verification, and release preparation. Create no new branches or worktrees. Existing unfinished worktrees keep their local branches until their intended changes are integrated into `main`. Use `main` as the sole branch on GitHub.
 - Before removing a worktree, check its tracked changes, untracked and ignored files, and whether its intended changes are in the target branch. Preserve local changes and any artifacts that are still needed.
 
 ## Graphic design and Telegram
@@ -20,5 +20,5 @@
 
 ## Release integration
 
-- Start release integration from the current `origin/main`. Inventory local and GitHub branches and any uncommitted work. Track each approved change through its source commit or local diff, how it entered the release, and its verification. Account for duplicates and dependencies before integrating.
-- Integrate the approved changes on a release branch, resolve conflicts and verify the combined result. Run the relevant Android and iOS checks and record any device tests still pending. Use a pull request into `main` and build releases from the verified commit on `main` or a tag on that commit.
+- Start release preparation from the current `origin/main`. Track each approved change through its source commit or local diff and its verification. Account for duplicates and dependencies before integrating existing work.
+- Integrate and verify approved changes on `main`. Run the relevant Android and iOS checks and record any device tests still pending. Build releases from the verified commit on `main` or a tag on that commit.
