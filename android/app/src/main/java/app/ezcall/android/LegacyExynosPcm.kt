@@ -59,8 +59,8 @@ internal object LegacyExynosPcm {
         active
     }
 
-    fun read(epoch: Int): ByteArray? = lock.read {
-        if (epoch == 0 || active != epoch) return@read null
+    fun read(epoch: Int): ByteArray? = lock.read readFrame@ {
+        if (epoch == 0 || active != epoch) return@readFrame null
         check(nativeRouteIntact()) { "Native mixer changed" }
         val frame = ShortArray(AudioBridge.FRAME_SAMPLES)
         val chunk = ShortArray(NATIVE_FRAME_SAMPLES)
