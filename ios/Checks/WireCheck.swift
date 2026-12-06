@@ -277,7 +277,7 @@ struct WireCheck {
 
         let liveCall = RelayCall(id: "live", address: "1234567", date: 10_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out")
-        let imported = RelayCall(id: "history:42", address: "1234567", date: 9_000, state: .ended, simulated: nil,
+        let imported = RelayCall(id: "history:42", address: "1234567", date: 5_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out", duration: 30)
         var history = RelayData(calls: [liveCall], importedCalls: [imported])
         try check(history.recentCalls == [imported], "The imported entry supplies call direction and duration without duplicating live history")
@@ -294,6 +294,12 @@ struct WireCheck {
         pendingHistory.replaceImportedCalls([imported])
         try check(pendingHistory.recentCalls.isEmpty && pendingHistory.deletedCallIDs?.contains(imported.id) == true,
                   "A later call-log sync cannot restore the deleted call")
+        let second = RelayCall(id: "history:44", address: imported.address, date: 7_000, state: .ended,
+                               simulated: nil, test_audio_confirmation: nil, direction: "out")
+        var ambiguousHistory = RelayData(calls: [liveCall])
+        _ = ambiguousHistory.deleteCalls([liveCall.id])
+        ambiguousHistory.replaceImportedCalls([imported, second])
+        try check(ambiguousHistory.recentCalls.count == 2, "Two possible provider calls are preserved")
 
         for (disposition, label) in [("rejected", "Declined"), ("blocked", "Blocked")] {
             let item = Data("""
@@ -303,6 +309,10 @@ struct WireCheck {
             let decoded = try JSONDecoder().decode(RelayCall.self, from: JSONEncoder().encode(call))
             try check(decoded.historyLabel == label && RelayData(importedCalls: [decoded]).missedCalls.isEmpty,
                       "Declined and blocked calls retain their display state through a cache round trip")
+            var liveDisposition = RelayData(calls: [ringing(call.id, date: call.date)])
+            liveDisposition.update(decoded)
+            try check(liveDisposition.missedCalls.isEmpty,
+                      "An explicit declined or blocked disposition is not treated as a missed call")
         }
 
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)

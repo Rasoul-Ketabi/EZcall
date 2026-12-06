@@ -325,22 +325,22 @@ struct EzcallApp: App {
         guard let action = intent ?? pendingWidgetAction else { return }
         relay.widgetHistoryIntent = nil
         pendingWidgetAction = nil
-        guard let address = relay.widgetHistoryAddress(for: action) else {
+        guard let destination = relay.widgetHistoryDestination(for: action) else {
             openURL(action.fallbackURL)
             return
         }
         settings = false
         if action.kind == .call {
             if intent != nil {
-                pendingRedial = PendingRedial(number: address, deadline: .now + .seconds(12), requiresIdle: true)
+                pendingRedial = PendingRedial(number: destination.address, deadline: .now + .seconds(12), requiresIdle: true)
                 dialRecentIfReady()
             } else {
-                pendingCallback = Callback(number: address)
+                pendingCallback = Callback(number: destination.address)
             }
         } else {
             if let id = relay.phoneCall?.id { minimizedCall = id }
             tab = .messages
-            messagePath = [MessageDestination(address: address)]
+            messagePath = [destination]
         }
     }
 
@@ -747,6 +747,8 @@ private extension View {
 private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private var callWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
+    private weak var activeScene: UIWindowScene?
+    private var privacyCovers = [ObjectIdentifier: [UIView]]()
     private var requestedCall: (id: UUID, relay: RelayController, minimize: (UUID) -> Void)?
     private var presentedCallID: UUID?
 
@@ -766,15 +768,20 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
             previousKeyWindow = nil
             return
         }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }) else { return }
+        let currentScene = callWindow?.windowScene
+        guard let scene = [currentScene, activeScene].compactMap({ $0 })
+            .first(where: { $0.activationState == .foregroundActive }) ??
+            UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }) else { return }
         if presentedCallID == id, let callWindow, callWindow.windowScene === scene {
             if !callWindow.isKeyWindow || callWindow.isHidden { callWindow.makeKeyAndVisible() }
             return
         }
         let window = callWindow ?? UIWindow(windowScene: scene)
-        if window.windowScene !== scene { window.windowScene = scene }
-        if callWindow == nil { previousKeyWindow = scene.keyWindow }
+        if callWindow == nil || window.windowScene !== scene {
+            previousKeyWindow = scene.keyWindow
+            window.windowScene = scene
+        }
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
         let language = EzcallLanguage.current
         window.rootViewController = UIHostingController(rootView: InCallView(relay: relay, callID: id) { minimize(id) }
@@ -813,6 +820,10 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                                name: .CNContactStoreDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealScene(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(coverScene(_:)),
+                                               name: UIScene.willDeactivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(forgetScene(_:)),
+                                               name: UIScene.didDisconnectNotification, object: nil)
         return true
     }
 
@@ -865,7 +876,29 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     }
 
     @objc private func revealScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        activeScene = scene
+        forgetScene(notification)
         updateCallWindow()
+    }
+
+    @objc private func coverScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        let key = ObjectIdentifier(scene)
+        guard privacyCovers[key] == nil else { return }
+        privacyCovers[key] = scene.windows.filter { !$0.isHidden && $0.rootViewController != nil }.map { window in
+            let cover = UIView(frame: window.bounds)
+            cover.backgroundColor = .systemBackground
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.accessibilityElementsHidden = true
+            window.addSubview(cover)
+            return cover
+        }
+    }
+
+    @objc private func forgetScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        privacyCovers.removeValue(forKey: ObjectIdentifier(scene))?.forEach { $0.removeFromSuperview() }
     }
 }
 

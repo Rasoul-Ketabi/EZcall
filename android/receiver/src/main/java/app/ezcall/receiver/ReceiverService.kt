@@ -84,6 +84,7 @@ internal object ReceiverState {
     var senderBattery: Int? = null
     var senderNetworkAllowed: Boolean? = null
     var senderInternet: Boolean? = null
+    var senderInternetToggle: Boolean? = null
     var wifiTools = false
     var senderWifi: Boolean? = null
     var wifiNetworks: List<ReceiverWifiNetwork>? = null
@@ -225,7 +226,6 @@ internal class ReceiverService : Service() {
     private var refreshSmsSchedules = false
     private var sharing: Pair<Boolean?, Boolean?>? = null
     private var sharesCallHistory = false
-    private var callHistoryPurgePending = false
     private var incrementalSync = false
     private val syncTimeout = Runnable {
         Log.w("EzcallSms", "receiver sync_timeout")
@@ -409,11 +409,14 @@ internal class ReceiverService : Service() {
     }
 
     fun setSenderInternet(enabled: Boolean) {
-        if (!state.connected || state.networkPending || state.senderInternet == null ||
-            state.senderInternet == enabled) return
+        val internet = state.senderInternet ?: return
+        val toggle = state.senderInternetToggle
+        if (!state.connected || state.networkPending || (enabled && internet) ||
+            (!enabled && toggle != true)) return
+        val setting = if (toggle == null) SenderNetwork.INTERNET else SenderNetwork.INTERNET_TOGGLE
         val request = id()
         if (send("network_set", request,
-                JSONObject().put("setting", SenderNetwork.INTERNET_TOGGLE.field).put("enabled", enabled))) {
+                JSONObject().put("setting", setting.field).put("enabled", enabled))) {
             pendingNetworkID = request
             state.networkPending = true
             state.networkFailed = false
@@ -476,12 +479,16 @@ internal class ReceiverService : Service() {
     fun answer(callID: String, allowMic: Boolean) {
         testLog(callID)?.add("Receiver action: answer, microphoneRequested=$allowMic")
         if (!state.canControlCurrentCall || state.call(callID)?.state != "ringing" || state.pendingCall) return
-        prepareMicrophone(allowMic)
+        val microphoneReady = prepareMicrophone(allowMic)
         if (send("call_answer", callID)) {
             if (audioID == null) audioIntentID = callID
             testStep(ReceiverTestStep.ANSWER_QUEUED, callID)
             locallyAnswered.add(callID)
             waitForCall(callID, "call_answer", "Answering on the sending phone…")
+            if (allowMic && !microphoneReady && systemCalls.containsKey(callID)) {
+                android.widget.Toast.makeText(ezcallContext(), R.string.r_handset_audio_warning,
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
         } else {
             testStep(ReceiverTestStep.ANSWER_FAILED, callID)
             releaseMicrophone()
@@ -554,7 +561,10 @@ internal class ReceiverService : Service() {
             return null
         }
         val wantsAudio = state.audioMode == "two_way" && allowMic
-        prepareMicrophone(wantsAudio)
+        if (wantsAudio && !prepareMicrophone(true)) {
+            show(getString(R.string.r_handset_audio_warning))
+            return null
+        }
         val request = id()
         if (send("call_dial", request, JSONObject().put("address", address).put("sim", sim))) {
             audioIntentID = request.takeIf { wantsAudio }
@@ -930,14 +940,7 @@ internal class ReceiverService : Service() {
                 val callHistory = message.opt("call_history") as? Boolean
                 val callHistoryChanged = sharesCallHistory != (callHistory == true)
                 sharesCallHistory = callHistory == true
-                if (callHistory == false) {
-                    snapshot?.callsRevoked = true
-                    if (state.data.importedCalls.isNotEmpty() || state.data.callHistoryVersion != null || callHistoryPurgePending) {
-                        val cleared = state.data.copy(importedCalls = emptyList(), callHistoryVersion = null)
-                        state.data = cleared
-                        callHistoryPurgePending = !updateData(cleared)
-                    }
-                }
+                if (callHistory == false) snapshot?.callsRevoked = true
                 val restartSync = sharing != grants || supportsPages != incrementalSync || workflowChanged || callHistoryChanged
                 if (restartSync) {
                     // Sender can discard already queued frames when sharing changes.
@@ -949,12 +952,8 @@ internal class ReceiverService : Service() {
                 sharing = grants
                 incrementalSync = supportsPages
                 if (grants.first == false) clearSmsAlerts()
-                val retained = state.data.retainSharedData(grants.first, grants.second)
                 if (restartSync && grants.first == false) state.attempts = emptyList()
-                if (retained != state.data) {
-                    val saved = updateData(retained)
-                    if (!saved) state.data = retained
-                }
+                purgeRevokedData(grants.first == false, grants.second == false, callHistory == false)
                 state.canDeleteSms = grants.first == true && message.optBoolean("sms_delete")
                 state.canDeclineWithSms = message.optBoolean("call_decline_sms")
                 val mirror = workflow && grants.first == true && message.optBoolean("sms_read_write")
@@ -994,6 +993,9 @@ internal class ReceiverService : Service() {
                 state.senderBattery = (message.opt("battery") as? Int)?.let(SenderNetwork::batteryPercent)
                 state.senderNetworkAllowed = message.opt("network_allowed") as? Boolean
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
+                    message.opt(SenderNetwork.INTERNET.field) as? Boolean
+                } else null
+                state.senderInternetToggle = if (state.senderNetworkAllowed == true) {
                     message.opt(SenderNetwork.INTERNET_TOGGLE.field) as? Boolean
                 } else null
                 state.wifiTools = state.senderNetworkAllowed == true && message.opt("wifi_tools") == true
@@ -1199,8 +1201,11 @@ internal class ReceiverService : Service() {
             testStep(step, call.id)
             state.changed()
         }
-        else updateData(state.data.copy(calls = (listOf(call.copy(kind = kind)) + state.data.calls.filterNot { it.id == call.id })
-            .sortedByDescending { it.date }.take(100)))
+        else {
+            state.changed()
+            updateData(state.data.copy(calls = (listOf(call.copy(kind = kind)) + state.data.calls.filterNot { it.id == call.id })
+                .sortedByDescending { it.date }.take(100)))
+        }
         if (completedAction != null && call.state != "dialing") {
             show(if (call.state == "ended") "Call ended." else "Call connected.")
         }
@@ -1341,6 +1346,21 @@ internal class ReceiverService : Service() {
         return saved
     }
 
+    private fun purgeRevokedData(texts: Boolean, contacts: Boolean, history: Boolean) {
+        val pending = vault.revokedData()
+        val flags = pending or (if (texts) REVOKE_SMS else 0) or (if (contacts) REVOKE_CONTACTS else 0) or
+            (if (history) REVOKE_CALL_HISTORY else 0)
+        val retained = state.data.withoutRevokedData(flags)
+        if (retained == state.data && pending == 0) return
+        val recorded = runCatching { vault.saveRevokedData(flags) }.isSuccess
+        state.data = retained
+        if (updateData(retained)) {
+            runCatching { vault.saveRevokedData(0) }
+        } else if (!recorded) {
+            show("Could not save the sharing change on this phone.")
+        }
+    }
+
     private fun waitForCall(id: String, command: String, detail: String, quickEnd: Boolean = false) {
         val action = CallAction(id, command, SystemClock.elapsedRealtime(), quickEnd)
         pendingCall = action
@@ -1364,14 +1384,14 @@ internal class ReceiverService : Service() {
         link?.setCallPriority(state.inCall != null || pendingCallID != null)
     }
 
-    private fun prepareMicrophone(requested: Boolean) {
+    private fun prepareMicrophone(requested: Boolean): Boolean {
         if (checkSelfPermission(permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             testStep(ReceiverTestStep.MIC_PERMISSION_MISSING)
-            return
+            return false
         }
         if (!requested) {
             testStep(ReceiverTestStep.MIC_NOT_REQUESTED)
-            return
+            return false
         }
         microphoneDeferred = false
         microphone = true
@@ -1381,6 +1401,7 @@ internal class ReceiverService : Service() {
             testStep(ReceiverTestStep.MIC_FOREGROUND_FAILED)
             Log.w("EzcallReceiver", "Could not enable microphone foreground service: ${it.javaClass.simpleName}")
         }
+        return microphone
     }
 
     private fun releaseMicrophone() {
@@ -1789,6 +1810,7 @@ internal class ReceiverService : Service() {
         state.senderWifi = null
         state.wifiNetworks = null
         state.senderInternet = null
+        state.senderInternetToggle = null
         state.senderStatusSeen = false
         state.phoneTools = null
         if (leaving || closing || phoneRequest?.keepOnReconnect != true) {
@@ -1850,7 +1872,10 @@ internal class ReceiverService : Service() {
         val interrupted = recovery ?: return
         recovery = null
         stopAudio()
-        if (state.inCall?.id == interrupted.id && !interrupted.confirmedActive) state.inCall = null
+        if (!interrupted.confirmedActive) {
+            state.managedCalls = state.managedCalls - interrupted.id
+            if (state.inCall?.id == interrupted.id) state.inCall = state.managedCalls.values.foregroundCall()
+        }
         updateCallPriority()
         show("Call audio returned to the sending phone.")
     }
@@ -1936,7 +1961,8 @@ internal class ReceiverService : Service() {
         if (awaitingSystemCall != callID || call?.id != callID ||
             call.state != "ringing" || systemCalls[callID] != null) return
         awaitingSystemCall = null
-        if (!alerts.areNotificationsEnabled()) return
+        state.changed()
+        if (state.presentedCall == callID || !alerts.areNotificationsEnabled()) return
         val screen = PendingIntent.getActivity(this, 0, receiverCallScreen(callID), PendingIntent.FLAG_IMMUTABLE)
         val locale = ezcallContext()
         val incoming = locale.getString(R.string.r_call_incoming)

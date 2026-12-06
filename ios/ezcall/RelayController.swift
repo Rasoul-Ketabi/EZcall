@@ -388,7 +388,6 @@ final class RelayController: NSObject, ObservableObject {
     private var pairing: PairingRecord?
     private var pendingSecret: Data?
     private var namedContacts = [String: String]()
-    private var namedSuffixes = [String: String]()
     private var manager: CBCentralManager?
     private var peripheral: CBPeripheral?
     private var restoredPeripheral: CBPeripheral?
@@ -439,7 +438,9 @@ final class RelayController: NSObject, ObservableObject {
     private var voipToken: String?
     private var pushRings = Set<UUID>()
     private var pendingPushDecline: (id: UUID, deadline: ContinuousClock.Instant, sent: Bool)?
-    private var pushRoutes = Set<String>()
+    private var pushWanted = [String: String]()
+    private var pushRevocations = [String: Set<String>]()
+    private var pushRegistered = [String: (token: String, date: Date)]()
     private var pushRegistration: Task<Void, Never>?
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var requestingOutgoingMicrophone = false
@@ -476,6 +477,7 @@ final class RelayController: NSObject, ObservableObject {
     private var recoveryTimer: Timer?
     private var recoveryTask = UIBackgroundTaskIdentifier.invalid
     private var pendingHangUp: (id: UUID, deadline: ContinuousClock.Instant)?
+    private var hangUpConfirmations = [UUID: Timer]()
     private var dialDeadlines = [UUID: Timer]()
     private var smsWorkflow = false
     private var smsReadRequest: SMSReadRequest?
@@ -627,7 +629,8 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func isWidgetMessageBlocked(_ address: String) -> Bool {
-        data.smsLocal?.blocked.contains(where: { Self.samePhone($0, address) }) == true
+        let key = DialLink.addressKey(address)
+        return data.smsLocal?.blocked.contains(where: { DialLink.addressKey($0) == key }) == true
     }
 
     private func widgetRecord(id: String, address: String, detail: String, date: Date) -> WidgetConnection.History.Record {
@@ -640,16 +643,17 @@ final class RelayController: NSObject, ObservableObject {
         Data(SHA256.hash(data: Data(id.utf8))).base64EncodedString()
     }
 
-    func widgetHistoryAddress(for action: WidgetConnection.HistoryAction) -> String? {
+    func widgetHistoryDestination(for action: WidgetConnection.HistoryAction) -> MessageDestination? {
         if action.section == .messages {
-            return widgetMessages.first { widgetToken($0.id) == action.token }.map { threadAddress(for: $0.address) }
+            return widgetMessages.first { widgetToken($0.id) == action.token }
+                .map { MessageDestination(address: $0.address, messageID: $0.id) }
         }
         guard let address = widgetCalls.first(where: { widgetToken($0.id) == action.token })?.address else { return nil }
         switch action.kind {
-        case .call: return DialLink.number(from: address)
+        case .call: return DialLink.number(from: address).map { MessageDestination(address: $0) }
         case .message:
             guard smsDestination(address) != nil, !isWidgetMessageBlocked(address) else { return nil }
-            return threadAddress(for: address)
+            return MessageDestination(address: threadAddress(for: address))
         }
     }
 
@@ -863,6 +867,9 @@ final class RelayController: NSObject, ObservableObject {
             WidgetConnection.publishHistory(nil)
             siriDestination = nil
             indexContacts()
+            if let request = smsRequest {
+                finishSMS(request, sent: false, message: "Android didn’t confirm the SMS. Check Android before retrying.")
+            }
             smsDeadline?.invalidate()
             smsDeadline = nil
             smsRequest = nil
@@ -1274,7 +1281,7 @@ final class RelayController: NSObject, ObservableObject {
         return saveLocalData(updated)
     }
 
-    private func flushSMSRead() {
+    private func flushSMSRead(retry: Bool = false) {
         guard status == .connected, smsWorkflow, smsReadRequest == nil, !syncing,
               let local = data.smsLocal, local.mirrorRead else { return }
         let eligible = data.messages.filter { $0.row != nil && local.pending.contains($0.id) }
@@ -1288,6 +1295,7 @@ final class RelayController: NSObject, ObservableObject {
         _ = after(15) { relay in
             if relay.smsReadRequest?.id == request.id {
                 relay.smsReadRequest = nil
+                if !retry { relay.flushSMSRead(retry: true) }
                 if relay.needsSync { relay.checkForUpdates() }
             }
         }
@@ -1306,6 +1314,9 @@ final class RelayController: NSObject, ObservableObject {
         for id in accepted { local.overrides.removeValue(forKey: id) }
         next.smsLocal = local
         if saveLocalData(next) { flushSMSRead() }
+        if !acknowledged.subtracting(accepted).isEmpty {
+            feedback = "Android couldn’t update the read status of every message."
+        }
         if needsSync { checkForUpdates() }
     }
 
@@ -1363,33 +1374,60 @@ final class RelayController: NSObject, ObservableObject {
 
     private func syncPushRoutes(revoking tokenToRevoke: String? = nil) {
         guard let token = tokenToRevoke ?? voipToken else { return }
-        let wanted: Set<String> = connectionPaused || tokenToRevoke != nil ? [] : Set(pushKeys.map { secret in
+        let routes: Set<String> = connectionPaused || tokenToRevoke != nil ? [] : Set(pushKeys.map { secret in
             HMAC<SHA256>.authenticationCode(for: Data("ezcall-voip-route-v1".utf8), using: SymmetricKey(data: secret))
                 .map { String(format: "%02x", $0) }.joined()
         })
-        let removed = pushRoutes.subtracting(wanted)
-        pushRoutes = wanted
-        pushRegistration?.cancel()
+        for (route, previousToken) in pushWanted where !routes.contains(route) {
+            pushRevocations[route, default: []].insert(previousToken)
+            if let registered = pushRegistered[route] { pushRevocations[route, default: []].insert(registered.token) }
+        }
+        for route in routes { pushRevocations.removeValue(forKey: route) }
+        pushWanted = Dictionary(uniqueKeysWithValues: routes.map { ($0, token) })
+        guard pushRegistration == nil else { return }
         pushRegistration = Task { [weak self] in
-            for (routes, revoke) in [(removed, true), (wanted, false)] {
-                for route in routes {
-                    guard !Task.isCancelled else { return }
-                    var request = URLRequest(url: URL(string: "https://ezcall-push.chbkn.dev/v1/device")!)
-                    request.httpMethod = "POST"
-                    request.timeoutInterval = 10
-                    request.setValue("Bearer \(route)", forHTTPHeaderField: "Authorization")
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token, "revoke": revoke])
-                    do {
-                        let (_, response) = try await URLSession.shared.data(for: request)
-                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                        self?.logger.info("Push registration HTTP \(status, privacy: .public)")
-                    } catch {
-                        if !Task.isCancelled { self?.logger.info("Push registration request did not complete") }
+            await self?.flushPushRoutes()
+        }
+    }
+
+    private func flushPushRoutes() async {
+        defer { pushRegistration = nil }
+        for delay in [0, 2, 5, 15, 30, 60] {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            let registrations = pushWanted.filter { route, token in
+                guard let registered = pushRegistered[route], registered.token == token else { return true }
+                return registered.date.timeIntervalSinceNow < -86_400
+            }
+            if pushRevocations.isEmpty && registrations.isEmpty { return }
+            for (route, tokens) in pushRevocations {
+                for token in tokens where pushWanted[route] == nil {
+                    if await postPushRoute(route, token: token, revoke: true) {
+                        pushRevocations[route]?.remove(token)
+                        if pushRevocations[route]?.isEmpty == true { pushRevocations.removeValue(forKey: route) }
+                        if pushRegistered[route]?.token == token { pushRegistered.removeValue(forKey: route) }
                     }
                 }
             }
+            for (route, token) in registrations where pushWanted[route] == token {
+                if await postPushRoute(route, token: token, revoke: false) {
+                    pushRegistered[route] = (token, Date())
+                    if pushWanted[route] == nil { pushRevocations[route, default: []].insert(token) }
+                }
+            }
         }
+    }
+
+    private func postPushRoute(_ route: String, token: String, revoke: Bool) async -> Bool {
+        var request = URLRequest(url: URL(string: "https://ezcall-push.chbkn.dev/v1/device")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(route)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token, "revoke": revoke])
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let response = response as? HTTPURLResponse else { return false }
+        logger.info("Push registration HTTP \(response.statusCode, privacy: .public)")
+        return (200..<300).contains(response.statusCode)
     }
 
     private func validatedPushCall(_ fields: [AnyHashable: Any]) -> UUID? {
@@ -1453,6 +1491,12 @@ final class RelayController: NSObject, ObservableObject {
         }
         if activeCall?.id == id.uuidString.lowercased(), activeCall?.call_control == false { return }
         if data.declineRingingCall(id.uuidString.lowercased()) { persist() }
+        hangUpConfirmations.removeValue(forKey: id)?.invalidate()
+        hangUpConfirmations[id] = after(20) { relay in
+            if relay.hangUpConfirmations.removeValue(forKey: id) != nil {
+                relay.report("Android didn’t confirm the call ended. Check the call on Android.")
+            }
+        }
         if handshake != .authenticated, callReconnecting,
            sentOutgoingCall?.id == id || activeCall.flatMap({ UUID(uuidString: $0.id) }) == id,
            let recoveryDeadline {
@@ -1634,7 +1678,9 @@ final class RelayController: NSObject, ObservableObject {
                 callAudioEngineRunning = true
                 callAudioActive = audioSession == nil
                 audioReport?.add("CallKit audio active; microphone=\(callAudio.uplink)")
-                if audioSession == nil && callAudio.uplink { notifyPhoneAudio(ready: true) }
+                if audioSession != nil ? !callAudio.uplink : callAudio.uplink {
+                    notifyPhoneAudio(ready: true)
+                }
             } catch {
                 callAudioActive = false
                 audioReport?.add("CallKit audio engine failed to start")
@@ -1738,27 +1784,19 @@ final class RelayController: NSObject, ObservableObject {
 
     /// The synced contact name for a phone number, or nil when the number isn't a contact.
     func contactName(for address: String) -> String? {
-        let key = Self.phoneKey(address)
-        if let name = namedContacts[key] { return name }
-        return Self.suffixKey(key).flatMap { namedSuffixes[$0] }
+        namedContacts[DialLink.addressKey(address)]
     }
 
     /// The address of an existing SMS thread with this number, so contacts open the right conversation.
     func threadAddress(for number: String) -> String {
-        data.messages.first { Self.samePhone($0.address, number) }?.address ?? number
+        DialLink.threadAddress(for: number, among: data.messages.map(\.address))
     }
 
     /// The synced contact that owns a phone number.
     func contact(for address: String) -> RelayContact? {
         guard !address.isEmpty else { return nil }
-        return data.visibleContacts.first { contact in contact.numbers.contains { Self.samePhone($0, address) } }
-    }
-
-    private static func samePhone(_ left: String, _ right: String) -> Bool {
-        let leftKey = phoneKey(left), rightKey = phoneKey(right)
-        if leftKey == rightKey { return true }
-        guard let suffix = suffixKey(leftKey) else { return false }
-        return suffixKey(rightKey) == suffix
+        let key = DialLink.addressKey(address)
+        return data.visibleContacts.first { contact in contact.numbers.contains { DialLink.addressKey($0) == key } }
     }
 
     private func restoreVault() {
@@ -1843,7 +1881,7 @@ final class RelayController: NSObject, ObservableObject {
     private func tryConnect(preferSavedPeer: Bool = true) {
         guard let manager, manager.state == .poweredOn, shouldConnect,
               peripheral == nil, retryTimer == nil else { return }
-        if preferSavedPeer, let id = pairing?.peripheralID,
+        if preferSavedPeer, let id = pairing?.peripheralID, rejected[id, default: .distantPast] <= Date(),
            let saved = manager.retrievePeripherals(withIdentifiers: [id]).first, saved.state != .disconnecting {
             connect(saved)
         } else {
@@ -1855,7 +1893,7 @@ final class RelayController: NSObject, ObservableObject {
     private func scanForRelay(using manager: CBCentralManager) {
         // The Android advertiser can change address while the pairing secret stays valid.
         guard !manager.isScanning else { return }
-        let revisitRejectedPeers = isPairing && rejected.values.contains { $0 > Date() }
+        let revisitRejectedPeers = rejected.values.contains { $0 > Date() }
         manager.scanForPeripherals(withServices: [service],
                                    options: revisitRejectedPeers ? [CBCentralManagerScanOptionAllowDuplicatesKey: true] : nil)
     }
@@ -2126,9 +2164,19 @@ final class RelayController: NSObject, ObservableObject {
     private func dropPeer(_ reason: String, rejectDuringPairing: Bool = false) {
         feedback = reason
         guard let peripheral, !cancellingConnection else { return }
-        if isPairing && rejectDuringPairing {
+        if (isPairing && rejectDuringPairing) || (isPaired && handshake != .authenticated) {
             rejected = rejected.filter { $0.value > Date() }
-            if rejected.count < 32 { rejected[peripheral.identifier] = Date().addingTimeInterval(8) }
+            if rejected.count < 32 {
+                let id = peripheral.identifier
+                let expiry = Date().addingTimeInterval(8)
+                rejected[id] = expiry
+                if id == pairing?.peripheralID {
+                    _ = after(8.1) { relay in
+                        guard relay.rejected[id] == expiry, relay.peripheral == nil else { return }
+                        relay.tryConnect()
+                    }
+                }
+            }
         }
         cancelConnection(peripheral)
     }
@@ -2525,6 +2573,9 @@ final class RelayController: NSObject, ObservableObject {
             guard validID(call.id), call.address.utf8.count <= 256, validDate(call.date) else {
                 throw WireError.malformed
             }
+            if call.state == .ended, let id = UUID(uuidString: call.id) {
+                hangUpConfirmations.removeValue(forKey: id)?.invalidate()
+            }
             if consumePushDecline(call) { return }
             let pushedID = UUID(uuidString: call.id).flatMap { pushRings.remove($0) }
             defer {
@@ -2556,7 +2607,12 @@ final class RelayController: NSObject, ObservableObject {
             let controlRestored = activeCall?.id == call.id && activeCall?.call_control == false && call.call_control == true
             let isNew = controlRestored || (simulated ? activeCall?.id != call.id :
                 data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id })
-            if !simulated { data.update(call) }
+            defer {
+                if !simulated {
+                    data.update(call)
+                    persist()
+                }
+            }
             let wasRingingDuringRecovery = outgoing == nil && callReconnecting &&
                 activeCall?.id == call.id && activeCall?.state == .ringing
             if callReconnecting, outgoing == nil, activeCall?.id != call.id, call.state != .ended { expireCallRecovery() }
@@ -2568,7 +2624,6 @@ final class RelayController: NSObject, ObservableObject {
             } else {
                 activeCall = call
             }
-            if !simulated { persist() }
             if call.call_control == false, call.state != .ended, let id {
                 if wasRingingDuringRecovery || callReconnecting && phoneCall?.id == id { finishCallRecovery() }
                 if queuedAnswer == id { queuedAnswer = nil }
@@ -2708,6 +2763,11 @@ final class RelayController: NSObject, ObservableObject {
             resumeCall(try decoder.decode(CallResumed.self, from: payload))
         case "call_error":
             let notice = try decoder.decode(Notice.self, from: payload)
+            if let id = UUID(uuidString: notice.id), let end = hangUpConfirmations.removeValue(forKey: id) {
+                end.invalidate()
+                report(String((notice.message ?? "Android didn’t confirm the call ended. Check the call on Android.").prefix(200)))
+                return
+            }
             if let id = UUID(uuidString: notice.id), managedCalls[id] != nil || takeoverID == id {
                 calls.finishHold(id, with: nil)
                 if takeoverID == id {
@@ -2818,8 +2878,10 @@ final class RelayController: NSObject, ObservableObject {
         let previous = managedCalls[id]
         if previous == nil && call.state != .ended && managedCalls.count >= 8 { return }
         let isNew = data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id }
-        data.update(call)
-        persist()
+        defer {
+            data.update(call)
+            persist()
+        }
         if call.state == .ended {
             managedCalls.removeValue(forKey: id)
             managedConnectedAt.removeValue(forKey: id)
@@ -2973,9 +3035,10 @@ final class RelayController: NSObject, ObservableObject {
             }
             let audio = try CallAudio(key: key, uplink: uplink, payloadLimit: payloadLimit,
                                       pairFrames: start.audio_pairs == true, lanPCM: lanPCM, senderDtmf: start.dtmf == true,
-                                      routeChanged: { [weak self] in
+                                      routeChanged: { [weak self] activation in
                 DispatchQueue.main.async {
-                    guard let self, self.audioStreamID == streamID, self.calls.audioActive else { return }
+                    guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
+                          self.calls.audioActive else { return }
                     self.audioReport?.add("AVAudioEngine route changed")
                     self.callAudioSession(false)
                     self.callAudioSession(true)
@@ -3317,33 +3380,15 @@ final class RelayController: NSObject, ObservableObject {
 
     private func indexContacts() {
         namedContacts.removeAll(keepingCapacity: true)
-        namedSuffixes.removeAll(keepingCapacity: true)
         for contact in data.visibleContacts where !contact.name.isEmpty {
             let kept = contact.id.hasPrefix(RelayData.keptIDPrefix)
             for phone in contact.numbers where !phone.isEmpty {
-                let key = Self.phoneKey(phone)
+                let key = DialLink.addressKey(phone)
                 if !kept || namedContacts[key] == nil { namedContacts[key] = contact.name }
-                if let suffix = Self.suffixKey(key), namedSuffixes[suffix] == nil { namedSuffixes[suffix] = contact.name }
             }
         }
         EzcallSiriShortcuts.updateAppShortcutParameters()
         publishWidgetHistory()
-    }
-
-    /// Matches national and international forms of a number, such as 0912… and +98912….
-    private static func suffixKey(_ key: String) -> String? {
-        guard key.count >= 9, key.allSatisfy(\.isNumber) else { return nil }
-        return String(key.suffix(9))
-    }
-
-    private static func phoneKey(_ value: String) -> String {
-        let validFormatting = CharacterSet(charactersIn: "+- ()")
-        let digits = value.filter(\.isNumber)
-        if !digits.isEmpty,
-           value.unicodeScalars.allSatisfy({ validFormatting.contains($0) || CharacterSet.decimalDigits.contains($0) }) {
-            return digits
-        }
-        return value.lowercased()
     }
 
     private func alertSMS(_ message: RelaySMS) {
@@ -3522,6 +3567,25 @@ extension RelayController: @preconcurrency PKPushRegistryDelegate {
     func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
                       for type: PKPushType, completion: @escaping () -> Void) {
         let verified = type == .voIP ? validatedPushCall(payload.dictionaryPayload) : nil
+        handleVoIPPush(verified, mustReport: true, completion: completion)
+    }
+
+#if compiler(>=6.3)
+    @available(iOS 26.4, *)
+    func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingVoIPPushWith payload: PKPushPayload,
+                      metadata: PKVoIPPushMetadata, withCompletionHandler completion: @escaping @Sendable () -> Void) {
+        handleVoIPPush(validatedPushCall(payload.dictionaryPayload), mustReport: metadata.mustReport, completion: completion)
+    }
+#endif
+
+    private func handleVoIPPush(_ verified: UUID?, mustReport: Bool, completion: @escaping () -> Void) {
+        if !mustReport {
+            guard let id = verified, !calls.has(id), !pushRings.contains(id),
+                  !data.calls.contains(where: { $0.id == id.uuidString.lowercased() && $0.state == .ended }) else {
+                completion()
+                return
+            }
+        }
         calls.reportPush(verified ?? UUID(), valid: verified != nil, completion: completion)
         guard let id = verified else { return }
         if managedCalls[id] == nil, activeCall?.id != id.uuidString.lowercased(), pushRings.insert(id).inserted {

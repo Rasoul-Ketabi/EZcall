@@ -129,6 +129,8 @@
     <string name="r_ringing_ended">The call is no longer ringing.</string>
     <string name="r_dial_two_way_needed">Enable Two-way Call Audio in EasyCall on the sending Android to make calls.</string>
     <string name="r_dial_microphone_needed">Allow microphone access for EZcall to make calls.</string>
+    <string name="r_turn_off_sender_hotspot">Turn Off Hotspot</string>
+    <string name="r_sender_hotspot_without_internet">Hotspot is on without mobile internet</string>
     <string name="r_call_control_needed">Allow call control in ezcall on Android.</string>
     <string name="r_answer_failed">Android couldn\'t answer the call. You can still answer on Android if it\'s ringing.</string>
     <string name="r_call_gone">The call is no longer available on the receiving phone.</string>

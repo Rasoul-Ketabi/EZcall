@@ -439,6 +439,10 @@ struct ConversationView: View {
         return result.id == pending.id && !result.sent
     }
 
+    private var pendingUnconfirmed: Bool {
+        pendingFailed && relay.smsStatus?.message.contains("Check Android before") == true
+    }
+
     private var rows: [Row] {
         var rows: [Row] = []
         var latestByBody: [String: Int] = [:]
@@ -550,7 +554,9 @@ struct ConversationView: View {
                 SMSComposer(relay: relay, address: address, isNewMessage: false)
             }
         }
-        .confirmationDialog("Your message was not delivered.", isPresented: $confirmRetry,
+        .confirmationDialog(pendingUnconfirmed ? ezText("Android didn’t confirm the SMS. Check Android before retrying.")
+                                               : ezText("Your message was not delivered."),
+                            isPresented: $confirmRetry,
                             titleVisibility: .visible) {
             if let message = relay.smsStatus?.message, !message.contains("Check Android before") {
                 Button("Try Again") { retry() }
@@ -676,7 +682,8 @@ struct ConversationView: View {
         if let pending {
             Group {
                 if pendingFailed {
-                    Text("Not Delivered").foregroundStyle(.red)
+                    Text(pendingUnconfirmed ? ezText("Sending status unknown") : ezText("Not Delivered"))
+                        .foregroundStyle(.red)
                 } else if relay.smsStatus?.id == pending.id {
                     Text("Sent")
                 } else {
@@ -728,7 +735,6 @@ struct ConversationView: View {
 
     private func retry() {
         guard let pending else { return }
-        relay.discardOutgoingSMS(pending.id)
         if relay.sendSMS(to: address, body: pending.body, sim: pending.sim) == nil {
             relay.notice = ezText("Android isn’t ready to send SMS. Check the connection and try again.")
         }
@@ -1002,6 +1008,8 @@ private struct SMSComposer: View {
     @State private var requestID: String?
     @State private var problem: String?
     @State private var sim: Int?
+    @State private var unconfirmedSend = false
+    @State private var confirmResend = false
 
     init(relay: RelayController, address: String, isNewMessage: Bool, initialText: String = "", sent: @escaping () -> Void = {}) {
         self.relay = relay
@@ -1044,9 +1052,14 @@ private struct SMSComposer: View {
                 sent()
             } else {
                 problem = result.message
+                unconfirmedSend = result.message.contains("Check Android before")
             }
         }
         .onChange(of: text) { _ in problem = nil }
+        .confirmationDialog("Android didn’t confirm the SMS. Check Android before retrying.",
+                            isPresented: $confirmResend, titleVisibility: .visible) {
+            Button("Try Again") { send() }
+        }
     }
 
     private var hint: String? {
@@ -1070,7 +1083,9 @@ private struct SMSComposer: View {
             if waiting {
                 ProgressView().frame(width: 44, height: 44)
             } else if hasText || isNewMessage {
-                Button(action: send) {
+                Button {
+                    if unconfirmedSend { confirmResend = true } else { send() }
+                } label: {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 30))
                         .symbolRenderingMode(.palette)
@@ -1117,6 +1132,7 @@ private struct SMSComposer: View {
             return
         }
         requestID = id
+        unconfirmedSend = false
         if !isNewMessage { text = "" }
     }
 }

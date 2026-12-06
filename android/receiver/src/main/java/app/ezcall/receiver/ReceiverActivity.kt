@@ -96,7 +96,9 @@ internal fun Context.receiverCallScreen(id: String, address: String? = null, nam
 internal fun AppCompatActivity.presentRingingCall(beforeOpen: () -> Unit = {}) {
     val state = ReceiverState
     val call = state.inCall ?: return
+    val relay = ReceiverService.current
     if (call.state != "ringing" || !state.paired || state.pendingCall || state.presentedCall == call.id ||
+        relay?.awaitingSystemCall == call.id || relay?.systemCalls?.containsKey(call.id) == true ||
         !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
     state.presentedCall = call.id
     beforeOpen()
@@ -259,6 +261,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         support = Support(this)
         pairKey = PairKey(this)
+        savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
         contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
         smsQuery = savedInstanceState?.getString("smsQuery").orEmpty()
@@ -763,6 +766,7 @@ open class ReceiverActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (this is IncomingCallActivity) return
+        appUpdates.savePending()?.let { outState.putBundle("pendingUpdate", it) }
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
         outState.putString("contactQuery", contactQuery)
@@ -804,7 +808,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         if (this is IncomingCallActivity) {
             val id = intent.identifier
-            val call = state.inCall?.takeIf { it.id == id }
+            val call = state.call(id)
             val test = state.audioTest?.takeIf { it.id == id }
             if (state.paired && test != null && call?.state != "ringing") {
                 renderAudioTestCall(test, call?.state == "active")
@@ -1040,10 +1044,11 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun renderCall() {
-        val outgoing = this is IncomingCallActivity && state.inCall == null
-        val call = state.inCall ?: if (outgoing) intent.identifier?.let {
-            ReceivedCall(it, intent.getStringExtra("address").orEmpty(), 0, "dialing", false)
-        } else null
+        val call = if (this is IncomingCallActivity) {
+            state.call(intent.identifier) ?: intent.identifier?.let {
+                ReceivedCall(it, intent.getStringExtra("address").orEmpty(), 0, "dialing", false)
+            }
+        } else state.inCall
         val name = call?.let {
             val dialName = if (this is IncomingCallActivity) intent.getStringExtra("name") else null
             dialName ?: state.data.name(it.address, getString(R.string.r_unknown))
@@ -1679,6 +1684,12 @@ open class ReceiverActivity : AppCompatActivity() {
                                 .setNegativeButton(R.string.ez_cancel, null)
                                 .setPositiveButton(R.string.ez_continue) { _, _ ->
                                     ReceiverService.current?.setSenderInternet(enabled)
+                                }.apply {
+                                    if (enabled && state.senderInternetToggle == true) {
+                                        setNeutralButton(R.string.r_turn_off_sender_hotspot) { _, _ ->
+                                            ReceiverService.current?.setSenderInternet(false)
+                                        }
+                                    }
                                 }.show()
                         }
                     }
@@ -1909,10 +1920,15 @@ open class ReceiverActivity : AppCompatActivity() {
         senderBattery.updateDetail(state.senderBattery?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r_sender_unavailable))
         val internetAvailable = state.senderInternet != null
-        enableInternet.isEnabled = connected && !state.networkPending && internetAvailable
+        enableInternet.isEnabled = connected && !state.networkPending && internetAvailable &&
+            (state.senderInternet == false || state.senderInternetToggle != null)
         internetSwitch.isEnabled = enableInternet.isEnabled
         internetSwitch.isChecked = state.senderInternet == true
-        val internetDetail = if (internetAvailable) "" else getString(R.string.r_sender_unavailable)
+        val internetDetail = when {
+            !internetAvailable -> getString(R.string.r_sender_unavailable)
+            state.senderInternet == false && state.senderInternetToggle == true -> getString(R.string.r_sender_hotspot_without_internet)
+            else -> ""
+        }
         enableInternet.updateDetail(internetDetail)
         internetSwitch.contentDescription = listOf(getString(R.string.r_enable_internet), internetDetail)
             .filter(String::isNotEmpty).joinToString(". ")

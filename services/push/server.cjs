@@ -1,6 +1,6 @@
 'use strict';
 
-const {createHash, createPrivateKey, sign} = require('node:crypto');
+const {createHash, createPrivateKey, randomUUID, sign} = require('node:crypto');
 const http = require('node:http');
 const http2 = require('node:http2');
 const {DatabaseSync} = require('node:sqlite');
@@ -13,16 +13,26 @@ const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
 function pushServer(database, deliver, clock = Date.now) {
     database.exec(`
-        CREATE TABLE IF NOT EXISTS routes (id TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS routes (
+          id TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL, generation TEXT);
         CREATE TABLE IF NOT EXISTS calls (route TEXT NOT NULL, id TEXT NOT NULL, sent INTEGER NOT NULL,
-          PRIMARY KEY (route, id));
+          delivery TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY (route, id));
         CREATE INDEX IF NOT EXISTS calls_by_sent ON calls(sent);
     `);
-    const route = database.prepare('SELECT token FROM routes WHERE id = ? AND expires > ?');
+    if (!database.prepare('PRAGMA table_info(routes)').all().some(column => column.name === 'generation')) {
+        database.exec('ALTER TABLE routes ADD COLUMN generation TEXT');
+    }
+    if (!database.prepare('PRAGMA table_info(calls)').all().some(column => column.name === 'delivery')) {
+        database.exec("ALTER TABLE calls ADD COLUMN delivery TEXT NOT NULL DEFAULT 'unknown'");
+    }
+    const route = database.prepare('SELECT token, expires, generation FROM routes WHERE id = ? AND expires > ?');
     const deleteRoute = database.prepare('DELETE FROM routes WHERE id = ? AND token = ?');
-    const saveRoute = database.prepare(`INSERT INTO routes VALUES (?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET token = excluded.token, expires = excluded.expires`);
-    const claimCall = database.prepare('INSERT OR IGNORE INTO calls VALUES (?, ?, ?)');
+    const invalidateRoute = database.prepare('DELETE FROM routes WHERE id = ? AND generation IS ?');
+    const saveRoute = database.prepare(`INSERT INTO routes (id, token, expires, generation) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET token = excluded.token, expires = excluded.expires, generation = excluded.generation`);
+    const call = database.prepare('SELECT delivery FROM calls WHERE route = ? AND id = ?');
+    const claimCall = database.prepare("INSERT OR IGNORE INTO calls (route, id, sent, delivery) VALUES (?, ?, ?, 'pending')");
+    const completeCall = database.prepare('UPDATE calls SET delivery = ? WHERE route = ? AND id = ?');
     const rate = database.prepare('SELECT count(*) AS hits FROM calls WHERE route = ? AND sent > ?');
     const countRoutes = database.prepare('SELECT count(*) AS total FROM routes');
     const expireRoutes = database.prepare('DELETE FROM routes WHERE expires <= ?');
@@ -58,7 +68,7 @@ function pushServer(database, deliver, clock = Date.now) {
                 expireRoutes.run(now);
                 const current = route.get(id, now);
                 if (!current && countRoutes.get().total >= 10_000) return res.writeHead(503).end();
-                saveRoute.run(id, value.token, now + 30 * day);
+                saveRoute.run(id, value.token, now + 30 * day, randomUUID());
             }
             return res.writeHead(204).end();
         }
@@ -70,12 +80,29 @@ function pushServer(database, deliver, clock = Date.now) {
         const device = route.get(id, now);
         if (!device) return res.writeHead(404).end();
         expireCalls.run(now - day);
+        const previous = call.get(id, value.call);
+        if (previous) {
+            const status = previous.delivery === 'accepted' ? 204 : previous.delivery === 'pending' ? 503 : 502;
+            return res.writeHead(status).end();
+        }
         if (rate.get(id, now - minute).hits >= 8) return res.writeHead(429).end();
-        if (!claimCall.run(id, value.call, now).changes) return res.writeHead(204).end();
+        if (!claimCall.run(id, value.call, now).changes) {
+            const concurrent = call.get(id, value.call);
+            return res.writeHead(concurrent?.delivery === 'accepted' ? 204 : 503).end();
+        }
         let reply;
         try { reply = await deliver(device.token, {call: value.call, at: value.at, proof: value.proof}); }
-        catch { return res.writeHead(502).end(); }
-        if (reply.status === 410 || reply.reason === 'BadDeviceToken') deleteRoute.run(id, device.token);
+        catch {
+            completeCall.run('unknown', id, value.call);
+            return res.writeHead(502).end();
+        }
+        // APNs's 5xx backoff outlasts an incoming call's wake window.
+        completeCall.run(reply.status === 200 ? 'accepted' : 'failed', id, value.call);
+        const registered = device.expires - 30 * day;
+        if (reply.reason === 'BadDeviceToken' ||
+            (reply.status === 410 && (!Number.isFinite(reply.timestamp) || registered <= reply.timestamp))) {
+            invalidateRoute.run(id, device.generation);
+        }
         // The authorized phone still verifies the call proof. No token, number or pair credential goes in logs.
         console.info(JSON.stringify({event: 'call-push', status: reply.status, reason: reply.reason}));
         return res.writeHead(reply.status === 200 ? 204 : 502).end();
@@ -114,9 +141,9 @@ function apnsSender(team, keyID, encodedKey) {
         request.on('data', chunk => { body += chunk; });
         request.once('error', reject);
         request.once('end', () => {
-            let reason;
-            try { reason = JSON.parse(body).reason; } catch {}
-            resolve({status, reason});
+            let details;
+            try { details = JSON.parse(body); } catch {}
+            resolve({status, reason: details?.reason, timestamp: details?.timestamp});
         });
         request.end(JSON.stringify({aps: {}, ...call}));
     });

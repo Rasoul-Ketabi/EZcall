@@ -87,6 +87,7 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
 }
 
 struct DeletedCallMatch: Codable {
+    static let historyTolerance = 15_000.0
     let date: Double
     let addressDigest: Data
     let direction: String
@@ -99,7 +100,7 @@ struct DeletedCallMatch: Codable {
     }
 
     func matches(_ call: RelayCall) -> Bool {
-        call.direction == direction && abs(call.date - date) <= 1_000 &&
+        call.direction == direction && abs(call.date - date) <= Self.historyTolerance &&
             Self.digest(call.address) == addressDigest
     }
 
@@ -320,7 +321,8 @@ struct RelayData: Codable {
             if let index = remaining.indices.filter({ index in
                 let live = remaining[index]
                 return (smsDestination(live.address) ?? live.address) == number &&
-                    (live.direction == nil || live.direction == imported.direction) && abs(live.date - imported.date) <= 15_000
+                    (live.direction == nil || live.direction == imported.direction) &&
+                    abs(live.date - imported.date) <= DeletedCallMatch.historyTolerance
             }).min(by: { abs(remaining[$0].date - imported.date) < abs(remaining[$1].date - imported.date) }) {
                 matches[imported.id] = remaining.remove(at: index).id
             }
@@ -346,9 +348,11 @@ struct RelayData: Codable {
         var rows = history.filter { seen.insert($0.id).inserted }
         var pending: [DeletedCallMatch] = []
         let live = calls.compactMap(DeletedCallMatch.init)
-        for deletion in deletedCallsAwaitingHistory ?? [] {
+        let deletions = deletedCallsAwaitingHistory ?? []
+        for deletion in deletions {
             let candidates = rows.indices.filter { deletion.matches(rows[$0]) }
-            if candidates.count == 1, let index = candidates.first, !live.contains(where: { $0.matches(rows[index]) }) {
+            if candidates.count == 1, let index = candidates.first, !live.contains(where: { $0.matches(rows[index]) }),
+               deletions.filter({ $0.matches(rows[index]) }).count == 1 {
                 deletedCallIDs = (deletedCallIDs ?? []).union([rows.remove(at: index).id])
             } else {
                 pending.append(deletion)
@@ -400,7 +404,8 @@ struct RelayData: Codable {
         }
         switch call.state {
         case .ended:
-            call.missed = previous?.missed == true || (previous?.state == .ringing && previous?.missed != false)
+            call.missed = call.disposition == nil &&
+                (previous?.missed == true || (previous?.state == .ringing && previous?.missed != false))
         case .ringing:
             call.missed = previous?.missed == false || previous?.state == .active || previous?.state == .dialing ? false : nil
         case .active, .dialing, .held:

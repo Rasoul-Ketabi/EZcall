@@ -12,6 +12,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverDataTest {
+    @Test fun revokedDataIsFilteredWithoutRemovingLocalContactsOrOtherAllowedData() {
+        val sender = ReceivedContact("sender", "Sender", listOf("1234567"))
+        val local = ReceivedContact("local", "Local", listOf("7654321"))
+        val sms = ReceivedSms("sms", "1234567", "Test", 1, "in")
+        val call = ReceivedCall("history", "1234567", 1, "ended", false)
+        val data = ReceiverData(messages = listOf(sms), contacts = listOf(sender), deviceContacts = listOf(local),
+            smsCursor = SmsCursor(1, 1), importedCalls = listOf(call), callHistoryVersion = "history")
+
+        val contacts = data.withoutRevokedData(REVOKE_CONTACTS)
+        assertEquals(listOf(local), contacts.directory)
+        assertEquals(listOf(sms), contacts.messages)
+        assertEquals(listOf(call), contacts.importedCalls)
+
+        val messagesAndHistory = data.withoutRevokedData(REVOKE_SMS or REVOKE_CALL_HISTORY)
+        assertTrue(messagesAndHistory.messages.isEmpty())
+        assertEquals(null, messagesAndHistory.smsCursor)
+        assertTrue(messagesAndHistory.importedCalls.isEmpty())
+        assertEquals(null, messagesAndHistory.callHistoryVersion)
+    }
+
     @Test fun incrementalPagesRetainOlderHistoryAndKeepTheLastCompleteCursor() {
         val cached = (101..200).map { ReceivedSms("$it", "1234567", "recent", it.toLong(), "in") }
         val older = (1..100).map { ReceivedSms("$it", "1234567", "older", it.toLong(), "in") }

@@ -908,7 +908,7 @@ class MainActivity : AppCompatActivity() {
                     post(object : Runnable {
                         override fun run() {
                             if (!isAttachedToWindow) return
-                            val remaining = expiresAt - SystemClock.uptimeMillis()
+                            val remaining = expiresAt - SystemClock.elapsedRealtime()
                             val seconds = ((remaining + 999) / 1000).coerceAtLeast(0)
                             text = getString(R.string.s_redesign_qr_countdown,
                                 android.text.format.DateUtils.formatElapsedTime(seconds))

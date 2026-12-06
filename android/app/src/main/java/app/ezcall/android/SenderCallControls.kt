@@ -51,9 +51,12 @@ internal class SenderCallControls(private val context: Context) {
         announced.remove(receiver)
     }
 
-    fun refresh(matchDial: (String, String?) -> Pair<String, String>?): List<Snapshot> {
+    fun refresh(pendingDecline: Call?, matchDial: (String, String?) -> Pair<String, String>?): List<Snapshot> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return emptyList()
         val calls = if (enabled()) SenderInCallService.calls() else emptyMap()
+        fun reportedState(native: Call) = state(native) ?: "ringing".takeIf {
+            native === pendingDecline && native.stateCompat == Call.STATE_DISCONNECTING
+        }
         for ((native, id) in calls) {
             if (native in entries || state(native) == null || !shareable(native)) continue
             val outgoing = native.details.callDirection == Call.Details.DIRECTION_OUTGOING
@@ -63,14 +66,14 @@ internal class SenderCallControls(private val context: Context) {
             entries[native] = entry
             if (remote != null) ownership.claim(entry.id, remote.second)
         }
-        val added = entries.filterKeys { it in calls && state(it) != null && shareable(it) }
+        val added = entries.filterKeys { it in calls && reportedState(it) != null && shareable(it) }
         for (entry in entries.values.filter { it.native !in added }) ownership.end(entry.id)
         entries.keys.retainAll(added.keys)
         finishSwap()
         val shareCaller = Feature.CALLER.active(context)
         return entries.values.mapNotNull { entry ->
             val native = entry.native
-            val state = state(native) ?: return@mapNotNull null
+            val state = reportedState(native) ?: return@mapNotNull null
             val direction = when (native.details.callDirection) {
                 Call.Details.DIRECTION_OUTGOING -> "out"
                 Call.Details.DIRECTION_INCOMING -> "in"
@@ -83,12 +86,14 @@ internal class SenderCallControls(private val context: Context) {
         }
     }
 
-    fun publish(snapshots: List<Snapshot>, takeover: Boolean, receiver: String, force: Boolean,
+    fun publish(snapshots: List<Snapshot>, takeover: Boolean, receiver: String, force: Boolean, rejected: String? = null,
                 send: (JSONObject) -> Boolean) {
         val nextIds = snapshots.map { it.call.id }.toSet()
         val previous = announced.getOrPut(receiver) { mutableMapOf() }
         for (ended in previous.values.map { it.snapshot }.filter { it.call.id !in nextIds }) {
-            if (!send(ended.copy(call = ended.call.copy(state = "ended"), hold = false).packet(receiver, false))) return
+            val packet = ended.copy(call = ended.call.copy(state = "ended"), hold = false).packet(receiver, false)
+            if (ended.call.id == rejected) packet.put("disposition", "rejected")
+            if (!send(packet)) return
             previous.remove(ended.call.id)
         }
         for (snapshot in snapshots.sortedBy { when (it.call.state) { "held" -> 0; "active" -> 2; else -> 1 } }) {
@@ -109,8 +114,10 @@ internal class SenderCallControls(private val context: Context) {
         return runCatching { native.answerAudio() }.isSuccess.also { if (!it) release(id, receiver) }
     }
 
-    fun ringingDestination(id: String): Pair<String, Int?>? =
-        call(id)?.takeIf { state(it) == "ringing" }?.let { number(it) to it.sendableSim(context) }
+    data class RingingDestination(val number: String, val subscription: Int?, val native: Call)
+
+    fun ringingDestination(id: String): RingingDestination? =
+        call(id)?.takeIf { state(it) == "ringing" }?.let { RingingDestination(number(it), it.sendableSim(context), it) }
 
     fun decline(id: String, receiver: String): Boolean {
         val native = call(id) ?: return false

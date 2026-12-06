@@ -16,16 +16,30 @@ class BleAudioSubscriptionTest {
         assertTrue(subscription.start(290, submit))
         assertTrue(subscription.inFlight)
         assertFalse(subscription.start(290, submit))
-        assertTrue(subscription.complete())
-        assertFalse(subscription.complete())
+        assertTrue(subscription.complete(success = true))
+        assertFalse(subscription.complete(success = true))
         assertFalse(subscription.start(290, submit))
         assertEquals(listOf("audio"), attempts)
     }
 
-    @Test fun rejectedAudioWriteLeavesTheGattQueueAvailable() {
+    @Test fun rejectedAudioWriteCanBeRetriedOnce() {
         val subscription = BleAudioSubscription("audio")
         assertFalse(subscription.start(290) { false })
         assertFalse(subscription.inFlight)
+        assertTrue(subscription.canRetry)
+        assertTrue(subscription.start(290) { true })
+        assertTrue(subscription.complete(success = true))
+        assertFalse(subscription.start(290) { error("Repeated descriptor attempt") })
+    }
+
+    @Test fun failedDescriptorCallbackDoesNotDiscardTheTarget() {
+        val subscription = BleAudioSubscription("audio")
+        assertTrue(subscription.start(290) { true })
+        assertTrue(subscription.complete(success = false))
+        assertTrue(subscription.canRetry)
+        assertTrue(subscription.start(290) { true })
+        assertTrue(subscription.complete(success = false))
+        assertFalse(subscription.canRetry)
         assertFalse(subscription.start(290) { error("Repeated descriptor attempt") })
     }
 }

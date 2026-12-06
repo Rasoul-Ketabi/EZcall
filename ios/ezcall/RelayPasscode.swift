@@ -59,9 +59,17 @@ struct RelayPasscode: Codable, Identifiable {
 }
 
 enum RelayPasscodeStore {
+    static func groupIdentifiers(bundleID: String?, configured: String?) -> [String] {
+        let appID = bundleID.map { $0.hasSuffix(".autofill") ? String($0.dropLast(".autofill".count)) : $0 }
+        let derived = appID.map { "group.\($0)" }
+        return [derived, configured == derived ? nil : configured].compactMap { $0 }
+    }
+
     private static var file: URL? {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "EzcallWidgetGroup") as? String else { return nil }
-        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+        let bundle = Bundle.main
+        let candidates = groupIdentifiers(bundleID: bundle.bundleIdentifier,
+                                          configured: bundle.object(forInfoDictionaryKey: "EzcallWidgetGroup") as? String)
+        return candidates.lazy.compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }.first?
             .appendingPathComponent("recent-relay-passcodes.json")
     }
 

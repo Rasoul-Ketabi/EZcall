@@ -131,6 +131,14 @@ internal data class ReceiverData(
         return retained
     }
 
+    fun withoutRevokedData(revoked: Int): ReceiverData {
+        val retained = retainSharedData(false.takeIf { revoked and REVOKE_SMS != 0 },
+            false.takeIf { revoked and REVOKE_CONTACTS != 0 })
+        return if (revoked and REVOKE_CALL_HISTORY != 0) {
+            retained.copy(importedCalls = emptyList(), callHistoryVersion = null)
+        } else retained
+    }
+
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?) = copy(
         messages = mergeSms(messages.filterNot { it.id in smsLocal.deleted }, this.messages,
             keepHistory = cursor != null || smsWorkflow), smsCursor = cursor
@@ -211,7 +219,7 @@ internal class ReceiverVault(private val context: Context) {
             }.orEmpty(), value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
             value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String,
             DeviceContactsStore(context).loadOrEmpty()
-        )
+        ).withoutRevokedData(revokedData())
     } catch (_: java.io.FileNotFoundException) {
         // A missing file is a new installation. A present but inaccessible file must survive.
         unreadable = file.baseFile.exists()
@@ -265,12 +273,23 @@ internal class ReceiverVault(private val context: Context) {
         check(requests.edit().putString("pendingSms", id).commit())
     }
 
+    fun revokedData() = requests.getInt("revokedData", 0)
+
+    fun saveRevokedData(revoked: Int) {
+        check(requests.edit().putInt("revokedData", revoked).commit())
+    }
+
     fun clear() {
         file.delete()
         val base = file.baseFile
         check(listOf(base, base.resolveSibling("${base.name}.new"), base.resolveSibling("${base.name}.bak"))
             .none { it.exists() })
         savePendingSms(null)
+        saveRevokedData(0)
         unreadable = false
     }
 }
+
+internal const val REVOKE_SMS = 1
+internal const val REVOKE_CONTACTS = 2
+internal const val REVOKE_CALL_HISTORY = 4

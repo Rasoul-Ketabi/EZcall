@@ -57,8 +57,9 @@ final class CallAudio: @unchecked Sendable {
     private let playback: OSAllocatedUnfairLock<Jitter>
     private let tones = OSAllocatedUnfairLock(initialState: ArraySlice<Float>())
     private let mute = OSAllocatedUnfairLock(initialState: false)
+    private let captureActivation = OSAllocatedUnfairLock(initialState: Optional<UUID>.none)
     private let source: AVAudioSourceNode
-    private let routeChanged: @Sendable () -> Void
+    private let routeChanged: @Sendable (UUID) -> Void
     private let microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)?
     private let send: @Sendable (Data, UUID, ContinuousClock.Instant) -> Void
     private var receiver: AudioSeal
@@ -80,7 +81,7 @@ final class CallAudio: @unchecked Sendable {
     }
 
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, lanPCM: Bool, senderDtmf: Bool,
-         routeChanged: @escaping @Sendable () -> Void,
+         routeChanged: @escaping @Sendable (UUID) -> Void,
          microphoneEvent: (@Sendable (String, ContinuousClock.Instant) -> Void)? = nil,
          send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
@@ -144,15 +145,23 @@ final class CallAudio: @unchecked Sendable {
                 resampler = converter
             }
             let firstTap = OSAllocatedUnfairLock(initialState: true)
+            captureActivation.withLockUnchecked {
+                pending.removeAll(keepingCapacity: true)
+                lastMicrophoneTap = nil
+                $0 = activation
+            }
             input.installTap(onBus: 0, bufferSize: 480, format: format) { [weak self] buffer, time in
                 guard let self, buffer.frameLength > 0 else { return }
-                let first = firstTap.withLock {
-                    let wasFirst = $0
-                    $0 = false
-                    return wasFirst
+                self.captureActivation.withLockUnchecked { current in
+                    guard current == activation else { return }
+                    let first = firstTap.withLock {
+                        let wasFirst = $0
+                        $0 = false
+                        return wasFirst
+                    }
+                    if first { onMicrophoneReady() }
+                    self.capture(buffer, time: time, activation: activation)
                 }
-                if first { onMicrophoneReady() }
-                self.capture(buffer, time: time, activation: activation)
             }
         }
         if !attached {
@@ -164,16 +173,14 @@ final class CallAudio: @unchecked Sendable {
         do {
             try engine.start()
         } catch {
-            if uplink { engine.inputNode.removeTap(onBus: 0) }
+            if uplink { stopCapture() }
             throw error
         }
         running = true
         // Route changes stop the engine and can change the microphone format.
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
-                                                          object: engine, queue: .main) { [weak self] _ in
-            guard let self, self.running else { return }
-            self.stop()
-            self.routeChanged()
+                                                          object: engine, queue: nil) { [routeChanged] _ in
+            routeChanged(activation)
         }
     }
 
@@ -185,9 +192,8 @@ final class CallAudio: @unchecked Sendable {
         running = false
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
-        if uplink { engine.inputNode.removeTap(onBus: 0) }
+        if uplink { stopCapture() }
         engine.stop()
-        lastMicrophoneTap = nil
         let (underruns, trims) = playback.withLockUnchecked { buffer in
             let stats = (buffer.underruns, buffer.trims)
             buffer = Jitter()
@@ -196,7 +202,11 @@ final class CallAudio: @unchecked Sendable {
         if underruns > 0 || trims > 0 {
             Self.logger.info("Call playback underruns=\(underruns) buffer trims=\(trims)")
         }
-        pending.removeAll(keepingCapacity: true)
+    }
+
+    private func stopCapture() {
+        captureActivation.withLockUnchecked { $0 = nil }
+        engine.inputNode.removeTap(onBus: 0)
     }
 
     /// Opens one authenticated packet from Android and queues its audio on the main thread.
