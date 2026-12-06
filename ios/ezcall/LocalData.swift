@@ -550,7 +550,7 @@ enum LocalVault {
         query.merging([kSecAttrAccount as String: "pending-sms"]) { _, new in new }
     }
 
-    static func loadPairing(canInitialize: Bool) throws -> PairingRecord? {
+    @MainActor static func loadPairing(canInitialize: Bool) throws -> PairingRecord? {
         let marker = try directory().appendingPathComponent("installed")
         do {
             _ = try Data(contentsOf: marker)
