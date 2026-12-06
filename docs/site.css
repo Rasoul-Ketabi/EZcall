@@ -356,11 +356,11 @@ html:has(.guide-dialog[open]) { overflow: hidden; }
   .platform { grid-row: span 3; grid-template-rows: subgrid; }
 }
 
-.faq { padding-block: clamp(2.9rem, 6vw, 4.5rem); }
-.faq h2 { margin-block-end: clamp(1.4rem, 3vw, 2.1rem); }
-.faq-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: clamp(.85rem, 2vw, 1.5rem); }
+.faq-gateway { border-block: 1px solid var(--line); background: var(--wash); }
+.faq-gateway .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding-block: 1.35rem; }
+.faq-gateway p { margin-block-start: .3rem; color: var(--muted); }
+.faq-gateway h2 { font-size: clamp(1.2rem, 2vw, 1.5rem); }
 .faq-list { padding: .7rem clamp(.7rem, 2vw, 1.35rem); border-radius: var(--radius); background: var(--wash); }
-.faq-list h3 { display: flex; align-items: center; gap: .65rem; padding: .4rem .55rem .85rem; font-size: clamp(1rem, 2vw, 1.12rem); }
 .faq-topic { display: grid; flex: none; place-items: center; width: 2.45rem; aspect-ratio: 1; border-radius: .72rem; background: var(--soft-blue); color: var(--primary); }
 .faq-list details { border-block-start: 1px solid var(--line); }
 .faq-list summary {
@@ -377,9 +377,6 @@ html:has(.guide-dialog[open]) { overflow: hidden; }
   transition: color .18s ease, background-color .18s ease;
 }
 .faq-list summary::-webkit-details-marker { display: none; }
-.faq-toggle { display: grid; place-items: center; width: 1.85rem; aspect-ratio: 1; border-radius: .6rem; background: var(--soft-blue); color: var(--primary); }
-.faq-toggle .icon { width: 1rem; height: 1rem; transition: rotate .18s ease; }
-.faq-list details[open] .faq-toggle .icon { rotate: 180deg; }
 .faq-list summary:hover, .faq-list details[open] { color: var(--primary); background: var(--white); }
 .faq-list summary:focus-visible { outline-offset: -3px; }
 .faq-list p { padding: .15rem clamp(.65rem, 2vw, 1.3rem) 1rem; color: var(--muted); max-inline-size: 72ch; text-wrap: pretty; }
@@ -528,7 +525,7 @@ html:has(.guide-dialog[open]) { overflow: hidden; }
   .wrap { width: calc(100% - 2rem); }
   .header { grid-template-columns: minmax(0, 1fr) auto; min-height: auto; gap: .39rem .55rem; padding-block: .45rem .4rem; }
   .header nav { grid-column: 1 / -1; grid-row: 2; max-width: 100%; justify-content: center; flex-wrap: wrap; font-size: .88rem; }
-  .feature-grid, .steps, .faq-groups { grid-template-columns: 1fr; }
+  .feature-grid, .steps { grid-template-columns: 1fr; }
   .project-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .feature-card { grid-area: auto; grid-template: auto / minmax(0, 1fr) minmax(0, .45fr); min-height: 9.5rem; }
   .feature-call img { grid-row: auto; width: min(100%, 9.4rem); }
@@ -578,7 +575,7 @@ html:has(.guide-dialog[open]) { overflow: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .button, .feature-card img, summary, .guide-card, .guide-arrow, .platform-action, .faq-toggle .icon { transition: none; }
+  .button, .feature-card img, summary, .guide-card, .guide-arrow, .platform-action { transition: none; }
   .button:active, .feature-card:hover img, .guide-card:active { transform: none; }
   .guide-card:hover .guide-arrow { translate: none; }
 }

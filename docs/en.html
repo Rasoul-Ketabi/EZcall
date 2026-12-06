@@ -17,7 +17,7 @@
 <title>ezcall | Android calls and SMS on a second phone</title>
 <link href="assets/ezcall-app-icon.svg" rel="icon" sizes="any" type="image/svg+xml"/>
 <link href="assets/ezcall-app-icon.png?v=vector" rel="apple-touch-icon"/>
-<link href="site.css?v=20261205.3" rel="stylesheet"/>
+<link href="site.css?v=20261206" rel="stylesheet"/>
 <script src="landing.js" defer></script>
 </head>
 <body id="top">
@@ -33,7 +33,7 @@
 <a href="#how">Setup</a>
 <a href="guide-en.html">Guide</a>
 <a href="#support">Support</a>
-<a href="#faq">FAQ</a>
+<a href="faq-en.html">FAQ</a>
 </nav>
 <div class="header-actions">
   <a class="header-action" href="index.html" hreflang="fa" lang="fa"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><line x1="2" y1="8" x2="14" y2="8"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></svg>فارسی</a>
@@ -261,52 +261,15 @@
     </article>
   </div>
 </section>
-<section class="faq-band" id="faq" aria-labelledby="faq-title">
-  <div class="faq wrap">
-    <h2 id="faq-title">Frequently asked questions</h2>
-    <div class="faq-groups">
-      <div class="faq-list">
-      <h3><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>Devices and connection</h3>
-      <details>
-      <summary>Which phones can send and receive?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>Use Android 8+ with BLE peripheral advertising as the Sender. Relayed SIM call audio requires Android 13+ and supported hardware. Use an iPhone with iOS 16+ or a second Android phone with Android 10+ as the receiver.</p>
-      </details>
-      <details>
-      <summary>How do I connect the phones?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>Enable Bluetooth, open the pairing QR on the Sender and scan it inside the receiver. Run Test connection on the receiver. <a href="#how">Pairing steps</a> · <a href="#wireless-debugging">Wireless debugging guide</a></p>
-      </details>
-      <details>
-      <summary>Do I need internet or Wi-Fi?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>Pairing and data relay use Bluetooth and require no internet connection or account. Call audio can also travel over the same Wi-Fi network or the Sender’s hotspot without using internet data. See all <a href="#audio-guides">call-audio setup methods</a>.</p>
-      </details>
-      <details>
-      <summary>What happens outside Bluetooth range?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>The relay tries to reconnect when the phones are nearby again. Call alerts require a live connection while the phone rings. You can sync recent SMS after reconnecting.</p>
-      </details>
+<section class="faq-gateway" id="faq" aria-labelledby="faq-title">
+      <div class="wrap">
+        <div>
+          <h2 id="faq-title">Frequently asked questions</h2>
+          <p>Search for answers about installation, pairing, call audio and SMS.</p>
+        </div>
+        <a class="button secondary" href="faq-en.html">Open the FAQ</a>
       </div>
-      <div class="faq-list">
-      <h3><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg></span>Calls, texts and privacy</h3>
-      <details>
-      <summary>Does the receiving phone need a SIM?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>Only the Android Sender needs an active SIM for carrier calls and texts.</p>
-      </details>
-      <details>
-      <summary>Can I use incoming and outgoing calls and SMS on the same phone?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>Yes. You can use all four features on the same iPhone or Android receiver. With Call control enabled on the Sender, you can answer or decline incoming calls and make outgoing calls. Read incoming SMS in ezcall and enable Send SMS on the Sender to send texts.</p>
-      <p>For audio on the receiver, complete the <a href="#audio-guides">call-audio setup</a>. Two-way audio depends on the Android handset. In listen-only mode, speak into the Sender.</p>
-      </details>
-      <details>
-      <summary>How are calls and messages protected?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>The pairing QR authenticates the devices. Every session uses fresh keys and AES-256-GCM encryption. Show the QR only to a phone you trust.</p>
-      </details>
-      <details>
-      <summary>Can I transfer files?<span class="faq-toggle"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#chevron-down"/></svg></span></summary>
-      <p>ezcall supports calls, SMS and contact sync. File transfer is outside its supported features.</p>
-      </details>
-      </div>
-    </div>
-  </div>
-</section>
+    </section>
 <section class="supporters wrap" id="supporters" aria-labelledby="supporters-title">
   <h2 id="supporters-title">EZcall supporters</h2>
   <ul class="supporters-list" role="list" lang="fa" dir="rtl">
@@ -367,7 +330,7 @@
 <a href="#download">Download</a>
 <a href="#opensource">Source code</a>
 <a href="#support">Support</a>
-<a href="#faq">FAQ</a>
+<a href="faq-en.html">FAQ</a>
 </nav>
 <div class="footer-socials">
   <a class="footer-channel" href="https://t.me/ezcallapp">
