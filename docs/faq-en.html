@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, calls, audio, SMS and settings on Android and iPhone.">
+  <meta name="theme-color" content="#f5f8fd">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="EZcall frequently asked questions">
+  <meta property="og:description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, calls, audio, SMS and settings on Android and iPhone.">
+  <meta property="og:url" content="https://ehsatn.github.io/EZcall/faq-en.html">
+  <meta property="og:image" content="https://ehsatn.github.io/EZcall/assets/ezcall-app-icon.png">
+  <link rel="canonical" href="https://ehsatn.github.io/EZcall/faq-en.html">
+  <link rel="alternate" hreflang="fa" href="https://ehsatn.github.io/EZcall/FAQ.html">
+  <link rel="alternate" hreflang="en" href="https://ehsatn.github.io/EZcall/faq-en.html">
+  <title>EZcall frequently asked questions</title>
+  <link rel="icon" href="assets/ezcall-app-icon.svg" type="image/svg+xml" sizes="any">
+  <link rel="stylesheet" href="site.css?v=20261206">
+  <link rel="stylesheet" href="faq.css">
+  <script src="faq.js" defer></script>
+</head>
+<body class="faq-page" id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="header wrap">
+      <a class="brand" href="en.html"><img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>EZcall</span></a>
+      <nav aria-label="Main navigation">
+        <a href="en.html">Home</a>
+        <a href="guide-en.html">Illustrated guide</a>
+      </nav>
+      <div class="header-actions">
+        <a class="header-action" lang="fa" hreflang="fa" href="FAQ.html">فارسی</a>
+        <a class="header-action header-download" href="en.html#download">Download</a>
+      </div>
+    </div>
+  </header>
+  <main id="main" tabindex="-1">
+    <div class="faq-hero">
+      <div class="wrap">
+        <h1>EZcall frequently asked questions</h1>
+        <p>Answers for setup, Bluetooth pairing, calls and texts on Android and iPhone.</p>
+        <form class="faq-search" role="search" hidden>
+          <label for="faq-query">Search questions</label>
+          <div class="faq-search-box">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="faq-query" type="search" dir="auto" placeholder="Try “no audio”, “QR code” or “SIM”" autocomplete="off" maxlength="160" enterkeyhint="search">
+            <button type="button" aria-label="Clear search" hidden><span aria-hidden="true">×</span></button>
+          </div>
+          <p id="faq-status" role="status" data-results="Results: {count}"></p>
+        </form>
+      </div>
+    </div>
+    <div class="faq-layout wrap">
+      <aside class="faq-sidebar" aria-labelledby="topics-title">
+        <h2 id="topics-title">Browse by topic</h2>
+        <nav class="faq-topics" aria-labelledby="topics-title">
+          <a href="#install"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Installation & compatibility</a>
+          <a href="#connection"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg>Pairing & connection</a>
+          <a href="#calls"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>Calls & SIM</a>
+          <a href="#audio"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>Audio & microphone</a>
+          <a href="#messaging"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg>SMS & contacts</a>
+          <a href="#apple"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg>iPhone & iPad features</a>
+          <a href="#network"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg>Internet & Phone Tools</a>
+          <a href="#privacy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg>Privacy & support</a>
+        </nav>
+      </aside>
+      <div class="faq-content">
+        <div class="faq-empty" id="faq-empty" hidden>
+          <h2>No matching questions</h2>
+          <p>Try a shorter phrase or the name of a setting.</p>
+          <button type="button" class="button secondary">Show all questions</button>
+        </div>
+        <div id="questions">
+        <section class="faq-list" id="install" aria-labelledby="install-title">
+          <h2 id="install-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg></span>Installation & compatibility</h2>
+          <details id="roles" data-keywords="Sender Receiver نصب دانلود فرستنده گیرنده">
+            <summary>How does EZcall work, and what do I install on each phone?</summary>
+            <div class="faq-answer">
+              <p>Install <strong>Android Sender</strong> on the Android phone with the active SIM. Install <strong>Android Receiver</strong> or EasyCall for iPhone on the second device. After pairing you can use the Sender’s line for calls and SMS and view shared contacts. <a href="en.html#download">Download the apps</a></p>
+              <a class="faq-link" href="#roles">Link to this answer</a>
+            </div>
+          </details>
+          <details id="compatibility" data-keywords="Android iOS 8 10 11 12 13 16 17 حداقل سازگاری گوشی قدیمی نصب ios">
+            <summary>What Android or iOS version do I need?</summary>
+            <div class="faq-answer">
+              <p>The current build targets start at <strong>Android 8</strong> for Sender, <strong>Android 10</strong> for Receiver and <strong>iOS/iPadOS 16</strong> for the Apple app. The Sender needs Bluetooth Low Energy (BLE) peripheral advertising. Relayed SIM call audio additionally needs <strong>Android 13 or later</strong> and compatible hardware. If TestFlight specifies a higher requirement for the distributed build, use that requirement.</p>
+              <a class="faq-link" href="#compatibility">Link to this answer</a>
+            </div>
+          </details>
+          <details id="iphone-sender" data-keywords="iPhone iPad reverse role آیپد آيفون ايفون اپل تبلت مک ویندوز">
+            <summary>Can iPhone act as Sender? What about iPad?</summary>
+            <div class="faq-answer">
+              <p>The active line must be on an Android running Sender. iPhone and iPad can act as receivers. On iPad, the app uses a sidebar or tabs depending on the window width.</p>
+              <a class="faq-link" href="#iphone-sender">Link to this answer</a>
+            </div>
+          </details>
+          <details id="receiver-sim" data-keywords="SIM eSIM سیمکارت بدون رجیستری اپل آیدی اینترنت رایگان اکانت">
+            <summary>Does the receiver need a SIM or an EZcall account?</summary>
+            <div class="faq-answer">
+              <p>The receiver needs no SIM or EZcall account for local pairing. Calls and texts use the Sender’s active line and its carrier charges may apply. TestFlight installation has Apple’s account requirements.</p>
+              <a class="faq-link" href="#receiver-sim">Link to this answer</a>
+            </div>
+          </details>
+          <details id="install-apk" data-keywords="App not installed parse error package invalid APK عدم نصب نرم افزار فرستنده تجزیه بسته نصب نشد">
+            <summary>Why won’t the APK install?</summary>
+            <div class="faq-answer">
+              <p>Check that you have the correct role and a compatible Android version. Download the signed APK from the <a href="en.html#download">download page</a> again and open it on that Android. If Android asks, temporarily allow installs from that browser or file manager. An older version or different signing certificate can block an update. Uninstalling the current app may erase its local data and pairing.</p>
+              <a class="faq-link" href="#install-apk">Link to this answer</a>
+            </div>
+          </details>
+          <details id="update-android" data-keywords="update upgrade github release sha256 بروزرسانی آپدیت دانلود نسخه جدید">
+            <summary>How do I update Sender or Receiver?</summary>
+            <div class="faq-answer">
+              <p>Use <strong>Settings → Check for app updates</strong> or get the signed APK for the same role from the <a href="https://github.com/ehsatn/EZcall/releases/latest">latest GitHub release</a>. If you are coming from Sender 0.1.8, newer builds install alongside it. Set up pairing and sharing again in the new app, along with call audio if you use it.</p>
+              <a class="faq-link" href="#update-android">Link to this answer</a>
+            </div>
+          </details>
+          <details id="testflight" data-keywords="TestFlight تست فلایت تست‌فلایت اپ استور IPA beta iphone update">
+            <summary>How do I install or update EZcall on iPhone?</summary>
+            <div class="faq-answer">
+              <p>Get TestFlight from the App Store, open the <a href="https://testflight.apple.com/join/gRnJCZ5E">EasyCall invitation</a> on that iPhone, and tap <strong>Install</strong> or <strong>Update</strong> in TestFlight. The iOS and Android apps have separate version numbers. The GitHub IPA requires signing and Apple provisioning.</p>
+              <a class="faq-link" href="#testflight">Link to this answer</a>
+            </div>
+          </details>
+          <details id="testflight-expired" data-keywords="expired full not accepting required update تست فلایت ظرفیت آپدیت اجباری بیلد منقضی">
+            <summary>What if TestFlight says the build expired or the beta is full?</summary>
+            <div class="faq-answer">
+              <p>A TestFlight build is available for testing for up to 90 days. Open TestFlight and look for a newer build. If the beta is full or no build is available to you, check for release announcements in the <a href="https://t.me/ezcallapp">EZcall channel</a>. <a href="https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/">Apple’s TestFlight guide</a></p>
+              <a class="faq-link" href="#testflight-expired">Link to this answer</a>
+            </div>
+          </details>
+          <details id="root" data-keywords="root jailbreak shizuku روت جیلبریک usb">
+            <summary>Do I need to root or jailbreak either device?</summary>
+            <div class="faq-answer">
+              <p>Pairing, SMS, contacts and call controls work without root or jailbreak. Relayed audio needs separate setup on the Sender. Setup options without root include <strong>Wireless debugging, Shizuku and USB</strong>. <a href="guide-en.html#audio">Call audio setup guide</a></p>
+              <a class="faq-link" href="#root">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="connection" aria-labelledby="connection-title">
+          <h2 id="connection-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>Pairing & connection</h2>
+          <details id="pair" data-keywords="QR code pair connect scan کیو آر کد qr وصل شدن">
+            <summary>How do I pair the two phones with a QR code?</summary>
+            <div class="faq-answer">
+              <p>Turn on Bluetooth and put the phones close together. On the Sender choose <strong>Connection → Start pairing / Show QR code</strong>. Use <strong>Scan QR code</strong> in the receiver app. Allow camera access and Bluetooth or Nearby devices, and keep both apps open until pairing finishes. <a href="guide-en.html#pairing">Illustrated pairing guide</a></p>
+              <a class="faq-link" href="#pair">Link to this answer</a>
+            </div>
+          </details>
+          <details id="qr-fails" data-keywords="QR camera expired invalid کد منقضی ناخوانا مجوز دوربین اسکن نسخه عکس">
+            <summary>Why won’t the camera scan the QR code?</summary>
+            <div class="faq-answer">
+              <p>A pairing code lasts about two minutes. Open a fresh code on the Sender, raise its screen brightness and scan from inside Receiver. If iPhone’s live scanner is unavailable, use the image picker on the pairing screen and delete the saved QR after pairing.</p>
+              <a class="faq-link" href="#qr-fails">Link to this answer</a>
+            </div>
+          </details>
+          <details id="not-connected" data-keywords="bluetooth test connection timeout reconnect handshake آیفون گیر کرده وصل نمیشه ارتباط قطع auth">
+            <summary>What if the QR scans but pairing stalls at Securing the link?</summary>
+            <div class="faq-answer">
+              <ol><li>Check the relay and <strong>Nearby devices</strong> permission on the Sender, and <strong>Bluetooth</strong> or <strong>Nearby devices</strong> permission on the receiver.</li><li>Keep the phones close with both apps open and try <strong>Reconnect</strong> or <strong>Test Connection</strong>.</li><li>If pairing never finished, use a fresh QR. For a saved connection, check <a href="#forget">what forgetting a device does to local data</a> first.</li></ol>
+              <a class="faq-link" href="#not-connected">Link to this answer</a>
+            </div>
+          </details>
+          <details id="test-link" data-keywords="ping Test Connection Connected آزمایش تست اتصال وضعیت وصل">
+            <summary>How can I check whether the phones are connected?</summary>
+            <div class="faq-answer">
+              <p>On iPhone, go to <strong>Settings → Android → Test Connection</strong>. On Android Receiver, find <strong>Test Connection</strong> in connection settings. If it passes but one feature fails, check that feature under Sender <strong>Sharing</strong> and review the system permissions on both phones.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/settings.jpg" width="520" height="800" loading="lazy" decoding="async" alt="EasyCall settings on iPhone, with the connected Android row">
+                <figcaption>EasyCall settings on iPhone, with the connected Android row</figcaption>
+              </figure>
+              <a class="faq-link" href="#test-link">Link to this answer</a>
+            </div>
+          </details>
+          <details id="range" data-keywords="برد مسافت قطع فاصله راه دور اینترنت خانه cloud remote range">
+            <summary>What is the Bluetooth range? Can I use it from another city?</summary>
+            <div class="faq-answer">
+              <p>The local relay needs both phones within Bluetooth range. Walls, distance and wireless interference affect the range. The phones try to reconnect when they’re close again. Outside Bluetooth range, live call and SMS relay may be unavailable. An active SIM call can continue on the Sender.</p>
+              <a class="faq-link" href="#range">Link to this answer</a>
+            </div>
+          </details>
+          <details id="internet-required" data-keywords="offline no internet wifi vpn آفلاین بدون نت فیلترشکن">
+            <summary>Do pairing and relay need internet, Wi-Fi or a VPN?</summary>
+            <div class="faq-answer">
+              <p>Pairing, call controls and local sync work over Bluetooth. Wi-Fi can be used for some <a href="#audio-setup">audio setup methods</a> and the optional local audio path. Downloads and updates need internet. SIM calls and texts still depend on the Sender’s carrier service.</p>
+              <a class="faq-link" href="#internet-required">Link to this answer</a>
+            </div>
+          </details>
+          <details id="background" data-keywords="lock screen focus iphone background اندروید پس زمینه صفحه خاموش شیائومی پوکو ردمی اوتواستارت باتری باتری‌سیور نوتیفیکیشن">
+            <summary>Why do calls or texts stop arriving when the screen is off?</summary>
+            <div class="faq-answer">
+              <p>On the Sender, open <strong>Allow relay with screen off</strong> and remove battery restrictions for EZcall. On Xiaomi, Redmi and POCO, enable <strong>Autostart</strong> and select <strong>No restrictions</strong> if available. On the receiver, check notifications and Focus or Do Not Disturb. Reopen EZcall and test the connection after an Android Force stop or swiping it away on iPhone. <a href="guide-en.html#sender">Illustrated background guide</a></p>
+              <figure class="faq-figure">
+                <img src="assets/guide/background.webp" width="392" height="530" loading="lazy" decoding="async" alt="Sender settings to keep the relay running with the screen off">
+                <figcaption>Sender settings to keep the relay running with the screen off</figcaption>
+              </figure>
+              <a class="faq-link" href="#background">Link to this answer</a>
+            </div>
+          </details>
+          <details id="reboot" data-keywords="restart reboot راه اندازی مجدد آپدیت بلوتوث جفت سازی مجدد">
+            <summary>Do I need to pair again after a reboot or update?</summary>
+            <div class="faq-answer">
+              <p>Unlock both phones, open EZcall and run <strong>Test Connection</strong>. A saved pairing usually does not need a new QR. The Sender’s audio component is separate. If audio is unavailable, open <strong>Audio</strong> and restart it using the setup method you chose before.</p>
+              <a class="faq-link" href="#reboot">Link to this answer</a>
+            </div>
+          </details>
+          <details id="multiple" data-keywords="multiple devices max eight 8 ۸ چند دستگاه همزمان">
+            <summary>How many receivers can I pair with one Sender?</summary>
+            <div class="faq-answer">
+              <p>A Sender can store up to <strong>eight pairings</strong>. Manage each receiver under <strong>Connection</strong>. Open a fresh QR to add another device. If the list is full, forget a receiver you no longer use.</p>
+              <a class="faq-link" href="#multiple">Link to this answer</a>
+            </div>
+          </details>
+          <details id="permissions" data-keywords="permission bluetooth nearby camera microphone local network location دسترسی مجوز لوکیشن مکان">
+            <summary>Which permissions does EZcall need?</summary>
+            <div class="faq-answer">
+              <p>Pairing needs Bluetooth or Nearby devices. QR scanning needs Camera. Older Android versions may use Location settings for Bluetooth scanning. Allow Notifications for call and text alerts, Microphone for two-way audio and iPhone Local Network for Wi-Fi audio. On Sender, grant phone, SMS or contacts access for the features you turn on.</p>
+              <a class="faq-link" href="#permissions">Link to this answer</a>
+            </div>
+          </details>
+          <details id="airplane" data-keywords="airplane mode flight mode no service حالت پرواز سیم آنتن">
+            <summary>Do calls and SMS work in airplane mode with Bluetooth on?</summary>
+            <div class="faq-answer">
+              <p>On the receiver, local pairing can work if Bluetooth is on. On the Sender, ordinary calls and SMS fail if airplane mode disables SIM service. Check the line in the Sender’s own Phone or Messages app first.</p>
+              <a class="faq-link" href="#airplane">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="calls" aria-labelledby="calls-title">
+          <h2 id="calls-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>Calls & SIM</h2>
+          <details id="no-ring" data-keywords="incoming missed call alert no ring قفل زنگ نمیخوره تماس ورودی نیومد">
+            <summary>Why does the Sender ring but the receiver stays silent?</summary>
+            <div class="faq-answer">
+              <p>Make a test call and check that Android itself rings. In Sender <strong>Sharing</strong>, enable <strong>Call alerts</strong> and <strong>Call control</strong> for the answering screen. Check receiver notifications and Focus or Do Not Disturb. If it only works with the app open, see <a href="#background">background delivery</a>.</p>
+              <a class="faq-link" href="#no-ring">Link to this answer</a>
+            </div>
+          </details>
+          <details id="caller-id" data-keywords="caller id unknown private number ناشناس شماره تماس لاگ">
+            <summary>Why is the caller’s name or number missing?</summary>
+            <div class="faq-answer">
+              <p>Check <strong>Call alerts</strong>, <strong>Caller number</strong> and the requested permissions on Sender. If the number appears but the name does not, check contact sharing and sync. Hidden caller IDs or numbers Android does not expose may appear as unknown.</p>
+              <a class="faq-link" href="#caller-id">Link to this answer</a>
+            </div>
+          </details>
+          <details id="answer" data-keywords="answer decline end call callkit رد تماس قطع پاسخ دکمه">
+            <summary>How do I answer or decline from the receiver?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>Call control</strong> on the Sender. Use the iOS call screen or Android Receiver’s call screen or calling account. Answer, decline and end affect the Sender’s SIM call. To hear the call on Receiver, <a href="#audio-setup">set up call audio separately</a>.</p>
+              <a class="faq-link" href="#answer">Link to this answer</a>
+            </div>
+          </details>
+          <details id="outgoing" data-keywords="dial keypad شماره گیری تماس خروجی زنگ زدن call control">
+            <summary>How do I place a call, and why won’t it dial?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>Call control</strong> on Sender. Use <strong>Keypad</strong> or the phone button next to a contact or recent call on the receiver. If dialing fails, check the link, selected SIM and signal, then try the same number directly on the Sender. Hold zero for <bdi>+</bdi> when dialing an international number.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/keypad.jpg" width="520" height="1059" loading="lazy" decoding="async" alt="The EasyCall keypad on iPhone with a SIM picker">
+                <figcaption>The EasyCall keypad on iPhone with a SIM picker</figcaption>
+              </figure>
+              <a class="faq-link" href="#outgoing">Link to this answer</a>
+            </div>
+          </details>
+          <details id="dual-sim" data-keywords="dual sim sim selector eSIM two SIMs دو سیم کارت سیمکارت ۱ ۲">
+            <summary>How do I choose SIM 1 or SIM 2?</summary>
+            <div class="faq-answer">
+              <p>Go to <strong>Sender Sharing → Default SIM</strong>. <strong>Android default</strong> follows Android’s system settings for calls and texts. On the receiver, tap the SIM label on the keypad or message composer if it is available to pick a line for that call or text. <a href="guide-en.html#sender">Illustrated SIM guide</a></p>
+              <a class="faq-link" href="#dual-sim">Link to this answer</a>
+            </div>
+          </details>
+          <details id="sim-unavailable" data-keywords="SIM_UNAVAILABLE emui huawei هواوی دو سیم خط انتخاب در دسترس نیست">
+            <summary>What if the SIM picker is empty or shows SIM unavailable?</summary>
+            <div class="faq-answer">
+              <p>Check that each line is active and review Android’s system defaults for calls and texts. Test the desired line directly on the Sender. If the device does not report its lines to the receiver, use <strong>Android default</strong> and set a fixed line in Android settings. Report the model and OS version if the issue persists.</p>
+              <a class="faq-link" href="#sim-unavailable">Link to this answer</a>
+            </div>
+          </details>
+          <details id="phone-account" data-keywords="Phone account telecom native full screen اندروید حساب تماس صفحه قفل">
+            <summary>How do I use EZcall with the Android Phone app?</summary>
+            <div class="faq-answer">
+              <p>In Android Receiver, open <strong>Settings → Calls in the Phone app</strong> and enable the <strong>ezcall Receiver</strong> calling account. Select that account when dialing in Phone. If it is unavailable, use EZcall’s own call screen. On Android 14 or later, also check <strong>Allow calls on the lock screen</strong> for EZcall’s call screen.</p>
+              <a class="faq-link" href="#phone-account">Link to this answer</a>
+            </div>
+          </details>
+          <details id="call-history" data-keywords="call log history missed blocked rejected سابقه لاگ تاریخچه تماس بی پاسخ مسدود">
+            <summary>Why is a call missing from history?</summary>
+            <div class="faq-answer">
+              <p>Check call history sharing and permission on Sender, then sync on Receiver. EZcall imports recent history. Calls during a disconnect and entries Android does not expose may be missing. Check the Sender’s Phone app for its full log.</p>
+              <a class="faq-link" href="#call-history">Link to this answer</a>
+            </div>
+          </details>
+          <details id="emergency" data-keywords="emergency sos no signal تماس اضطراری اورژانس آنتن شبکه">
+            <summary>Which phone should I use for an emergency call or weak reception?</summary>
+            <div class="faq-answer">
+              <p>Use the native Phone app on a device with working service for emergency calls. EZcall calls depend on the link between the two devices and the Sender’s SIM service. If the Sender itself cannot make a regular call, check signal and line status there.</p>
+              <a class="faq-link" href="#emergency">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="audio" aria-labelledby="audio-title">
+          <h2 id="audio-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>Audio & microphone</h2>
+          <details id="audio-setup" data-keywords="audio setup call audio شیزوکو shizuku wireless debugging adb usb راه اندازی تنظیم صدا">
+            <summary>How do I set up relayed call audio?</summary>
+            <div class="faq-answer">
+              <p>On a compatible Android 13+ Sender, open <strong>Settings → Call audio → Audio setup methods</strong>. Follow one of <strong>Wireless debugging, Shizuku or USB</strong>. Once audio is ready, run a simulated test and a real call. Grant the receiver microphone access for two-way audio. <a href="guide-en.html#audio">Illustrated setup for each method</a></p>
+              <figure class="faq-figure">
+                <img src="assets/guide/audio.webp" width="392" height="850" loading="lazy" decoding="async" alt="Call audio setup methods on the Sender">
+                <figcaption>Call audio setup methods on the Sender</figcaption>
+              </figure>
+              <a class="faq-link" href="#audio-setup">Link to this answer</a>
+            </div>
+          </details>
+          <details id="silent" data-keywords="no audio silent can't hear صدای تماس نمیاد صدای طرف مقابل قطع بی صدا">
+            <summary>The call connects but I hear nothing on the receiver. What should I check?</summary>
+            <div class="faq-answer">
+              <p>Check the Sender’s <strong>Audio</strong> tab. On the receiver, check the selected output (earpiece, speaker or headset) and call volume. Run the <a href="#audio-test">simulated audio test</a>, then a real call. To continue the current call on Android, tap <strong>Use audio on this phone</strong> on the Sender.</p>
+              <a class="faq-link" href="#silent">Link to this answer</a>
+            </div>
+          </details>
+          <details id="microphone" data-keywords="one way mic mute microphone قطع میکرفون یک طرفه صدای من نمیاد صدا نمیره">
+            <summary>I hear the caller but they can’t hear me. What should I do?</summary>
+            <div class="faq-answer">
+              <p>Check EZcall’s microphone permission and the in-call <strong>Mute</strong> switch. If you use a headset, test once with the phone’s microphone. In <strong>Listen only</strong> mode, the receiver microphone is not relayed. Use the Sender’s microphone or run a <a href="#audio-test">real call test</a> and try the recommended audio mode.</p>
+              <a class="faq-link" href="#microphone">Link to this answer</a>
+            </div>
+          </details>
+          <details id="audio-test" data-keywords="test call audio loopback beep normal redirect automatic تست صدا بوق اکو">
+            <summary>What is the difference between simulated audio and a real call test?</summary>
+            <div class="faq-answer">
+              <p>On Sender, tap <strong>Audio → Start test</strong>. For the simulated test, answer on Receiver, listen for beeps and speak to test the microphone loopback. This uses no SIM call. For the real test, use a third phone and verify what both ends hear. If simulation passes but real calls fail, use the result of the real test and its <strong>Normal</strong> or <strong>Redirect</strong> recommendation.</p>
+              <a class="faq-link" href="#audio-test">Link to this answer</a>
+            </div>
+          </details>
+          <details id="wireless-debugging" data-keywords="wireless debugging adb pairing port connection port اشکال زدایی بی سیم وایرلس پورت شش رقمی">
+            <summary>Wireless debugging won’t connect. Which port should I use?</summary>
+            <div class="faq-answer">
+              <p>Connect the Sender to Wi-Fi. Keep <strong>Pair device with pairing code</strong> open and enter its six digits in the EZcall notification on that phone. If discovery fails, use the port from that dialog for <strong>pairing</strong>. To <strong>connect after pairing</strong>, use the port from the main Wireless debugging screen under <strong>Enter connection port</strong>. The two ports can differ. <a href="guide-en.html#audio">Illustrated steps</a></p>
+              <a class="faq-link" href="#wireless-debugging">Link to this answer</a>
+            </div>
+          </details>
+          <details id="shizuku" data-keywords="Shizuku stopped restart reboot شیژوکو شیزوکو بعد از خاموش شدن مجوز">
+            <summary>Why does Shizuku audio stop after restarting Android?</summary>
+            <div class="faq-answer">
+              <p>Open Shizuku on Sender and tap <strong>Start</strong> again if it is stopped. In EZcall select <strong>Restart with Shizuku</strong> and check readiness in the <strong>Audio</strong> tab. Review and approve the prompt on that Sender if required. <a href="https://shizuku.rikka.app/guide/setup/">Official Shizuku guide</a></p>
+              <a class="faq-link" href="#shizuku">Link to this answer</a>
+            </div>
+          </details>
+          <details id="audio-usb" data-keywords="USB adb unauthorized no devices cable کامپیوتر رایانه کابل">
+            <summary>What if my computer cannot see the Sender during USB setup?</summary>
+            <div class="faq-answer">
+              <p>Use a data-capable cable, unlock the Sender and approve <strong>USB debugging</strong> only on a trusted computer. Install Google’s <strong>Platform-Tools</strong> and run the command shown in EZcall on the Sender. You can unplug once audio is ready. Repeat setup if the audio component stops after a restart. <a href="guide-en.html#audio">USB setup guide</a></p>
+              <a class="faq-link" href="#audio-usb">Link to this answer</a>
+            </div>
+          </details>
+          <details id="wifi-audio" data-keywords="LAN local network wifi wi fi وایفای وای‌فای تاخیر fallback bluetooth">
+            <summary>How does Wi-Fi call audio work, and why does it switch to Bluetooth?</summary>
+            <div class="faq-answer">
+              <p>Connect both phones to the same Wi-Fi or join the Sender’s hotspot from the receiver. Allow <strong>Local Network</strong> on iPhone. Some guest networks isolate devices. If the local audio path is unavailable, audio can fall back to Bluetooth. Call controls continue over Bluetooth. <a href="guide-en.html#audio">Audio path guide</a></p>
+              <a class="faq-link" href="#wifi-audio">Link to this answer</a>
+            </div>
+          </details>
+          <details id="audio-breakup" data-keywords="lag echo delay break-up Bluetooth قطع و وصل تاخیر اکو خش خش">
+            <summary>What if audio is choppy, echoed or drops during a call?</summary>
+            <div class="faq-answer">
+              <p>Move the phones closer and test once without a headset. Try the <a href="#wifi-audio">Wi-Fi audio path</a> on a stable local network. If audio does not recover, tap <strong>Use audio on this phone</strong> on Sender and continue there. For recurring issues, include the simulated and real call test results in your report.</p>
+              <a class="faq-link" href="#audio-breakup">Link to this answer</a>
+            </div>
+          </details>
+          <details id="handoff" data-keywords="handoff answered elsewhere use audio on this phone انتقال بازگشت صدا پاسخ فرستنده">
+            <summary>How do I keep or bring call audio back to the Sender?</summary>
+            <div class="faq-answer">
+              <p>If you answer on the Sender, you can continue the call there. For a relayed call, use <strong>Use audio on this phone</strong> in the Sender’s relay notification or on the floating button if enabled. This changes the audio route while the SIM call continues.</p>
+              <a class="faq-link" href="#handoff">Link to this answer</a>
+            </div>
+          </details>
+          <details id="compat-audio" data-keywords="poco x6 redmi xiaomi huawei vivo compatibility سازگاری اندروید ۱۶ پوکو شیائومی هواوی ویوو">
+            <summary>Is two-way audio guaranteed on POCO, Xiaomi, Huawei or vivo?</summary>
+            <div class="faq-answer">
+              <p>Audio support depends on the device model, audio hardware, Android version and settings. The Android version alone cannot guarantee it. <a href="#audio-test">Run a real call test</a> and try the suggested audio mode. If only playback works, use the Sender or its microphone for the conversation.</p>
+              <a class="faq-link" href="#compat-audio">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="messaging" aria-labelledby="messaging-title">
+          <h2 id="messaging-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg></span>SMS & contacts</h2>
+          <details id="receive-sms" data-keywords="sms text message missing receive نمیاد دریافت پیام اس ام اس">
+            <summary>Why aren’t Android SMS messages showing up?</summary>
+            <div class="faq-answer">
+              <p>First check that the text arrived in the Sender’s own messaging app. Then check SMS sharing and SMS permission under Sender <strong>Sharing</strong>. Open <strong>Messages</strong> in the receiver and sync. If the text appears in the app but no alert arrives, check EZcall notifications in the receiver’s system settings.</p>
+              <a class="faq-link" href="#receive-sms">Link to this answer</a>
+            </div>
+          </details>
+          <details id="send-sms" data-keywords="Send SMS New Message compose reply پیام جدید پاسخ ارسال اس ام اس">
+            <summary>How do I send or reply to an SMS?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>Send SMS</strong> on the Sender. In Receiver <strong>Messages</strong>, open a conversation or compose a new one and select a number or contact. The SMS uses the Sender’s SIM. On iPhone, the message button in <strong>Calls</strong> also opens Messages.</p>
+              <a class="faq-link" href="#send-sms">Link to this answer</a>
+            </div>
+          </details>
+          <details id="send-fails" data-keywords="not sent failed sending not delivered retry ارسال نشد عدم تحویل پیامک نمیفرسته">
+            <summary>What if an SMS is stuck on Sending or says Not Delivered?</summary>
+            <div class="faq-answer">
+              <p>Check the link, the <strong>Send SMS</strong> switch and the selected line. Send a test SMS directly from the Sender to check carrier service or credit. Before retrying, look at the Sender’s sent messages to avoid a duplicate. <strong>Sent</strong> does not indicate that the recipient read it.</p>
+              <a class="faq-link" href="#send-fails">Link to this answer</a>
+            </div>
+          </details>
+          <details id="sync" data-keywords="sync now check for updates refresh history سینک بروزرسانی همگام‌سازی بازیابی پیام‌های قدیمی">
+            <summary>How do I sync messages, contacts or history manually?</summary>
+            <div class="faq-answer">
+              <p>First check the sharing switches and permissions on Sender. On iPhone, open <strong>Settings → Messages and Contacts</strong>. On Android Receiver, open <strong>Settings → Connection and sync</strong>. Use the sync option. On iPhone, you can also pull down to refresh in Messages or Contacts.</p>
+              <a class="faq-link" href="#sync">Link to this answer</a>
+            </div>
+          </details>
+          <details id="messages-history" data-keywords="offline text history import missing پیامک قدیمی آفلاین قطع همگام">
+            <summary>Can I recover SMS that arrived while disconnected?</summary>
+            <div class="faq-answer">
+              <p>Run sync after reconnecting. If the Sender can share and read SMS history, the receiver can import recent texts. EZcall does not provide a complete SMS backup, and you may miss live alerts while disconnected.</p>
+              <a class="faq-link" href="#messages-history">Link to this answer</a>
+            </div>
+          </details>
+          <details id="contacts" data-keywords="contacts address book نام مخاطب شماره‌ها همگام سینک نشان نمیده">
+            <summary>Why are some contacts or caller names missing?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>contact sharing</strong> and allow Contacts on Sender. Sync and open EZcall’s <strong>Contacts</strong> on Receiver. If a name is missing, check that the Sender’s own Contacts app shows that contact and its telephone number.</p>
+              <a class="faq-link" href="#contacts">Link to this answer</a>
+            </div>
+          </details>
+          <details id="restricted-sms" data-keywords="SMS permission restricted call log denied permission blocked مجوز دسترسی مسدود شیائومی">
+            <summary>Android won’t grant SMS or call history access. What now?</summary>
+            <div class="faq-answer">
+              <p>Check <strong>Apps → EZcall Sender → Permissions</strong> in Android settings, then check the feature’s status under Sender <strong>Sharing</strong>. Use the signed official APK. Some installers, managed devices and versions of Android restrict SMS and call log permissions. A device administrator can confirm the applicable policy.</p>
+              <a class="faq-link" href="#restricted-sms">Link to this answer</a>
+            </div>
+          </details>
+          <details id="message-apps" data-keywords="mms rcs imessage whatsapp file attachment انتقال فایل عکس ویدیو تلگرام پیام‌رسان">
+            <summary>Do texts appear in Apple Messages? What about iMessage, RCS, photos and WhatsApp?</summary>
+            <div class="faq-answer">
+              <p>EZcall shows SMS from the Android SIM inside <strong>EZcall Messages</strong>. The relay does not carry iMessage, RCS, MMS, files or conversations from apps like WhatsApp and Telegram. Texts for the iPhone’s own line stay with its carrier messaging app or Apple Messages.</p>
+              <a class="faq-link" href="#message-apps">Link to this answer</a>
+            </div>
+          </details>
+          <details id="otp" data-keywords="otp verification code one time password autofill پسورد رمز پویا کد تایید پرکردن خودکار کد پیامک">
+            <summary>How do I AutoFill an SMS verification code on iPhone?</summary>
+            <div class="faq-answer">
+              <p>In a supported build on iOS 18 or later, enable <strong>Settings → Permissions → SMS Code AutoFill</strong> in EZcall and approve the system prompt. After the SMS arrives in EasyCall, look for <strong>From EasyCall</strong> above the keyboard in a compatible code field. If it does not appear, check the link, confirm the SMS arrived in EZcall and review <strong>Passwords &amp; Codes</strong> in iPhone settings, or read the code from your own message.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/sms-autofill.jpg" width="520" height="582" loading="lazy" decoding="async" alt="The From EasyCall suggestion above the keyboard, with the number and code covered">
+                <figcaption>The From EasyCall suggestion above the keyboard, with the number and code covered</figcaption>
+              </figure>
+              <a class="faq-link" href="#otp">Link to this answer</a>
+            </div>
+          </details>
+          <details id="previews" data-keywords="lock screen privacy notification show previews otp کد پیامک حریم خصوصی پیش نمایش صفحه قفل">
+            <summary>How do I hide names, message previews and codes on the lock screen?</summary>
+            <div class="faq-answer">
+              <p>On iPhone, go to <strong>Settings → Notifications → EasyCall → Show Previews</strong> and choose <strong>When Unlocked</strong> or <strong>Never</strong>. On Android, adjust sensitive content in lock-screen notification settings. Send a test message and check what is visible while locked.</p>
+              <a class="faq-link" href="#previews">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="apple" aria-labelledby="apple-title">
+          <h2 id="apple-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg></span>iPhone & iPad features</h2>
+          <details id="callkit" data-keywords="callkit phone recents system full screen تاریخچه آیفون لاک اسکرین">
+            <summary>Why does an EZcall call appear in the iPhone call screen or Phone Recents?</summary>
+            <div class="faq-answer">
+              <p>With Call control enabled, iOS presents EZcall calls via CallKit and can add them to <strong>Phone → Recents</strong>. Tapping an EZcall entry can redial through Android with a ready connection and Call control enabled. iOS decides whether to show the full screen or the call indicator.</p>
+              <a class="faq-link" href="#callkit">Link to this answer</a>
+            </div>
+          </details>
+          <details id="default-apps" data-keywords="default apps iOS 18.2 calling messaging tel im phone app اپ پیش فرض پیش‌فرض شماره گیر">
+            <summary>How do I make EasyCall the default calling or messaging app on iPhone?</summary>
+            <div class="faq-answer">
+              <p>On iOS 18.2 or later, if your installed build appears in the list for that role, choose EasyCall in <strong>Settings → Apps → Default Apps → Calling</strong> or <strong>Messaging</strong>. Supported links open in EasyCall. Sending an SMS or calling through Android requires the link. Choosing <strong>Use iPhone Phone</strong> instead places the call on the iPhone’s own line. <a href="https://support.apple.com/121430">Apple’s guide</a></p>
+              <a class="faq-link" href="#default-apps">Link to this answer</a>
+            </div>
+          </details>
+          <details id="siri" data-keywords="siri shortcut hey siri siri calling سیری شورتکات فرمان صوتی">
+            <summary>How do I call or text using Siri or Shortcuts?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>Settings → Calls → Siri Calling</strong> in EasyCall. Allow <strong>iPhone Contacts</strong> if you need iPhone contact numbers. With the phone unlocked and Siri set to English, try “Call Mom with EasyCall,” or use <strong>Call Through Android</strong> or <strong>Send Android SMS</strong> in Shortcuts. If Siri cannot find it, open EasyCall once and check Siri’s app access.</p>
+              <a class="faq-link" href="#siri">Link to this answer</a>
+            </div>
+          </details>
+          <details id="widget" data-keywords="widget home screen calls messages ویجت صفحه اصلی باتری بلوتوث میانبر">
+            <summary>How do I add the iPhone Home Screen widget?</summary>
+            <div class="faq-answer">
+              <p>Touch and hold the Home Screen, choose to add a widget, search for <strong>EasyCall</strong> or <strong>ezcall</strong> and add <strong>Calls &amp; Messages</strong>. The widget shows the last reported status. To check the current link, open EZcall and run Test Connection.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/home-widget.jpg" width="520" height="298" loading="lazy" decoding="async" alt="The EZcall Home Screen widget with shortcuts for calls and messages">
+                <figcaption>The EZcall Home Screen widget with shortcuts for calls and messages</figcaption>
+              </figure>
+              <a class="faq-link" href="#widget">Link to this answer</a>
+            </div>
+          </details>
+          <details id="control-center" data-keywords="control centre control center controls ios 18 کنترل سنتر مرکز کنترل کنترل‌سنتر">
+            <summary>How do I add EasyCall controls to Control Center?</summary>
+            <div class="faq-answer">
+              <p>In a supported build, open Control Center, touch and hold to edit and tap <strong>Add a Control</strong>. Search for <strong>EasyCall</strong> and add a control. Actions like Hotspot and Find phone need a live link and the relevant permission on the Sender. If EasyCall isn’t listed, open it once and check the installed version.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/control-center.jpg" width="520" height="464" loading="lazy" decoding="async" alt="EasyCall controls in the iPhone Control Center">
+                <figcaption>EasyCall controls in the iPhone Control Center</figcaption>
+              </figure>
+              <a class="faq-link" href="#control-center">Link to this answer</a>
+            </div>
+          </details>
+          <details id="live-status" data-keywords="dynamic island live activity show live status داینامیک آیلند وضعیت زنده اعلان">
+            <summary>How do I show Live Status on the Lock Screen or Dynamic Island?</summary>
+            <div class="faq-answer">
+              <p>Open EasyCall <strong>Settings → Android</strong> and tap <strong>Show Live Status</strong> if available. Allow <strong>Live Activities</strong> for EasyCall in iPhone settings. Where it appears depends on your iPhone model and system settings.</p>
+              <a class="faq-link" href="#live-status">Link to this answer</a>
+            </div>
+          </details>
+          <details id="language" data-keywords="dark mode theme appearance language english farsi فارسی زبان تم روشن تیره">
+            <summary>How do I change the app language or light and dark appearance?</summary>
+            <div class="faq-answer">
+              <p>Tap the <strong>Settings</strong> gear in EasyCall. In the EasyCall section, open <strong>Language</strong> to change the language or <strong>Appearance</strong> for light, dark or system appearance.</p>
+              <a class="faq-link" href="#language">Link to this answer</a>
+            </div>
+          </details>
+          <details id="minimize" data-keywords="minimize call expand call active call system indicator کوچک کردن کمینه تماس فعال آیفون">
+            <summary>How do I minimize and reopen the EZcall call screen on iPhone?</summary>
+            <div class="faq-answer">
+              <p>In the EZcall call screen, choose <strong>More → Minimize call</strong>. In <strong>Calls</strong>, tap the expand button beside End Call to return. For the iOS system call interface, tap the system call indicator.</p>
+              <a class="faq-link" href="#minimize">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="network" aria-labelledby="network-title">
+          <h2 id="network-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg></span>Internet & Phone Tools</h2>
+          <details id="phone-tools" data-keywords="remote network control phone tools battery ringer bluetooth tethering wifi ابزار گوشی کنترل راه دور وای فای زنگ باتری">
+            <summary>What can I do in Phone Tools?</summary>
+            <div class="faq-answer">
+              <p>On a paired receiver, open <strong>Settings → Phone Tools</strong>. Depending on the Sender’s model, version and permissions, you can view battery status, ring the phone, or change settings such as ringer mode, Wi-Fi, mobile data, hotspot and Bluetooth tethering. Changing airplane mode or network settings can interrupt the link.</p>
+              <figure class="faq-figure">
+                <img src="assets/faq/phone-tools.jpg" width="520" height="922" loading="lazy" decoding="async" alt="Phone Tools with Wi-Fi, hotspot, mobile data and Find phone controls">
+                <figcaption>Phone Tools with Wi-Fi, hotspot, mobile data and Find phone controls</figcaption>
+              </figure>
+              <a class="faq-link" href="#phone-tools">Link to this answer</a>
+            </div>
+          </details>
+          <details id="enable-internet" data-keywords="enable internet hotspot mobile data share tethering دیتای موبایل هات اسپات اینترنت گوشی دوم">
+            <summary>How do I use the Sender’s mobile internet on the second phone?</summary>
+            <div class="faq-answer">
+              <p>Enable <strong>Allow Remote Network Control</strong> in Sender <strong>Sharing</strong> and check that its required component is running. On the receiver tap <strong>Phone Tools → Enable Internet</strong>, then join the Sender’s hotspot in the receiver’s Wi-Fi settings. Data use follows the Sender’s carrier plan. <a href="guide-en.html#sender">Illustrated instructions</a></p>
+              <a class="faq-link" href="#enable-internet">Link to this answer</a>
+            </div>
+          </details>
+          <details id="network-unavailable" data-keywords="unavailable network controls hotspot data tethering هات اسپات روشن نمیشه اینترنت وصل نیست">
+            <summary>Why is Hotspot or Enable Internet unavailable or stuck waiting?</summary>
+            <div class="faq-answer">
+              <p>Check Bluetooth, both app versions and <strong>Allow Remote Network Control</strong>. Some network actions require the component launched through Sender’s audio setup. If a change is unconfirmed, check the actual state on the Sender before retrying. If remote control is unavailable, try enabling the hotspot directly in Android settings.</p>
+              <a class="faq-link" href="#network-unavailable">Link to this answer</a>
+            </div>
+          </details>
+          <details id="hotspot-no-data" data-keywords="connected no internet wifi hotspot data اینترنت نداره هات‌اسپات بسته اینترنت">
+            <summary>I joined the hotspot but have no internet. What should I check?</summary>
+            <div class="faq-answer">
+              <p>On the Sender, check that mobile data is on and a website loads. Check that the receiver joined that phone’s hotspot. If the Sender has internet but tethering does not, check the carrier plan and Android hotspot settings. Bluetooth pairing alone does not give the second phone internet access.</p>
+              <a class="faq-link" href="#hotspot-no-data">Link to this answer</a>
+            </div>
+          </details>
+          <details id="find-phone" data-keywords="find my phone ringer locate alarm پیدا کردن گوشی آلارم زنگ">
+            <summary>Why doesn’t Find phone play a sound?</summary>
+            <div class="faq-answer">
+              <p>Test the Bluetooth connection, then check alarm volume and <strong>Do Not Disturb</strong> on the Sender. <strong>Find phone</strong> makes the connected Sender play a sound. It does not locate a phone that is powered off or out of range.</p>
+              <a class="faq-link" href="#find-phone">Link to this answer</a>
+            </div>
+          </details>
+          <details id="ussd" data-keywords="ussd carrier code star hash کد دستوری ستاره مربع اپراتور">
+            <summary>How do I run a USSD carrier code?</summary>
+            <div class="faq-answer">
+              <p>In a supported build, open <strong>Carrier code (USSD)</strong> in <strong>Phone Tools</strong>. The code runs on the Sender’s SIM. Some interactive menus require the Sender to be unlocked and <strong>Wireless debugging</strong> to be ready. If the result is unclear, check the Sender before trying again.</p>
+              <a class="faq-link" href="#ussd">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        <section class="faq-list" id="privacy" aria-labelledby="privacy-title">
+          <h2 id="privacy-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg></span>Privacy & support</h2>
+          <details id="encryption" data-keywords="privacy encryption AES-256-GCM end to end security امنیت رمزنگاری سرور">
+            <summary>How are calls, messages and contacts protected?</summary>
+            <div class="faq-answer">
+              <p>On the local path, paired devices authenticate each other and use authenticated encryption to exchange data. Manage each category separately under Sender <strong>Sharing</strong>. The receiver retains a local copy of synced data. Pair only a trusted device and check notification preview settings. <a href="https://github.com/ehsatn/EZcall/blob/main/docs/security.md">EZcall security documentation</a></p>
+              <a class="faq-link" href="#encryption">Link to this answer</a>
+            </div>
+          </details>
+          <details id="qr-safety" data-keywords="qr private key leak show send code کد محرمانه لو رفته کیو آر اسکرین شات">
+            <summary>Can I share a pairing QR or send a screenshot of it to support?</summary>
+            <div class="faq-answer">
+              <p>The QR carries a pairing secret. Show it only to your trusted receiver. If it was shared, close pairing and check the Sender’s <strong>Connection</strong> device list. Forget any unrecognized receiver. Fully mask codes, numbers and messages before sharing screenshots.</p>
+              <a class="faq-link" href="#qr-safety">Link to this answer</a>
+            </div>
+          </details>
+          <details id="forget" data-keywords="forget iphone forget android unpair delete cache reset حذف لغو اتصال فراموش دستگاه پاکسازی">
+            <summary>How do I unlink an old phone or clear its synced data?</summary>
+            <div class="faq-answer">
+              <p>In the Sender’s <strong>Connection</strong> settings, forget the old receiver. On that receiver, also use <strong>Forget Sending Phone</strong> or <strong>Forget Android</strong>. If iPhone asks whether to keep or delete local data, choose delete to clear synced calls, messages and contacts. If the receiver was offline, verify removal on the device itself.</p>
+              <a class="faq-link" href="#forget">Link to this answer</a>
+            </div>
+          </details>
+          <details id="disable-sharing" data-keywords="sharing permission revoke least access قطع دسترسی پیامک مخاطب امنیت فقط تماس">
+            <summary>Can I share calls only and turn off SMS or contacts?</summary>
+            <div class="faq-answer">
+              <p>In Sender <strong>Sharing</strong>, leave only the features you need enabled. You can revoke unused Android app permissions in system settings. For content already copied to the receiver, review its local data removal options.</p>
+              <a class="faq-link" href="#disable-sharing">Link to this answer</a>
+            </div>
+          </details>
+          <details id="revoke-debug" data-keywords="revoke debugging adb shizuku root wireless paired devices پاک کردن مجوز صدا یو اس بی">
+            <summary>How do I revoke Wireless debugging, USB or Shizuku access?</summary>
+            <div class="faq-answer">
+              <p>For Wireless debugging, forget EZcall in <strong>Developer options → Wireless debugging → Paired devices</strong>. For USB, turn off USB debugging or revoke its authorizations if you no longer use it. You can also revoke EZcall in Shizuku or your root manager.</p>
+              <a class="faq-link" href="#revoke-debug">Link to this answer</a>
+            </div>
+          </details>
+          <details id="app-switcher" data-keywords="app switcher white card app preview blank privacy صفحه سفید مولتی تسک">
+            <summary>Why is the iPhone app switcher preview blank?</summary>
+            <div class="faq-answer">
+              <p>Some builds mask call and message content in the App Switcher when EZcall goes into the background. If the app itself stays blank after opening it, reopen it, check for updates, and report your model and app version if it recurs.</p>
+              <a class="faq-link" href="#app-switcher">Link to this answer</a>
+            </div>
+          </details>
+          <details id="report" data-keywords="report log bug support telegram github share last call audio report گزارش خطا پشتیبانی">
+            <summary>What should I include in a bug or audio report?</summary>
+            <div class="faq-answer">
+              <p>Include both phone models, OS and app versions, steps to reproduce, the error text and the <strong>Test Connection</strong> result. For audio, say which side can hear and what the simulated or real test showed. On iPhone, look for <strong>Settings → Share Last Call Audio Report</strong>. Remove numbers, names, message contents, passwords and pairing codes before sharing. <a href="https://github.com/ehsatn/EZcall/issues">Report on GitHub</a></p>
+              <a class="faq-link" href="#report">Link to this answer</a>
+            </div>
+          </details>
+          <details id="cost" data-keywords="free cost price carrier charges number رایگان هزینه تماس شماره سیمکارت تعرفه">
+            <summary>Does EZcall cost anything, and which number does the other person see?</summary>
+            <div class="faq-answer">
+              <p>EZcall is open source and builds are available on the official download page. Calls and texts go out through the Sender’s SIM, so that line’s caller ID and carrier charges apply. Hotspot internet can also use the Sender’s data allowance.</p>
+              <a class="faq-link" href="#cost">Link to this answer</a>
+            </div>
+          </details>
+        </section>
+        </div>
+        <section class="faq-help" aria-labelledby="faq-help-title">
+          <h2 id="faq-help-title">Still need help?</h2>
+          <p>Have both phone models, app versions and the connection test result ready.</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/ehsatn/EZcall/issues">Report an issue on GitHub</a>
+            <a class="button secondary" href="https://t.me/ezcallapp">EZcall on Telegram</a>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="footer-inner wrap">
+      <a class="brand" href="en.html"><img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>EZcall</span></a>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="guide-en.html">Illustrated guide</a>
+        <a href="en.html#download">Download</a>
+      </nav>
+      <a class="footer-top" href="#top">Back to top</a>
+    </div>
+  </footer>
+</body>
+</html>
