@@ -347,7 +347,7 @@ class MainActivity : AppCompatActivity() {
     private fun openAudioSetup() {
         audioSetupParent = detail
         showDetail(Detail.AUDIO_SETUP)
-        if (supportsPstnCallAudio() && offersRoot && !offeredRoot && !CallAudio.Setup.enabled(this)) {
+        if (supportsPstnCallAudio() && !supportsLegacyExynosAudio() && offersRoot && !offeredRoot && !CallAudio.Setup.enabled(this)) {
             offeredRoot = true
             setupAudio(method = CallAudio.Setup.Method.ROOT)
         }
@@ -1712,7 +1712,7 @@ class MainActivity : AppCompatActivity() {
                 panel.addView(textButton(getString(R.string.s_ui_ready_methods), ::openAudioSetup)
                     .apply { isEnabled = !display.busy }, space(top = 8))
             }
-            if (supportsPstn) addAudioMode(panel, display)
+            if (supportsPstn && !supportsLegacyExynosAudio()) addAudioMode(panel, display)
             if (display.hasTestReport) panel.addView(textButton(getString(R.string.s_test_report), ::openReport), space(top = 8))
             addAudioReport(panel, display)
             return
@@ -1721,11 +1721,13 @@ class MainActivity : AppCompatActivity() {
             val rows = mutableListOf<SettingsRow>()
             if (offersRoot && (networkSetup || supportsPstn)) {
                 rows.add(settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
-                    getString(if (networkSetup) R.string.s_sender_network_setup_detail else R.string.s_audio_root_detail),
+                    getString(if (networkSetup) R.string.s_sender_network_setup_detail
+                    else if (supportsLegacyExynosAudio()) R.string.s_legacy_exynos_detail else R.string.s_audio_root_detail),
                     enabled = !display.busy) {
                     setupAudio(method = CallAudio.Setup.Method.ROOT)
                 })
             }
+            if (!supportsLegacyExynosAudio() || networkSetup) {
             rows.add(settingsRow(R.drawable.ic_link, getString(if (display.shizuku) R.string.s_audio_shizuku_restart
                 else R.string.s_audio_shizuku), getString(R.string.s_audio_shizuku_detail),
                 enabled = !display.busy, action = ::setupShizukuAudio))
@@ -1742,8 +1744,12 @@ class MainActivity : AppCompatActivity() {
             }
             rows.add(settingsRow(R.drawable.ic_devices, getString(R.string.s_ui_usb_method),
                 getString(R.string.s_audio_usb_detail), enabled = !display.busy, action = ::setupUsbAudio))
-            panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && display.canStart) {
+            }
+            if (supportsLegacyExynosAudio() && !networkSetup) {
+                panel.addView(body(getString(R.string.s_legacy_exynos_detail)), space())
+            }
+            if (rows.isNotEmpty()) panel.addView(settingsGroup(*rows.toTypedArray()), space(top = if (panel.childCount == 0) 0 else 12))
+            if ((!supportsLegacyExynosAudio() || networkSetup) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && display.canStart) {
                 panel.addView(textButton(getString(R.string.s_pair_wireless), ::showWirelessInstructions)
                     .apply { isEnabled = !display.busy }, space())
             }
@@ -1953,7 +1959,7 @@ class MainActivity : AppCompatActivity() {
                     addView(body(realAudioTestInstructions()).apply {
                         setPaddingRelative(dp(12), 0, dp(12), dp(12))
                     }, space())
-                    RealCallAudioTest.Mode.entries.forEach { mode ->
+                    RealCallAudioTest.Mode.entries.filter { !supportsLegacyExynosAudio() || it == RealCallAudioTest.Mode.NORMAL }.forEach { mode ->
                         addView(settingsRow(R.drawable.ic_call, audioTrialMode(mode), realAudioModeResult(mode)) {
                             picker.dismiss()
                             armRealAudioTest(mode)
@@ -2238,7 +2244,8 @@ class MainActivity : AppCompatActivity() {
         setupAudioError = null
         renderAudio()
         val context = applicationContext
-        val enableAudio = detail != Detail.NETWORK_SETUP && supportsPstnCallAudio()
+        val enableAudio = detail != Detail.NETWORK_SETUP && supportsPstnCallAudio() &&
+            (!supportsLegacyExynosAudio() || method == CallAudio.Setup.Method.ROOT)
         Thread {
             val onRootGranted: (() -> Unit)? = if (method != CallAudio.Setup.Method.ROOT) null else ({
                 runOnUiThread {
@@ -2302,7 +2309,7 @@ class MainActivity : AppCompatActivity() {
         setupAudioError = null
         renderAudio()
         val context = applicationContext
-        val enableAudio = detail != Detail.NETWORK_SETUP && supportsPstnCallAudio()
+        val enableAudio = detail != Detail.NETWORK_SETUP && supportsPstnCallAudio() && !supportsLegacyExynosAudio()
         Thread {
             val result = runCatching { CallAudio.Setup.awaitUsb(context, request, enableAudio) }
             runOnUiThread {

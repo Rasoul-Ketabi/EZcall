@@ -21,7 +21,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
+/** The legacy AP route is intentionally allowlisted, not a generic Android 11 API. */
+internal fun supportsLegacyExynosAudio(sdk: Int = Build.VERSION.SDK_INT, device: String? = Build.DEVICE) =
+    sdk in 30..32 && device.equals("j7velte", ignoreCase = true)
+
+internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT, device: String? = Build.DEVICE) =
+    sdk >= Build.VERSION_CODES.TIRAMISU || supportsLegacyExynosAudio(sdk, device)
 
 /**
  * Relay side of live call audio. The privileged component captures the far end of the SIM call and injects the
@@ -92,7 +97,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
-        val fastCapture = lanPcm && trial == null
+        val fastCapture = lanPcm && trial == null && !supportsLegacyExynosAudio()
         stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs), fastCapture)
         try {
             val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
@@ -327,7 +332,8 @@ internal class CallAudio(private val context: Context, private val events: Event
         private const val STARTUP_MS = 7_000L
         private val usb = UsbAudioAuthorization(SystemClock::elapsedRealtime)
 
-        fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+        fun enabled(context: Context) = prefs(context).getBoolean("enabled", false) &&
+            (!supportsLegacyExynosAudio() || method(context) == Method.ROOT)
 
         /** Keeps the SIM call in Telecom's normal mode, for phones whose audio hardware drops the receiver's voice
          * in call redirect mode. Applies from the next call. */
@@ -352,7 +358,8 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         private fun rememberMethod(context: Context, method: Method, enableAudio: Boolean) {
             prefs(context).edit().putString("method", method.name).remove("shizuku").apply {
-                if (enableAudio) putBoolean("enabled", true)
+                if (supportsLegacyExynosAudio() && method != Method.ROOT) putBoolean("enabled", false)
+                else if (enableAudio) putBoolean("enabled", true)
             }.apply()
         }
 
@@ -401,9 +408,12 @@ internal class CallAudio(private val context: Context, private val events: Event
         @Synchronized
         fun start(context: Context, connectPort: Int?, method: Method, enableAudio: Boolean,
                   onRootGranted: (() -> Unit)? = null): Status {
+            require(!enableAudio || !supportsLegacyExynosAudio() || method == Method.ROOT) {
+                "Legacy Exynos audio requires explicit direct root setup"
+            }
             return launch(context, connectPort, method, interactive = true, onRootGranted = onRootGranted).let {
                 it.socket.use { _ ->
-                    rememberMethod(context, method, enableAudio)
+                    rememberMethod(context, method, enableAudio && (!supportsLegacyExynosAudio() || it.status == Status.TWO_WAY))
                     it.status
                 }
             }

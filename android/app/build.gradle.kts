@@ -4,6 +4,8 @@ plugins {
 android {
     namespace = "app.ezcall.android"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
     sourceSets["main"].kotlin.srcDir("../shared/src/main/java")
     sourceSets["main"].res.srcDir("../shared/src/main/res")
     sourceSets["androidTest"].kotlin.directories.add("../shared/src/androidTest/java")
@@ -18,8 +20,8 @@ android {
         applicationId = "app.ezcall.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 66
-        versionName = "0.1.64"
+        versionCode = 67
+        versionName = "0.1.65-j7-alpha1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -3,7 +3,7 @@ name: Android CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/android11-exynos-audio]
   workflow_dispatch:
     inputs:
       provenance:
@@ -21,7 +21,7 @@ jobs:
   verify:
     name: Android verification
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: android
@@ -42,7 +42,7 @@ jobs:
       - name: Install Android SDK 36
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1'
           log-accepted-android-sdk-licenses: false
 
       - name: Build, test and lint Android apps
@@ -50,6 +50,23 @@ jobs:
           bash ./gradlew --no-daemon \
             :app:assembleDebug :app:testDebugUnitTest :app:lintDebug \
             :receiver:assembleDebug :receiver:testDebugUnitTest :receiver:lintDebug
+
+      - name: Check legacy native library in Sender APK
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("app/build/outputs/apk/debug/app-debug.apk") as apk:
+              for abi in ("armeabi-v7a", "arm64-v8a"):
+                  name = f"lib/{abi}/libezcall_exynos.so"
+                  assert name in apk.namelist(), name
+                  assert apk.read(name)[:4] == b"\x7fELF", name
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ezcall-sender-j7-alpha1
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
       - name: Report lint errors
         if: failure()
@@ -86,7 +103,7 @@ jobs:
           cache-provider: basic
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1'
           log-accepted-android-sdk-licenses: false
       - name: Allow emulator access to KVM
         run: |
@@ -129,7 +146,7 @@ jobs:
           cache-provider: basic
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1'
           log-accepted-android-sdk-licenses: false
       - name: Assemble release variants
         working-directory: android
