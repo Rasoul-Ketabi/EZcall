@@ -18,8 +18,8 @@ android {
         applicationId = "app.ezcall.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 65
-        versionName = "0.1.63"
+        versionCode = 66
+        versionName = "0.1.64"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
