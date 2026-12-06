@@ -296,6 +296,7 @@ final class RelayController: NSObject, ObservableObject {
         let address: String
         var connectedAt: Date?
         var endFailed = false
+        var sceneID: String? = nil
     }
 
     @Published private(set) var phoneCall: PhoneCall?
@@ -328,6 +329,7 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var managedCalls: [UUID: RelayCall] = [:]
     private var managedConnectedAt: [UUID: Date] = [:]
     private var takeoverID: UUID?
+    private var takeoverSceneID: String?
 
     var availableHandsetCall: RelayCall? {
         guard enhancedCalls, phoneCall == nil else { return nil }
@@ -340,7 +342,7 @@ final class RelayController: NSObject, ObservableObject {
     }
     @Published private(set) var connectionPaused = UserDefaults.standard.bool(forKey: "ezcall.connectionPaused")
     @Published private(set) var canDial = false
-    @Published private(set) var handsetDial: (number: String, sim: Int?, prefersSystemUI: Bool)?
+    @Published private(set) var handsetDial: (number: String, sim: Int?, prefersSystemUI: Bool, sceneID: String?)?
 
     var needsHandsetAudioWarning: Bool {
         audioMode != .twoWay && !UserDefaults.standard.bool(forKey: Self.handsetAudioWarningKey)
@@ -351,7 +353,7 @@ final class RelayController: NSObject, ObservableObject {
         handsetDial = nil
         guard continueCall else { return }
         UserDefaults.standard.set(true, forKey: Self.handsetAudioWarningKey)
-        dial(request.number, sim: request.sim, prefersSystemUI: request.prefersSystemUI)
+        dial(request.number, sim: request.sim, prefersSystemUI: request.prefersSystemUI, sceneID: request.sceneID)
     }
     @Published private(set) var audioMode = AudioMode.off
     @Published private(set) var callAudioActive = false
@@ -973,7 +975,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     /// Places a call on Android's SIM through the iOS call interface.
-    func dial(_ number: String, sim: Int? = nil, prefersSystemUI: Bool = false) {
+    func dial(_ number: String, sim: Int? = nil, prefersSystemUI: Bool = false, sceneID: String? = nil) {
         let trimmed = number.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, phoneCall == nil, !requestingOutgoingMicrophone else { return }
         guard !CarrierEntry.isCode(trimmed) else {
@@ -986,7 +988,7 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         if needsHandsetAudioWarning {
-            if handsetDial == nil { handsetDial = (trimmed, sim, prefersSystemUI) }
+            if handsetDial == nil { handsetDial = (trimmed, sim, prefersSystemUI, sceneID) }
             return
         }
         if audioMode == .twoWay, RelayMicrophonePermission.current == .undetermined,
@@ -995,7 +997,9 @@ final class RelayController: NSObject, ObservableObject {
             requestMicrophone { [weak self] in
                 guard let self else { return }
                 self.requestingOutgoingMicrophone = false
-                if self.microphone == .granted { self.dial(trimmed, sim: sim, prefersSystemUI: prefersSystemUI) }
+                if self.microphone == .granted {
+                    self.dial(trimmed, sim: sim, prefersSystemUI: prefersSystemUI, sceneID: sceneID)
+                }
                 else { self.report(Self.outgoingMicrophoneRequired) }
             }
             return
@@ -1004,7 +1008,7 @@ final class RelayController: NSObject, ObservableObject {
         let id = UUID()
         outgoingCallIDs.insert(id)
         if prefersSystemUI { systemCallUIIDs.insert(id) }
-        prepareOutgoingDial(id, number: trimmed, sim: sim)
+        prepareOutgoingDial(id, number: trimmed, sim: sim, sceneID: sceneID)
         requestOutgoingCall(id, number: trimmed)
     }
 
@@ -1013,10 +1017,10 @@ final class RelayController: NSObject, ObservableObject {
         return nil
     }
 
-    private func prepareOutgoingDial(_ id: UUID, number: String, sim: Int? = nil) {
+    private func prepareOutgoingDial(_ id: UUID, number: String, sim: Int? = nil, sceneID: String? = nil) {
         outgoingDial = (id, false, sim)
         feedback = nil
-        phoneCall = PhoneCall(id: id, address: number)
+        phoneCall = PhoneCall(id: id, address: number, sceneID: sceneID)
     }
 
     private func requestOutgoingCall(_ id: UUID, number: String) {
@@ -1490,7 +1494,7 @@ final class RelayController: NSObject, ObservableObject {
             return
         }
         if activeCall?.id == id.uuidString.lowercased(), activeCall?.call_control == false { return }
-        if data.declineRingingCall(id.uuidString.lowercased()) { persist() }
+        if data.declineRingingCall(id.uuidString.lowercased()) { persistLiveCalls() }
         hangUpConfirmations.removeValue(forKey: id)?.invalidate()
         hangUpConfirmations[id] = after(20) { relay in
             if relay.hangUpConfirmations.removeValue(forKey: id) != nil {
@@ -1562,7 +1566,7 @@ final class RelayController: NSObject, ObservableObject {
             let canNotify = alerts == .authorized || alerts == .provisional || alerts == .ephemeral
             if needsHandsetAudioWarning && (appIsActive || canNotify) {
                 if handsetDial == nil {
-                    handsetDial = (number, nil, true)
+                    handsetDial = (number, nil, true, nil)
                     if !appIsActive {
                         alert(ezText("Open EasyCall to continue this call using the Android phone for audio."),
                               title: ezText("Call Audio Unavailable"), id: "handset-audio-warning")
@@ -1604,7 +1608,7 @@ final class RelayController: NSObject, ObservableObject {
         phoneCall = nil
         let callID = id.uuidString.lowercased()
         if activeCall?.id == callID, activeCall?.call_control == false { return }
-        if managedCalls[id] == nil, data.endCalls(matching: id.uuidString.lowercased()) { persist() }
+        if managedCalls[id] == nil, data.endCalls(matching: id.uuidString.lowercased()) { persistLiveCalls() }
     }
 
     func endPhoneCall(_ id: UUID) {
@@ -2001,7 +2005,7 @@ final class RelayController: NSObject, ObservableObject {
             stopAudio()
             if let id = outgoingDial?.id { closeOutgoingDial(id) }
             calls.endAll(reason: .failed)
-            if data.endCalls() { persist() }
+            if data.endCalls() { persistLiveCalls() }
         }
         dialDeadlines.values.forEach { $0.invalidate() }
         dialDeadlines.removeAll()
@@ -2107,7 +2111,7 @@ final class RelayController: NSObject, ObservableObject {
         if let id = sentOutgoingCall?.id ?? activeCall.flatMap({ UUID(uuidString: $0.id) }) {
             closeOutgoingDial(id)
             calls.ended(id, reason: .failed)
-            if data.endCalls(matching: id.uuidString.lowercased()) { persist() }
+            if data.endCalls(matching: id.uuidString.lowercased()) { persistLiveCalls() }
         }
         activeCall = nil
     }
@@ -2610,7 +2614,7 @@ final class RelayController: NSObject, ObservableObject {
             defer {
                 if !simulated {
                     data.update(call)
-                    persist()
+                    persistLiveCalls()
                 }
             }
             let wasRingingDuringRecovery = outgoing == nil && callReconnecting &&
@@ -2675,7 +2679,7 @@ final class RelayController: NSObject, ObservableObject {
                         }
                     }
                 }
-                if data.endCalls(except: currentID) { persist() }
+                if data.endCalls(except: currentID) { persistLiveCalls() }
             }
             if callReconnecting { requestCallRecovery() }
             audioMode = AudioMode(rawValue: capabilities.audio) ?? .off
@@ -2801,7 +2805,7 @@ final class RelayController: NSObject, ObservableObject {
             closeOutgoingDial(id)
             if audioCallID == id { stopAudio() }
             calls.ended(id, reason: .failed)
-            if data.endCalls(matching: notice.id) { persist() }
+            if data.endCalls(matching: notice.id) { persistLiveCalls() }
             report(String((notice.message ?? "Android couldn’t complete the call action.").prefix(200)))
         case "sync_begin", "sms_batch", "sms_unread_batch", "contacts_batch", "calls_batch", "sync_end", "error":
             try handleSync(header, payload: payload)
@@ -2836,7 +2840,7 @@ final class RelayController: NSObject, ObservableObject {
         return handshake == .authenticated
     }
 
-    func takeHandsetCall(_ call: RelayCall) {
+    func takeHandsetCall(_ call: RelayCall, sceneID: String? = nil) {
         guard availableHandsetCall?.id == call.id, let id = UUID(uuidString: call.id), takeoverID == nil else { return }
         let submit: @MainActor () -> Void = { [weak self] in
             guard let self, self.availableHandsetCall?.id == call.id, self.takeoverID == nil else { return }
@@ -2845,6 +2849,7 @@ final class RelayController: NSObject, ObservableObject {
                 return
             }
             self.takeoverID = id
+            self.takeoverSceneID = sceneID
             let handle = call.address.isEmpty
                 ? CXHandle(type: .generic, value: ezText("Unknown caller")) : CXHandle(type: .phoneNumber, value: call.address)
             self.calls.requestOutgoingCall(CXStartCallAction(call: id, handle: handle), takeover: true) { [weak self] in
@@ -2877,10 +2882,11 @@ final class RelayController: NSObject, ObservableObject {
            outgoingDial?.id != id, !calls.has(id) { return }
         let previous = managedCalls[id]
         if previous == nil && call.state != .ended && managedCalls.count >= 8 { return }
+        let origin = takeoverID == id ? takeoverSceneID : nil
         let isNew = data.deletedCallIDs?.contains(call.id) != true && !data.calls.contains { $0.id == call.id }
         defer {
             data.update(call)
-            persist()
+            persistLiveCalls()
         }
         if call.state == .ended {
             managedCalls.removeValue(forKey: id)
@@ -2926,7 +2932,8 @@ final class RelayController: NSObject, ObservableObject {
             activeCall = visibleCall
             if callReconnecting { requestCallRecovery() }
             if phoneCall?.id != visibleID {
-                phoneCall = PhoneCall(id: visibleID, address: visibleCall.address, connectedAt: managedConnectedAt[visibleID])
+                phoneCall = PhoneCall(id: visibleID, address: visibleCall.address, connectedAt: managedConnectedAt[visibleID],
+                                      sceneID: visibleID == id ? origin : nil)
             } else if let date = managedConnectedAt[visibleID] {
                 phoneCallConnected(visibleID, at: date)
             }
@@ -3364,6 +3371,15 @@ final class RelayController: NSObject, ObservableObject {
     private func valid(_ message: RelaySMS) -> Bool {
         validID(message.id) && message.address.utf8.count <= 256 && message.body.utf8.count <= 16_384 &&
             validDate(message.date) && (message.row ?? 1) > 0 && ["in", "out"].contains(message.direction)
+    }
+
+    private func persistLiveCalls() {
+        guard let key = dataKey else { return }
+        do {
+            try LocalVault.saveLiveCalls(data, using: key)
+        } catch {
+            feedback = "Couldn’t save recent activity on this iPhone."
+        }
     }
 
     @discardableResult

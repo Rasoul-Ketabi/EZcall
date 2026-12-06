@@ -277,6 +277,19 @@ struct WireCheck {
 
         let liveCall = RelayCall(id: "live", address: "1234567", date: 10_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out")
+        let generation = UUID()
+        let journal = RelayLiveCalls(generation: generation, calls: [liveCall])
+        var journalBase = RelayData(smsCursor: "100:1")
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls.isEmpty, "A legacy cache without a generation ignores newer journal files")
+        journalBase.callJournalGeneration = generation
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls == [liveCall] && journalBase.smsCursor == "100:1",
+                  "Restoring live calls does not change the durable SMS cursor")
+        journalBase.calls = []
+        journalBase.callJournalGeneration = UUID()
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls.isEmpty, "A stale journal cannot resurrect a call removed in a full commit")
         let imported = RelayCall(id: "history:42", address: "1234567", date: 5_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out", duration: 30)
         var history = RelayData(calls: [liveCall], importedCalls: [imported])

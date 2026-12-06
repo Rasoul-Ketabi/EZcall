@@ -1203,8 +1203,12 @@ internal class ReceiverService : Service() {
         }
         else {
             state.changed()
-            updateData(state.data.copy(calls = (listOf(call.copy(kind = kind)) + state.data.calls.filterNot { it.id == call.id })
-                .sortedByDescending { it.date }.take(100)))
+            val next = state.data.copy(calls = (listOf(call.copy(kind = kind)) + state.data.calls.filterNot { it.id == call.id })
+                .sortedByDescending { it.date }.take(100))
+            if (runCatching { vault.saveLiveCalls(next) }.isSuccess) {
+                state.data = next
+                state.changed()
+            } else show("Could not save relayed data on this phone.")
         }
         if (completedAction != null && call.state != "dialing") {
             show(if (call.state == "ended") "Call ended." else "Call connected.")

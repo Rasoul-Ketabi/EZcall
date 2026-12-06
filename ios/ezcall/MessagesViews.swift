@@ -315,6 +315,7 @@ struct MessagesView: View {
 
 @MainActor
 struct ConversationView: View {
+    @Environment(\.relaySceneID) private var sceneID
     @ObservedObject var relay: RelayController
     let address: String
     private let messageID: String?
@@ -492,7 +493,7 @@ struct ConversationView: View {
                 .accessibilityHint("Shows contact details")
             }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button { relay.dial(address) } label: { Label("Call", systemImage: "phone") }
+                Button { relay.dial(address, sceneID: sceneID) } label: { Label("Call", systemImage: "phone") }
                     .tint(Color.primary)
                 Menu {
                     if blocked {
@@ -851,7 +852,7 @@ struct NewMessageView: View {
         .interactiveDismissDisabled(relay.sendingSMS)
         .sheet(isPresented: $choosing) {
             NavigationStack {
-                ContactNumberPicker(contacts: relay.data.visibleContacts) { number in
+                ContactNumberPicker(contacts: relay.data.visibleContacts) { number, _ in
                     if let number { recipient = number }
                     choosing = false
                 }
@@ -899,7 +900,8 @@ struct NewMessageView: View {
 @MainActor
 struct ContactNumberPicker: View {
     let contacts: [RelayContact]
-    let finish: (String?) -> Void
+    let finish: (String?, String?) -> Void
+    @Environment(\.relaySceneID) private var sceneID
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var search = ""
@@ -921,7 +923,7 @@ struct ContactNumberPicker: View {
             }
             ForEach(visible) { contact in
                 ForEach(Array(Set(contact.numbers)).sorted(), id: \.self) { number in
-                    Button { finish(number) } label: {
+                    Button { finish(number, sceneID) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
                                 .foregroundStyle(.primary)
@@ -936,7 +938,7 @@ struct ContactNumberPicker: View {
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil) } }
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { finish(nil, sceneID) } }
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await loadPhoneContacts() }

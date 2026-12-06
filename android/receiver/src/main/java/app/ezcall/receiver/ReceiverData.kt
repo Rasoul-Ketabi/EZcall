@@ -202,14 +202,22 @@ internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> 
 
 internal class ReceiverVault(private val context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
+    private val callJournal = AtomicFile(context.noBackupFilesDir.resolve("relay-live-calls.json"))
     private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
 
     private var unreadable = false
+    private var generation: String? = null
 
     fun load(): ReceiverData = try {
+        generation = null
         val value = JSONObject(file.readFully().toString(Charsets.UTF_8))
+        generation = value.opt("generation") as? String
+        val journal = generation?.let { current ->
+            runCatching { JSONObject(callJournal.readFully().toString(Charsets.UTF_8)) }.getOrNull()
+                ?.takeIf { it.optString("generation") == current }
+        }
         ReceiverData(
-            value.getJSONArray("calls").read(100) { it.call(saved = true) },
+            (journal?.optJSONArray("calls") ?: value.getJSONArray("calls")).read(100) { it.call(saved = true) },
             value.getJSONArray("messages").let { it.read(it.length(), JSONObject::sms) },
             value.getJSONArray("contacts").read(5_000, JSONObject::contact), value.optString("country"),
             (value.opt("smsCursor") as? String)?.let(SmsCursor::decode), value.opt("contactsVersion") as? String,
@@ -236,7 +244,9 @@ internal class ReceiverVault(private val context: Context) {
 
     fun save(data: ReceiverData) {
         check(!unreadable)
+        val nextGeneration = UUID.randomUUID().toString()
         val value = JSONObject()
+            .put("generation", nextGeneration)
             .put("country", data.country)
             .put("smsWorkflow", data.smsWorkflow).put("smsLocal", data.smsLocal.encode())
             .put("smsImportComplete", data.smsImportComplete)
@@ -255,12 +265,24 @@ internal class ReceiverVault(private val context: Context) {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))
                     .put("contactKey", it.contactKey).put("revision", it.revision)
             }))
-        val stream = file.startWrite()
+        write(file, value)
+        generation = nextGeneration
+        callJournal.delete()
+    }
+
+    fun saveLiveCalls(data: ReceiverData) {
+        check(!unreadable)
+        val current = generation ?: return save(data)
+        write(callJournal, JSONObject().put("generation", current).put("calls", storedCalls(data.calls)))
+    }
+
+    private fun write(destination: AtomicFile, value: JSONObject) {
+        val stream = destination.startWrite()
         try {
             stream.write(value.toString().toByteArray())
-            file.finishWrite(stream)
+            destination.finishWrite(stream)
         } catch (error: Exception) {
-            file.failWrite(stream)
+            destination.failWrite(stream)
             throw error
         }
     }
@@ -280,10 +302,13 @@ internal class ReceiverVault(private val context: Context) {
     }
 
     fun clear() {
-        file.delete()
-        val base = file.baseFile
-        check(listOf(base, base.resolveSibling("${base.name}.new"), base.resolveSibling("${base.name}.bak"))
-            .none { it.exists() })
+        for (destination in listOf(callJournal, file)) {
+            destination.delete()
+            val base = destination.baseFile
+            check(listOf(base, base.resolveSibling("${base.name}.new"), base.resolveSibling("${base.name}.bak"))
+                .none { it.exists() })
+        }
+        generation = null
         savePendingSms(null)
         saveRevokedData(0)
         unreadable = false
