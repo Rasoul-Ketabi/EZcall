@@ -307,11 +307,11 @@ struct WireCheck {
         pendingHistory.replaceImportedCalls([imported])
         try check(pendingHistory.recentCalls.isEmpty && pendingHistory.deletedCallIDs?.contains(imported.id) == true,
                   "A later call-log sync cannot restore the deleted call")
-        let second = RelayCall(id: "history:44", address: imported.address, date: 7_000, state: .ended,
-                               simulated: nil, test_audio_confirmation: nil, direction: "out")
+        let otherImported = RelayCall(id: "history:44", address: imported.address, date: 7_000, state: .ended,
+                                      simulated: nil, test_audio_confirmation: nil, direction: "out")
         var ambiguousHistory = RelayData(calls: [liveCall])
         _ = ambiguousHistory.deleteCalls([liveCall.id])
-        ambiguousHistory.replaceImportedCalls([imported, second])
+        ambiguousHistory.replaceImportedCalls([imported, otherImported])
         try check(ambiguousHistory.recentCalls.count == 2, "Two possible provider calls are preserved")
 
         for (disposition, label) in [("rejected", "Declined"), ("blocked", "Blocked")] {
