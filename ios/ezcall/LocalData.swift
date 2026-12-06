@@ -1,8 +1,9 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
-struct RelaySMS: Codable, Identifiable, Hashable {
+struct RelaySMS: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let address: String
     let body: String
@@ -17,7 +18,7 @@ struct RelaySMS: Codable, Identifiable, Hashable {
 
 }
 
-struct RelayCall: Codable, Identifiable, Hashable {
+struct RelayCall: Codable, Identifiable, Hashable, Sendable {
     static let historyLimit = 500
 
     enum Disposition: String, Codable, Hashable { case rejected, blocked }
@@ -86,7 +87,7 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     var favoriteKey: String { contactKey ?? id }
 }
 
-struct DeletedCallMatch: Codable {
+struct DeletedCallMatch: Codable, Sendable {
     static let historyTolerance = 15_000.0
     let date: Double
     let addressDigest: Data
@@ -109,7 +110,7 @@ struct DeletedCallMatch: Codable {
     }
 }
 
-struct RelayData: Codable {
+struct RelayData: Codable, Sendable {
     static let keptIDPrefix = "local-kept:"
 
     var messages: [RelaySMS] = []
@@ -602,6 +603,7 @@ enum LocalVault {
             generation = nil
             try? FileManager.default.removeItem(at: callJournalFile())
         }
+        discardPreparedSyncs()
         clearPendingSMS()
     }
 
@@ -651,6 +653,7 @@ enum LocalVault {
 
     @MainActor static func loadData(using key: Data) throws -> RelayData {
         generation = nil
+        discardPreparedSyncs()
         var data = try loadData(using: key, at: dataFile())
         generation = data.callJournalGeneration
         if generation != nil, let journal = try? load(RelayLiveCalls.self, using: key, at: callJournalFile()) {
@@ -692,6 +695,48 @@ enum LocalVault {
     @MainActor static func saveLiveCalls(_ data: RelayData, using key: Data) throws {
         guard let generation else { return try saveData(data, using: key) }
         try save(RelayLiveCalls(generation: generation, calls: data.calls), using: key, at: callJournalFile())
+    }
+
+    struct PreparedSync: Sendable {
+        let file: URL
+        let generation: UUID
+
+        func discard() {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    static func prepareSyncSave(_ data: RelayData, using key: Data) throws -> PreparedSync {
+        let generation = UUID()
+        let file = try directory().appendingPathComponent("relay-sync-\(generation.uuidString).tmp")
+        let prepared = PreparedSync(file: file, generation: generation)
+        var next = data
+        next.callJournalGeneration = generation
+        do {
+            try save(next, using: key, at: file)
+        } catch {
+            prepared.discard()
+            throw error
+        }
+        return prepared
+    }
+
+    @MainActor static func commitSyncSave(_ prepared: PreparedSync) throws {
+        let target = try dataFile()
+        let status = prepared.file.path.withCString { source in
+            target.path.withCString { destination in Darwin.rename(source, destination) }
+        }
+        guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        generation = prepared.generation
+        try? FileManager.default.removeItem(at: callJournalFile())
+    }
+
+    private static func discardPreparedSyncs() {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory(),
+                                                                      includingPropertiesForKeys: nil) else { return }
+        for file in files where file.lastPathComponent.hasPrefix("relay-sync-") && file.pathExtension == "tmp" {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     private static func save<Value: Encodable>(_ data: Value, using key: Data, at path: URL) throws {

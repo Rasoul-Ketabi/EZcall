@@ -21,6 +21,16 @@ android {
         versionCode = 43
         versionName = "0.1.42"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
+    }
+
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
+        }
     }
 
     compileOptions {

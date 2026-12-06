@@ -261,7 +261,9 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         support = Support(this)
         pairKey = PairKey(this)
-        savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
+        if (!BuildConfig.PLAY_DISTRIBUTION) {
+            savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
+        }
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
         contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
         smsQuery = savedInstanceState?.getString("smsQuery").orEmpty()
@@ -766,7 +768,9 @@ open class ReceiverActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (this is IncomingCallActivity) return
-        appUpdates.savePending()?.let { outState.putBundle("pendingUpdate", it) }
+        if (!BuildConfig.PLAY_DISTRIBUTION) {
+            appUpdates.savePending()?.let { outState.putBundle("pendingUpdate", it) }
+        }
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
         outState.putString("contactQuery", contactQuery)
@@ -1746,9 +1750,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
-                addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
-                    appUpdates.check()
-                }.apply { updateDetail(getString(R.string.ez_update_detail)) })
+                if (!BuildConfig.PLAY_DISTRIBUTION) {
+                    addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
+                        appUpdates.check()
+                    }.apply { updateDetail(getString(R.string.ez_update_detail)) })
+                }
                 addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
                     opensPage = true, click = ::shareCallAudioReport))
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,

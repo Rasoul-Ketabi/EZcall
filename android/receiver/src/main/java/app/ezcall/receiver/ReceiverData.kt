@@ -3,10 +3,13 @@ package app.ezcall.receiver
 import app.ezcall.android.CALL_HISTORY_LIMIT
 import app.ezcall.android.SmsCursor
 import android.content.Context
+import android.system.Os
 import android.telephony.PhoneNumberUtils
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 internal data class ReceivedCall(val id: String, val address: String, val date: Long, val state: String,
@@ -210,6 +213,7 @@ internal class ReceiverVault(private val context: Context) {
 
     fun load(): ReceiverData = try {
         generation = null
+        runCatching { removePreparedSyncs() }
         val value = JSONObject(file.readFully().toString(Charsets.UTF_8))
         generation = value.opt("generation") as? String
         val journal = generation?.let { current ->
@@ -245,7 +249,50 @@ internal class ReceiverVault(private val context: Context) {
     fun save(data: ReceiverData) {
         check(!unreadable)
         val nextGeneration = UUID.randomUUID().toString()
-        val value = JSONObject()
+        write(file, encode(data, nextGeneration))
+        generation = nextGeneration
+        callJournal.delete()
+    }
+
+    class PreparedSync internal constructor(val file: File, val stream: FileOutputStream, val generation: String) {
+        fun discard() {
+            runCatching { stream.close() }
+            file.delete()
+        }
+    }
+
+    fun beginSyncSave(): PreparedSync {
+        check(!unreadable)
+        val scratch = File.createTempFile("relay-sync-", ".tmp", context.noBackupFilesDir)
+        try {
+            return PreparedSync(scratch, FileOutputStream(scratch), UUID.randomUUID().toString())
+        } catch (error: Exception) {
+            scratch.delete()
+            throw error
+        }
+    }
+
+    fun prepareSyncSave(data: ReceiverData, prepared: PreparedSync) {
+        prepared.stream.use { stream ->
+            stream.write(encode(data, prepared.generation).toString().toByteArray(Charsets.UTF_8))
+            stream.fd.sync()
+        }
+    }
+
+    fun commitSyncSave(prepared: PreparedSync) {
+        Os.rename(prepared.file.path, file.baseFile.path)
+        generation = prepared.generation
+        callJournal.delete()
+    }
+
+    private fun removePreparedSyncs() {
+        context.noBackupFilesDir.listFiles { _, name ->
+            name.startsWith("relay-sync-") && name.endsWith(".tmp")
+        }?.forEach { check(it.delete() || !it.exists()) }
+    }
+
+    private fun encode(data: ReceiverData, nextGeneration: String): JSONObject =
+        JSONObject()
             .put("generation", nextGeneration)
             .put("country", data.country)
             .put("smsWorkflow", data.smsWorkflow).put("smsLocal", data.smsLocal.encode())
@@ -265,11 +312,6 @@ internal class ReceiverVault(private val context: Context) {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))
                     .put("contactKey", it.contactKey).put("revision", it.revision)
             }))
-        write(file, value)
-        generation = nextGeneration
-        callJournal.delete()
-    }
-
     fun saveLiveCalls(data: ReceiverData) {
         check(!unreadable)
         val current = generation ?: return save(data)
@@ -302,6 +344,7 @@ internal class ReceiverVault(private val context: Context) {
     }
 
     fun clear() {
+        removePreparedSyncs()
         for (destination in listOf(callJournal, file)) {
             destination.delete()
             val base = destination.baseFile

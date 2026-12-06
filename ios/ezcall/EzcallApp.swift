@@ -86,7 +86,7 @@ struct EzcallApp: App {
     @State private var pendingCallback: Callback?
     @State private var pendingWidgetAction: WidgetConnection.HistoryAction?
     @AppStorage("setupComplete") private var setupComplete = false
-    @AppStorage("ezcall.minimumSupportedBuild") private var minimumSupportedBuild = 0
+    @AppStorage(IOSUpdatePolicy.minimumBuildKey) private var minimumSupportedBuild = 0
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -185,10 +185,8 @@ struct EzcallApp: App {
             scenePhaseChanged(scenePhase)
         }
         .task(id: scenePhase) {
-            guard scenePhase == .active,
-                  let minimum = await IOSUpdatePolicy.fetchMinimumSupportedBuild(),
-                  !Task.isCancelled else { return }
-            minimumSupportedBuild = minimum
+            guard scenePhase == .active else { return }
+            await IOSUpdatePolicy.refreshMinimumSupportedBuild()
         }
         .onChange(of: updateRequired) { required in
             guard required else { return }

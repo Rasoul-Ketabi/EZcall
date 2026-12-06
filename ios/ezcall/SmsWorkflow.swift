@@ -1,6 +1,6 @@
 import Foundation
 
-struct SMSLocal: Codable {
+struct SMSLocal: Codable, Sendable {
     var overrides: [String: Bool] = [:]
     var pending: Set<String> = []
     var deleted: Set<String> = []

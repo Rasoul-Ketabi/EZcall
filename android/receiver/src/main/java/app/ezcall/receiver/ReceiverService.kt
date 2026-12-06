@@ -149,6 +149,7 @@ internal class CallAction(val id: String, val command: String, val startedAt: Lo
 
 internal class ReceiverService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val syncWriter = Executors.newSingleThreadExecutor()
     private var widgetStatus: Pair<Int, Boolean?>? = null
     private val refreshStatusWidget: () -> Unit = {
         val status = ReceiverStatusWidget.status() to state.senderWifi
@@ -242,6 +243,7 @@ internal class ReceiverService : Service() {
 
     private class Snapshot(val id: String, val cursor: SmsCursor?) {
         var begun = false
+        var prepared: ReceiverVault.PreparedSync? = null
         var country = ""
         val unreadRows = mutableSetOf<Long>()
         var smsRevoked = false
@@ -337,6 +339,8 @@ internal class ReceiverService : Service() {
 
     override fun onDestroy() {
         closing = true
+        snapshot?.prepared?.discard()
+        syncWriter.shutdown()
         handler.removeCallbacksAndMessages(null)
         link?.stop()
         stopAudio()
@@ -1232,7 +1236,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun receiveSnapshot(type: String, id: String, packet: JSONObject) {
-        val stage = snapshot?.takeIf { it.id == id } ?: return
+        val stage = snapshot?.takeIf { it.id == id && it.prepared == null } ?: return
         armSyncTimeout()
         when (type) {
             "sync_begin" -> {
@@ -1284,55 +1288,88 @@ internal class ReceiverService : Service() {
                     finishSync("Sync failed. Try again.")
                     return
                 }
-                var data = state.data.copy(country = stage.country.ifEmpty { state.data.country })
-                if (smsAllowed) {
-                    val page = stage.messages.values + stage.live
-                    if (cursor != null) {
-                        val previous = data
-                        data = data.mergeSmsPage(page, cursor).copy(smsWorkflow = smsWorkflow || data.smsWorkflow,
-                            smsImportComplete = data.smsImportComplete || !more)
-                        if (previous.smsImportComplete && stage.cursor != SmsCursor.START && (!smsWorkflow || previous.smsWorkflow)) {
-                            val known = previous.messages.mapTo(mutableSetOf()) { it.id }
-                            val unread = page.filter { it.direction == "in" && it.id !in known &&
-                                it.id !in data.smsLocal.deleted && it.id !in data.smsLocal.read }.associate { it.id to false }
-                            if (unread.isNotEmpty()) data = data.copy(smsLocal = data.smsLocal.copy(read = data.smsLocal.read + unread))
-                        }
-                    } else if (stage.cursor == null && data.smsCursor == null) data = data.mergeSmsPage(page, null)
-                    else if (stage.cursor == null) data = data.mergeSmsPage(page, data.smsCursor)
-                    if (floor != null && ceiling != null) {
-                        data = data.copy(messages = data.messages.map { sms ->
-                            if (sms.direction != "in" || sms.row == null || SmsCursor(sms.date, sms.row) !in floor..ceiling) sms
-                            else sms.copy(read = sms.row !in stage.unreadRows)
-                        })
-                    }
-                }
-                if (sharing?.second != false && (stage.cursor == null || version != null)) {
-                    val contacts = stage.contacts.values.sortedBy { it.name.lowercase() }
-                    data = data.copy(contacts = contacts, contactsVersion = version,
-                        favoriteContacts = retainContactFavorites(data.directory, contacts + data.deviceContacts, data.favoriteContacts))
-                }
                 val callVersion = packet.opt("callHistoryVersion") as? String
                 if (packet.has("callHistoryVersion") && callVersion?.matches(Regex("[a-f0-9]{64}")) != true) {
                     return finishSync("Sync failed. Try again.")
                 }
-                if (callVersion != null && sharesCallHistory && !stage.callsRevoked) {
-                    data = data.copy(importedCalls = stage.calls.values.toList(), callHistoryVersion = callVersion)
-                }
+                val updateContacts = sharing?.second != false && (stage.cursor == null || version != null)
+                val updateCalls = callVersion != null && sharesCallHistory && !stage.callsRevoked
+                val workflow = smsWorkflow
+                val page = stage.messages.values + stage.live
                 val before = state.data
-                if (data != before && !updateData(data)) {
-                    Log.w("EzcallSms", "receiver sync_save_failed rows=${stage.messages.size}")
+                val prepared = runCatching { vault.beginSyncSave() }.getOrElse {
                     finishSync("Could not save the sync. Try again.")
-                } else {
-                    if (hasReadState && before != data) {
-                        val unread = before.messages.filter(before.smsLocal::unread).mapTo(mutableSetOf()) { it.id }
-                        data.messages.filter { it.id in unread && !data.smsLocal.unread(it) }.forEach { clearSmsAlert(it.id) }
+                    return
+                }
+                stage.prepared = prepared
+                syncWriter.execute {
+                    val result = runCatching {
+                        var data = before.copy(country = stage.country.ifEmpty { before.country })
+                        if (smsAllowed) {
+                            if (cursor != null) {
+                                val previous = data
+                                data = data.mergeSmsPage(page, cursor).copy(smsWorkflow = workflow || data.smsWorkflow,
+                                    smsImportComplete = data.smsImportComplete || !more)
+                                if (previous.smsImportComplete && stage.cursor != SmsCursor.START && (!workflow || previous.smsWorkflow)) {
+                                    val known = previous.messages.mapTo(mutableSetOf()) { it.id }
+                                    val unread = page.filter { it.direction == "in" && it.id !in known &&
+                                        it.id !in data.smsLocal.deleted && it.id !in data.smsLocal.read }.associate { it.id to false }
+                                    if (unread.isNotEmpty()) data = data.copy(smsLocal = data.smsLocal.copy(read = data.smsLocal.read + unread))
+                                }
+                            } else if (stage.cursor == null && data.smsCursor == null) data = data.mergeSmsPage(page, null)
+                            else if (stage.cursor == null) data = data.mergeSmsPage(page, data.smsCursor)
+                            if (floor != null && ceiling != null) {
+                                data = data.copy(messages = data.messages.map { sms ->
+                                    if (sms.direction != "in" || sms.row == null || SmsCursor(sms.date, sms.row) !in floor..ceiling) sms
+                                    else sms.copy(read = sms.row !in stage.unreadRows)
+                                })
+                            }
+                        }
+                        if (updateContacts) {
+                            val contacts = stage.contacts.values.sortedBy { it.name.lowercase() }
+                            data = data.copy(contacts = contacts, contactsVersion = version,
+                                favoriteContacts = retainContactFavorites(data.directory, contacts + data.deviceContacts, data.favoriteContacts))
+                        }
+                        if (updateCalls) {
+                            data = data.copy(importedCalls = stage.calls.values.toList(), callHistoryVersion = callVersion)
+                        }
+                        val changed = data != before
+                        val cleared = if (hasReadState && changed) {
+                            val unread = before.messages.filter(before.smsLocal::unread).mapTo(mutableSetOf()) { it.id }
+                            data.messages.filter { it.id in unread && !data.smsLocal.unread(it) }.map { it.id }
+                        } else emptyList()
+                        val alerts = if (smsAllowed && stage.cursor != null && stage.cursor != SmsCursor.START)
+                            data.newSyncedSmsAlerts(before, stage.messages.values, System.currentTimeMillis()) else emptyList()
+                        if (changed) vault.prepareSyncSave(data, prepared)
+                        Triple(data.takeIf { changed }, cleared, alerts)
                     }
-                    val alerts = if (smsAllowed && stage.cursor != null && stage.cursor != SmsCursor.START)
-                        data.newSyncedSmsAlerts(before, stage.messages.values, System.currentTimeMillis()) else emptyList()
-                    Log.i("EzcallSms", "receiver sync_committed rows=${stage.messages.size} more=$more alerts=${alerts.size}")
-                    alerts.forEach(::alertSms)
-                    if (more) syncAgain = true
-                    finishSync(if (more) "Syncing messages and contacts…" else "Messages and contacts are up to date.")
+                    if (!handler.post {
+                        try {
+                            if (snapshot !== stage || leaving || closing) return@post
+                            if (state.data !== before) {
+                                syncAgain = true
+                                finishSync("Syncing the latest changes…")
+                                return@post
+                            }
+                            val (data, cleared, alerts) = result.getOrElse {
+                                finishSync("Could not save the sync. Try again.")
+                                return@post
+                            }
+                            if (data != null) {
+                                if (runCatching { vault.commitSyncSave(prepared) }.isFailure) {
+                                    finishSync("Could not save the sync. Try again.")
+                                    return@post
+                                }
+                                publishSavedData(data)
+                            }
+                            cleared.forEach(::clearSmsAlert)
+                            alerts.forEach(::alertSms)
+                            if (more) syncAgain = true
+                            finishSync(if (more) "Syncing messages and contacts…" else "Messages and contacts are up to date.")
+                        } finally {
+                            prepared.discard()
+                        }
+                    }) prepared.discard()
                 }
             }
         }
@@ -1340,14 +1377,17 @@ internal class ReceiverService : Service() {
 
     private fun updateData(data: ReceiverData): Boolean {
         val saved = runCatching { vault.save(data) }.isSuccess
-        if (saved) {
-            if (data.messages !== state.data.messages) {
-                state.attempts = reconcileAttempts(state.attempts, state.data.messages, data.messages, data.country)
-            }
-            state.data = data
-            state.changed()
-        } else show("Could not save relayed data on this phone.")
+        if (saved) publishSavedData(data)
+        else show("Could not save relayed data on this phone.")
         return saved
+    }
+
+    private fun publishSavedData(data: ReceiverData) {
+        if (data.messages !== state.data.messages) {
+            state.attempts = reconcileAttempts(state.attempts, state.data.messages, data.messages, data.country)
+        }
+        state.data = data
+        state.changed()
     }
 
     private fun purgeRevokedData(texts: Boolean, contacts: Boolean, history: Boolean) {
@@ -1885,6 +1925,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun finishSync(detail: String) {
+        snapshot?.prepared?.discard()
         snapshot = null
         state.syncing = false
         handler.removeCallbacks(syncTimeout)

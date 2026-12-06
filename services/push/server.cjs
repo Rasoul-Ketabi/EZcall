@@ -7,6 +7,7 @@ const {DatabaseSync} = require('node:sqlite');
 
 const minute = 60_000;
 const day = 1440 * minute;
+const routesPerToken = 16;
 const routePattern = /^[a-f0-9]{64}$/;
 const tokenPattern = /^(?:[a-f0-9]{2}){16,256}$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -15,6 +16,7 @@ function pushServer(database, deliver, clock = Date.now) {
     database.exec(`
         CREATE TABLE IF NOT EXISTS routes (
           id TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL, generation TEXT);
+        CREATE INDEX IF NOT EXISTS routes_by_token ON routes(token);
         CREATE TABLE IF NOT EXISTS calls (route TEXT NOT NULL, id TEXT NOT NULL, sent INTEGER NOT NULL,
           delivery TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY (route, id));
         CREATE INDEX IF NOT EXISTS calls_by_sent ON calls(sent);
@@ -35,6 +37,7 @@ function pushServer(database, deliver, clock = Date.now) {
     const completeCall = database.prepare('UPDATE calls SET delivery = ? WHERE route = ? AND id = ?');
     const rate = database.prepare('SELECT count(*) AS hits FROM calls WHERE route = ? AND sent > ?');
     const countRoutes = database.prepare('SELECT count(*) AS total FROM routes');
+    const countTokenRoutes = database.prepare('SELECT count(*) AS total FROM routes WHERE token = ?');
     const expireRoutes = database.prepare('DELETE FROM routes WHERE expires <= ?');
     const expireCalls = database.prepare('DELETE FROM calls WHERE sent < ?');
 
@@ -68,6 +71,9 @@ function pushServer(database, deliver, clock = Date.now) {
                 expireRoutes.run(now);
                 const current = route.get(id, now);
                 if (!current && countRoutes.get().total >= 10_000) return res.writeHead(503).end();
+                if (current?.token !== value.token && countTokenRoutes.get(value.token).total >= routesPerToken) {
+                    return res.writeHead(429).end();
+                }
                 saveRoute.run(id, value.token, now + 30 * day, randomUUID());
             }
             return res.writeHead(204).end();

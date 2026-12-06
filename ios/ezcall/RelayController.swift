@@ -220,10 +220,11 @@ final class RelayController: NSObject, ObservableObject {
         let items: [Row]
     }
 
-    private struct StagedSync {
+    private struct StagedSync: Sendable {
         let id: String
         let smsCursor: String?
         var started = false
+        var committing = false
         var smsRevoked = false
         var contactsRevoked = false
         var callsRevoked = false
@@ -246,7 +247,7 @@ final class RelayController: NSObject, ObservableObject {
         let contactsVersion: String?
     }
 
-    private struct SyncEnd: Decodable {
+    private struct SyncEnd: Decodable, Sendable {
         let callHistoryVersion: String?
         let smsCursor: String?
         let moreSMS: Bool?
@@ -272,8 +273,10 @@ final class RelayController: NSObject, ObservableObject {
     }
     @Published private(set) var isPaired = false
     @Published private(set) var isPairing = false
+    private var dataRevision = 0
     @Published private(set) var data = RelayData() {
         didSet {
+            dataRevision &+= 1
             widgetActivity = WidgetConnection.ActivityCounts(
                 unreadMessages: data.unreadIncomingMessageCount,
                 newCalls: data.newIncomingCalls.count
@@ -2340,6 +2343,9 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?) async throws {
+        if await IOSUpdatePolicy.requiresUpdateForExternalAction() {
+            throw SenderControlError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
+        }
         if tool == .hotspot {
             try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue)
             return
@@ -3203,7 +3209,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func handleSync(_ header: Header, payload: Data) throws {
-        guard var stage = sync, stage.id == header.id else { return }
+        guard var stage = sync, stage.id == header.id, !stage.committing else { return }
         stage.bytes += payload.count
         // The sender streams 5,000 contacts with up to 24 escaped numbers each, plus one SMS page.
         guard stage.bytes <= 72 * 1_024 * 1_024 else { throw WireError.malformed }
@@ -3272,41 +3278,48 @@ final class RelayController: NSObject, ObservableObject {
             if end.callHistoryVersion != nil && !Self.validDigest(end.callHistoryVersion) { throw WireError.malformed }
             let updateCalls = end.callHistoryVersion != nil && sharesCallHistory && !stage.callsRevoked
             guard let key = dataKey else { throw WireError.malformed }
-            do {
+            stage.committing = true
+            sync = stage
+            let snapshot = stage
+            let before = data
+            let revision = dataRevision
+            let workflow = smsWorkflow
+            let importStartedAt = smsImportStartedAt
+            let work = Task.detached(priority: .utility) { () throws -> (RelayData?, LocalVault.PreparedSync?, [RelaySMS], [RelaySMS]) in
                 var newAlerts: [RelaySMS] = []
                 if updateSMS || updateContacts || updateCalls {
-                    var newData = data
+                    var newData = before
                     if updateCalls {
-                        newData.replaceImportedCalls(stage.calls)
+                        newData.replaceImportedCalls(snapshot.calls)
                         newData.callHistoryVersion = end.callHistoryVersion
                     }
                     if updateSMS {
-                        let known = Set(data.messages.map(\.id))
+                        let known = Set(before.messages.map(\.id))
                         let now = Date().timeIntervalSince1970 * 1_000
-                        let catchingUp = data.smsImportComplete == true && (!smsWorkflow || data.smsWorkflow == true) &&
-                            stage.smsCursor.map { $0 != "0:0" } == true
+                        let catchingUp = before.smsImportComplete == true && (!workflow || before.smsWorkflow == true) &&
+                            snapshot.smsCursor.map { $0 != "0:0" } == true
                         var local = newData.smsLocal ?? SMSLocal()
-                        for sms in stage.messages where sms.direction == "in" && !known.contains(sms.id) &&
+                        for sms in snapshot.messages where sms.direction == "in" && !known.contains(sms.id) &&
                             !local.deleted.contains(sms.id) && local.overrides[sms.id] == nil {
-                            let arrivedDuringImport = sms.date >= (smsImportStartedAt ?? .infinity) && sms.read != true
+                            let arrivedDuringImport = sms.date >= (importStartedAt ?? .infinity) && sms.read != true
                             if catchingUp || arrivedDuringImport {
                                 local.overrides[sms.id] = false
                             }
                         }
                         newData.smsLocal = local
-                        newData.mergeSMS(stage.messages, cursor: end.smsCursor, more: more)
-                        if smsWorkflow && end.smsCursor != nil { newData.smsWorkflow = true }
+                        newData.mergeSMS(snapshot.messages, cursor: end.smsCursor, more: more)
+                        if workflow && end.smsCursor != nil { newData.smsWorkflow = true }
                         if let floor, let ceiling {
                             for index in newData.messages.indices {
                                 let sms = newData.messages[index]
                                 if sms.direction == "in", let row = sms.row,
                                    (floor...ceiling).contains(SMSPosition(date: Int64(sms.date), row: row)) {
-                                    newData.messages[index].read = !stage.unreadRows.contains(row)
+                                    newData.messages[index].read = !snapshot.unreadRows.contains(row)
                                 }
                             }
                         }
-                        for sms in stage.messages where !known.contains(sms.id) && sms.read != true &&
-                            (catchingUp || sms.date >= (smsImportStartedAt ?? .infinity)) &&
+                        for sms in snapshot.messages where !known.contains(sms.id) && sms.read != true &&
+                            (catchingUp || sms.date >= (importStartedAt ?? .infinity)) &&
                             ((now - 180_000)...(now + 60_000)).contains(sms.date) {
                             if let notification = newData.recordSMSAlert(sms.id) {
                                 newAlerts.append(notification)
@@ -3314,38 +3327,58 @@ final class RelayController: NSObject, ObservableObject {
                         }
                     }
                     if updateContacts {
-                        newData.replaceContacts(stage.contacts)
+                        newData.replaceContacts(snapshot.contacts)
                         newData.contactsVersion = end.contactsVersion
                     }
-                    if updateContacts || newData.callHistoryVersion != data.callHistoryVersion ||
-                       newData.importedCalls != data.importedCalls ||
-                       newData.deletedCallIDs != data.deletedCallIDs ||
-                       newData.smsCursor != data.smsCursor || newData.messages != data.messages ||
-                       newData.smsImportComplete != data.smsImportComplete || newData.smsWorkflow != data.smsWorkflow {
-                        try LocalVault.saveData(newData, using: key)
-                        let unread = floor == nil ? Set<String>() : Set(data.messages.filter(data.unread).map(\.id))
-                        data = newData
-                        if !unread.isEmpty {
-                            removeSMSNotifications(for: data.messages.filter { unread.contains($0.id) && !data.unread($0) })
-                        }
-                        if updateContacts { indexContacts() }
+                    if updateContacts || newData.callHistoryVersion != before.callHistoryVersion ||
+                       newData.importedCalls != before.importedCalls ||
+                       newData.deletedCallIDs != before.deletedCallIDs ||
+                       newData.smsCursor != before.smsCursor || newData.messages != before.messages ||
+                       newData.smsImportComplete != before.smsImportComplete || newData.smsWorkflow != before.smsWorkflow {
+                        let unread = floor == nil ? Set<String>() : Set(before.messages.filter(before.unread).map(\.id))
+                        let cleared = newData.messages.filter { unread.contains($0.id) && !newData.unread($0) }
+                        let prepared = try LocalVault.prepareSyncSave(newData, using: key)
+                        return (newData, prepared, cleared, newAlerts)
                     }
                 }
-                logger.info("SMS sync committed rows=\(stage.messages.count, privacy: .public) more=\(more, privacy: .public) alerts=\(newAlerts.count, privacy: .public)")
-                newAlerts.forEach(alertSMS)
-                if sharesContacts && (updateContacts || !more) { ContactCopies.shared.refresh(from: data.contacts) }
-                if more {
-                    needsSync = true
-                } else {
-                    smsImportStartedAt = nil
-                    let now = Date()
-                    lastSyncedAt = now
-                    UserDefaults.standard.set(now, forKey: lastSyncPreference)
+                return (nil, nil, [], newAlerts)
+            }
+            Task { [weak self] in
+                do {
+                    let (next, prepared, cleared, newAlerts) = try await work.value
+                    defer { prepared?.discard() }
+                    guard let self, self.sync?.id == snapshot.id else { return }
+                    guard self.dataRevision == revision, self.dataKey == key,
+                          self.sync?.smsRevoked == snapshot.smsRevoked,
+                          self.sync?.contactsRevoked == snapshot.contactsRevoked,
+                          self.sync?.callsRevoked == snapshot.callsRevoked else {
+                        self.needsSync = true
+                        self.finishSync(nil, nextPage: true)
+                        return
+                    }
+                    if let next, let prepared {
+                        try LocalVault.commitSyncSave(prepared)
+                        self.data = next
+                        if !cleared.isEmpty { self.removeSMSNotifications(for: cleared) }
+                        if updateContacts { self.indexContacts() }
+                    }
+                    self.logger.info("SMS sync committed rows=\(snapshot.messages.count, privacy: .public) more=\(more, privacy: .public) alerts=\(newAlerts.count, privacy: .public)")
+                    newAlerts.forEach(self.alertSMS)
+                    if self.sharesContacts && (updateContacts || !more) { ContactCopies.shared.refresh(from: self.data.contacts) }
+                    if more {
+                        self.needsSync = true
+                    } else {
+                        self.smsImportStartedAt = nil
+                        let now = Date()
+                        self.lastSyncedAt = now
+                        UserDefaults.standard.set(now, forKey: self.lastSyncPreference)
+                    }
+                    self.finishSync(more ? nil : "Messages and contacts are up to date.", nextPage: more)
+                } catch {
+                    guard let self, self.sync?.id == snapshot.id else { return }
+                    self.logger.warning("SMS sync could not save local data")
+                    self.finishSync("Could not save the update. Previous items were kept.")
                 }
-                finishSync(more ? nil : "Messages and contacts are up to date.", nextPage: more)
-            } catch {
-                logger.warning("SMS sync could not save local data")
-                finishSync("Couldn’t save the update. Previous items were kept.")
             }
         case "error":
             logger.warning("SMS sync failed on Android")

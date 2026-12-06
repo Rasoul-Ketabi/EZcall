@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.UUID
@@ -37,7 +38,17 @@ class ReceiverVaultTest {
             reopened.save(data)
             journal.writeBytes(stale)
             assertEquals(data, ReceiverVault(context).load())
+            val page = data.copy(messages = data.messages + ReceivedSms("new", "123", "next", 46, "in"))
+            val prepared = reopened.beginSyncSave()
+            val previous = base.readText()
+            reopened.prepareSyncSave(page, prepared)
+            assertEquals(previous, base.readText())
+            reopened.commitSyncSave(prepared)
+            assertEquals(page, ReceiverVault(context).load())
+            val cancelled = reopened.beginSyncSave()
+            reopened.prepareSyncSave(data, cancelled)
             reopened.clear()
+            assertTrue(runCatching { reopened.commitSyncSave(cancelled) }.isFailure)
             assertNull(ReceiverVault(context).pendingSms())
             assertEquals(ReceiverData(), ReceiverVault(context).load())
         } finally {

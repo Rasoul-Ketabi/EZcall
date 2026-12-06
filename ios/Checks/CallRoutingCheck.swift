@@ -31,6 +31,14 @@ let app = try read("EzcallApp")
 let phoneTools = try read("PhoneToolsView")
 let view = try read("InCallView")
 let siri = try read("SiriShortcuts")
+expectOrder(method(siri, "private func connectedSiriRelay(", at: ""),
+            "IOSUpdatePolicy.requiresUpdateForExternalAction()", "relay.start()")
+expectOrder(method(relay, "func setPhoneToolFromControl("),
+            "IOSUpdatePolicy.requiresUpdateForExternalAction()", "prepareSenderControl")
+let historySync = method(relay, "private func handleSync(")
+expectOrder(historySync, "Task.detached", "LocalVault.prepareSyncSave")
+expectOrder(historySync, "self.dataRevision == revision", "LocalVault.commitSyncSave")
+expectOrder(historySync, "LocalVault.commitSyncSave", "self.data = next")
 
 let reconnectAndroid = method(relay, "func reconnectAndroid()")
 expectOrder(reconnectAndroid, "guard isPaired, !connectionPaused, status.inProgress", "stopBluetooth(allowCallRecovery: true)")

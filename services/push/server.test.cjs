@@ -16,11 +16,11 @@ async function fixture(t, deliver, database = new DatabaseSync(':memory:'), auth
         await new Promise(resolve => server.close(resolve));
         database.close();
     });
-    const post = async (path, body) => (await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
-        method: 'POST', headers: {authorization: `Bearer ${auth}`}, body: JSON.stringify(body),
+    const post = async (path, body, bearer = auth) => (await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        method: 'POST', headers: {authorization: `Bearer ${bearer}`}, body: JSON.stringify(body),
     })).status;
     return {
-        register: (token, revoke = false) => post('/v1/device', {token, revoke}),
+        register: (token, revoke = false, bearer) => post('/v1/device', {token, revoke}, bearer),
         ring: (call = randomUUID()) => post('/v1/ring', {call, at: now, proof: 'a'.repeat(64)}),
         token: randomBytes(32).toString('hex'),
         now,
@@ -40,6 +40,19 @@ test('only an accepted delivery returns success for the same ring', async t => {
     assert.equal(await client.ring(accepted), 204);
     assert.equal(await client.ring(accepted), 204);
     assert.equal(sends, 2);
+});
+
+test('a token at its route limit may renew or release an existing route', async t => {
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'));
+    const existing = randomBytes(32).toString('hex');
+    assert.equal(await client.register(client.token, false, existing), 204);
+    for (let index = 1; index < 16; index++) {
+        assert.equal(await client.register(client.token, false, randomBytes(32).toString('hex')), 204);
+    }
+    assert.equal(await client.register(client.token), 429);
+    assert.equal(await client.register(client.token, false, existing), 204);
+    assert.equal(await client.register(client.token, true, existing), 204);
+    assert.equal(await client.register(client.token), 204);
 });
 
 test('concurrent rings are deduplicated and a late APNs rejection preserves fresh registration', async t => {
