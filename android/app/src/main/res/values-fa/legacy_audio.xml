@@ -1,1 +1,4 @@
-<resources><string name="s_legacy_exynos_detail">مسیر آزمایشی Galaxy J7 Core (j7velte)، اندروید ۱۱ تا ۱۲: دسترسی روت مستقیم لازم است. سازگاری صوت باید با تماس واقعی آزمایش شود. برای تماس اضطراری به این حالت اتکا نکنید.</string></resources>
+<resources>
+    <string name="s_legacy_exynos_detail">مسیر آزمایشی Galaxy J7 Core (j7velte)، اندروید ۱۱ تا ۱۲: دسترسی روت مستقیم لازم است. سازگاری صوت باید با تماس واقعی آزمایش شود. برای تماس اضطراری به این حالت اتکا نکنید.</string>
+    <string name="s_legacy_exynos_loaded">موتور صوتی J7 آماده آزمایش تماس واقعی است</string>
+</resources>

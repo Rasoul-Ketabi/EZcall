@@ -22,6 +22,7 @@ internal object LegacyExynosPcm {
     private external fun nativeClose()
 
     private val lock = ReentrantReadWriteLock(true)
+    private const val NATIVE_FRAME_SAMPLES = 480 // Preserve the previously tested 10 ms native cadence.
     private var generation = 0
     private var active = 0
 
@@ -61,10 +62,14 @@ internal object LegacyExynosPcm {
     fun read(epoch: Int): ByteArray? = lock.read {
         if (epoch == 0 || active != epoch) return@read null
         check(nativeRouteIntact()) { "Native mixer changed" }
-        val samples = ShortArray(AudioBridge.FRAME_SAMPLES)
-        val count = nativeRead(samples)
-        if (count != samples.size) throw IOException("Native capture failed: $count")
-        encode(samples)
+        val frame = ShortArray(AudioBridge.FRAME_SAMPLES)
+        val chunk = ShortArray(NATIVE_FRAME_SAMPLES)
+        for (offset in frame.indices step NATIVE_FRAME_SAMPLES) {
+            val count = nativeRead(chunk)
+            if (count != chunk.size) throw IOException("Native capture failed: $count")
+            chunk.copyInto(frame, offset)
+        }
+        encode(frame)
     }
 
     fun write(epoch: Int, frame: ByteArray): Boolean = lock.read {
@@ -72,8 +77,11 @@ internal object LegacyExynosPcm {
         check(nativeRouteIntact()) { "Native mixer changed" }
         require(frame.size == AudioBridge.FRAME_BYTES)
         val samples = decode(frame)
-        val count = nativeWrite(samples, samples.size)
-        if (count != samples.size) throw IOException("Native injection failed: $count")
+        for (offset in samples.indices step NATIVE_FRAME_SAMPLES) {
+            val chunk = samples.copyOfRange(offset, offset + NATIVE_FRAME_SAMPLES)
+            val count = nativeWrite(chunk, chunk.size)
+            if (count != chunk.size) throw IOException("Native injection failed: $count")
+        }
         true
     }
 

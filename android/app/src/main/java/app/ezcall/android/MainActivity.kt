@@ -1631,6 +1631,7 @@ class MainActivity : AppCompatActivity() {
     private fun audioTitle(): String = when {
         audioBusy -> getString(R.string.s_starting_audio)
         !supportsPstnCallAudio() -> getString(R.string.s_ui_audio_unavailable)
+        supportsLegacyExynosAudio() && liveAudio() == CallAudio.Status.TWO_WAY -> getString(R.string.s_legacy_exynos_loaded)
         liveAudio() == CallAudio.Status.TWO_WAY -> getString(R.string.s_two_way)
         liveAudio() == CallAudio.Status.LISTEN -> getString(R.string.s_audio_handset_only)
         CallAudio.Setup.enabled(this) && RelayState.current.running -> getString(R.string.s_audio_stopped)
@@ -1682,6 +1683,7 @@ class MainActivity : AppCompatActivity() {
             !supportsPstn -> R.string.s_audio_unsupported_short
             ready && !display.connected -> R.string.s_audio_connect_receiver
             ready && !display.callSharing -> R.string.s_audio_enable_call_sharing
+            ready && supportsLegacyExynosAudio() -> R.string.s_legacy_exynos_detail
             ready -> R.string.s_audio_calls_ready
             else -> R.string.s_audio_two_way_required
         }

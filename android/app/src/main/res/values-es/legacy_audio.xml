@@ -1,0 +1,4 @@
+<resources>
+    <string name="s_legacy_exynos_detail">Modo experimental para Galaxy J7 Core (j7velte), Android 11–12: requiere acceso root directo. Comprueba el audio con una llamada real. No utilices este modo para llamadas de emergencia.</string>
+    <string name="s_legacy_exynos_loaded">Motor de audio J7 cargado; prueba con una llamada real</string>
+</resources>

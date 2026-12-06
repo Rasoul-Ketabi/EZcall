@@ -1,0 +1,4 @@
+<resources>
+    <string name="s_legacy_exynos_detail">Deneysel Galaxy J7 Core (j7velte), Android 11–12: doğrudan root erişimi gerekir. Sesi gerçek bir aramayla doğrulayın. Acil durum aramalarında bu moda güvenmeyin.</string>
+    <string name="s_legacy_exynos_loaded">J7 ses motoru yüklendi — gerçek arama testi gerekli</string>
+</resources>

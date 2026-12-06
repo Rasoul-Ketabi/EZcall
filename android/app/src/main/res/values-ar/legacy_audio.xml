@@ -1,0 +1,4 @@
+<resources>
+    <string name="s_legacy_exynos_detail">مسار تجريبي لهاتف Galaxy J7 Core (j7velte) بنظام Android 11–12: يلزم الوصول المباشر بصلاحيات الجذر. يجب اختبار توافق الصوت بمكالمة حقيقية. لا تعتمد على هذا الوضع لمكالمات الطوارئ.</string>
+    <string name="s_legacy_exynos_loaded">تم تحميل محرك صوت J7 — يلزم اختبار مكالمة حقيقية</string>
+</resources>
