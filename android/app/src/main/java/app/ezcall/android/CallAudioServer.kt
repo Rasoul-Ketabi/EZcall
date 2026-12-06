@@ -413,6 +413,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
         // Native AP stream remains inside the authenticated helper; 20 ms PCM frames match the existing Opus engine.
         private fun captureLegacy() {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             val stats = AudioStats("J7 Exynos far-end audio", "captured")
             while (running) {
                 val epoch = legacyEpoch
@@ -437,6 +438,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         private fun injectLegacy() {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
             var epoch = 0
             var voice = AudioBridge.UplinkPcm(0)
             var tone: ByteArray? = null

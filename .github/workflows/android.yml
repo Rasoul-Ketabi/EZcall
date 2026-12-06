@@ -45,6 +45,10 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1'
           log-accepted-android-sdk-licenses: false
 
+      - name: Verify native GSM Gateway source parity
+        run: |
+          python3 ../tools/check-j7-native-source.py
+
       - name: Build, test and lint Android apps
         run: |
           bash ./gradlew --no-daemon \
@@ -62,11 +66,21 @@ jobs:
                   assert apk.read(name)[:4] == b"\x7fELF", name
           PY
 
+      - name: Verify signed installable J7 Sender
+        run: |
+          "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+          "${ANDROID_HOME}/build-tools/36.0.0/zipalign" -c -v 4 app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p "$RUNNER_TEMP/ezcall-j7"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/ezcall-j7/EZCall-Sender-0.1.65-j7-alpha1.apk"
+          cd "$RUNNER_TEMP/ezcall-j7"
+          sha256sum EZCall-Sender-0.1.65-j7-alpha1.apk > SHA256SUMS.txt
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ezcall-sender-j7-alpha1
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ runner.temp }}/ezcall-j7/
           if-no-files-found: error
+          retention-days: 30
 
       - name: Report lint errors
         if: failure()
@@ -126,6 +140,34 @@ jobs:
           name: android-ui-api-${{ matrix.api }}
           path: android/*/build/reports/androidTests/connected/debug/
           if-no-files-found: ignore
+
+  j7-preview:
+    name: Publish verified J7 test APK
+    if: github.repository == 'Rasoul-Ketabi/EZcall' && github.ref == 'refs/heads/feature/android11-exynos-audio' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ezcall-sender-j7-alpha1
+          path: preview
+      - name: Publish commit-specific prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd preview
+          sha256sum -c SHA256SUMS.txt
+          tag="j7-preview-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Preview for this exact commit already exists; not overwriting it."
+            exit 0
+          fi
+          gh release create "$tag" EZCall-Sender-0.1.65-j7-alpha1.apk SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "EZCall J7 Android 11 preview — ${GITHUB_SHA:0:12}" \
+            --notes "CI-verified debug APK. Native Exynos route imported from the previously tested GSM Gateway. Root-only j7velte SDK 30–32. Real call and handset restoration tests are still required. Debug signature may differ from existing installations."
 
   unsigned-release:
     name: Build unsigned Android releases

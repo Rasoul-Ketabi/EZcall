@@ -12,6 +12,9 @@ android {
 
     buildFeatures { aidl = true }
 
+    // Match the prior GSM Gateway app_process loader: keep extracted native libraries available.
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     bundle {
         language { enableSplit = false }
     }

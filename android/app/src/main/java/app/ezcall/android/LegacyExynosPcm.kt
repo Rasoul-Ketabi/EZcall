@@ -24,6 +24,7 @@ internal object LegacyExynosPcm {
     private val lock = ReentrantReadWriteLock(true)
     private const val NATIVE_FRAME_SAMPLES = 480 // Preserve the previously tested 10 ms native cadence.
     private var generation = 0
+    private var nextRxRouteCheck = 0L
     private var active = 0
 
     private val loaded: Boolean by lazy {
@@ -56,12 +57,18 @@ internal object LegacyExynosPcm {
         nativeStart(AudioBridge.SAMPLE_RATE)?.let { throw IOException(it) }
         generation = if (generation == Int.MAX_VALUE) 1 else generation + 1
         active = generation
+        nextRxRouteCheck = 0L
         active
     }
 
     fun read(epoch: Int): ByteArray? = lock.read readFrame@ {
         if (epoch == 0 || active != epoch) return@readFrame null
-        check(nativeRouteIntact()) { "Native mixer changed" }
+        // Match the known-good worker's 250 ms downlink verification cadence.
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= nextRxRouteCheck) {
+            check(nativeRouteIntact()) { "Native mixer changed" }
+            nextRxRouteCheck = now + 250
+        }
         val frame = ShortArray(AudioBridge.FRAME_SAMPLES)
         val chunk = ShortArray(NATIVE_FRAME_SAMPLES)
         for (offset in frame.indices step NATIVE_FRAME_SAMPLES) {
@@ -74,10 +81,10 @@ internal object LegacyExynosPcm {
 
     fun write(epoch: Int, frame: ByteArray): Boolean = lock.read {
         if (epoch == 0 || active != epoch) return@read false
-        check(nativeRouteIntact()) { "Native mixer changed" }
         require(frame.size == AudioBridge.FRAME_BYTES)
         val samples = decode(frame)
         for (offset in samples.indices step NATIVE_FRAME_SAMPLES) {
+            check(nativeRouteIntact()) { "Native mixer changed" }
             val chunk = samples.copyOfRange(offset, offset + NATIVE_FRAME_SAMPLES)
             val count = nativeWrite(chunk, chunk.size)
             if (count != chunk.size) throw IOException("Native injection failed: $count")

@@ -11,3 +11,6 @@ The existing authenticated loopback helper runs as verified UID 0. Mixer access 
 4. Verify a recent Android 13+ device still uses the original framework path. No hardware test is represented by CI.
 
 Debug APKs use a different key from upstream; keep backups of pairing/local data before uninstalling any existing app. An independent branch protects main until device acceptance.
+
+## Provenance and delivery
+Native source parity is enforced in CI against Git blob 0506984ec368f7cb78a817ca76b4eaea42191786 from GSM Gateway (the current native file remains identical to the known-good commit). Only the header and JNI symbol prefix differ. The native cadence and mixer verification follow that worker. The new EZCall transport adapter still requires a real SIM call test. CI verifies both ARM libraries, APK signature and alignment, then publishes a commit-specific prerelease; no unverified APK is promoted to the default release. A debug APK can require reinstalling if the existing Sender has a different signer.
