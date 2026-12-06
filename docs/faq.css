@@ -37,6 +37,7 @@
 }
 .faq-search-box input::-webkit-search-cancel-button { display: none; }
 .faq-search-box input::placeholder { color: var(--muted); }
+[dir="rtl"] .faq-search-box input:placeholder-shown { direction: rtl; }
 .faq-page button {
   border: 0;
   cursor: pointer;
@@ -109,6 +110,7 @@
 .faq-help p, .faq-empty p { color: var(--muted); margin-block: .5rem .85rem; }
 .faq-help .actions { justify-content: start; margin: 0; }
 @media (max-width: 46rem) {
+  .faq-hero { padding-block: 2rem 1rem; }
   .faq-layout { grid-template-columns: minmax(0, 1fr); }
   .faq-sidebar { position: static; }
   .faq-topics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr)); gap: .4rem; }
