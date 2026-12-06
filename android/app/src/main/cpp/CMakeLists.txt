@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(ezcall_exynos C)
+add_library(ezcall_exynos SHARED exynos_pcm.c)
+target_compile_options(ezcall_exynos PRIVATE -Wall -Wextra)
+target_link_libraries(ezcall_exynos PRIVATE dl)

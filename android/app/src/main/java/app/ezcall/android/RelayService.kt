@@ -329,6 +329,13 @@ internal class RelayService : Service() {
                     sendAudioState(callId, reason)
                     return@post
                 }
+                if (failed && supportsLegacyExynosAudio()) {
+                    // A device-specific mixer failure must not cause repeated automatic route changes.
+                    handsetAudioCall = callId
+                    sendAudioState(callId, reason)
+                    if (!stopped) startVisible(RelayState.current.connected)
+                    return@post
+                }
                 if ((restart || failed) && canRetryAudio(callId)) {
                     val plan = routePlan?.takeIf { failed && routeFailed && it.callId == callId }
                     if (plan?.canRemember == true) {
@@ -1780,7 +1787,7 @@ internal class RelayService : Service() {
         audioCommitted = false
         audioPublished = false
         val plan = routePlan?.takeIf { it.callId == id } ?:
-            CallAudioRoute.initial(id, CallAudio.Setup.normalCallMode(this), trial?.mode,
+            CallAudioRoute.initial(id, supportsLegacyExynosAudio() || CallAudio.Setup.normalCallMode(this), trial?.mode,
                 Build.MODEL, Build.VERSION.INCREMENTAL, UplinkHealth.lastAutomaticRouteIsNormal(this)).also {
                 routePlan = it
                 RelayState.lastAudioDelivery = null
@@ -1793,7 +1800,7 @@ internal class RelayService : Service() {
         awaitAudioRoute(AUDIO_SETUP_TIMEOUT_MS)
         audio.begin(id, audioAttempt, payloadLimit, supportsPairs = channel.supportsAudioPairs(),
             normal = plan.normal, trial = trial,
-            lanPcm = audioRouteV2 && channel.supportsLanAudio() && channel.supportsLanPcm())
+            lanPcm = !supportsLegacyExynosAudio() && audioRouteV2 && channel.supportsLanAudio() && channel.supportsLanPcm())
         startVisible(RelayState.current.connected)
     }
 

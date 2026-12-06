@@ -1,0 +1,4 @@
+<resources>
+    <string name="s_legacy_exynos_detail">Experimental Galaxy J7 Core (j7velte), Android 11–12: direct root is required. Audio hardware compatibility must be tested with a real call. Do not rely on this mode for emergency calls.</string>
+    <string name="s_legacy_exynos_loaded">J7 audio backend loaded — real call test required</string>
+</resources>
