@@ -195,4 +195,11 @@
     <string name="s_share_call_history">Partagez les 100 derniers appels Android avec les récepteurs associés.</string>
     <string name="s_relay_open_call_audio">Commandes audio de l’appel</string>
     <string name="s_android_setting_unchanged">Le réglage Android est resté inchangé.</string>
+    <string name="s_linked_call_notice">Laisser l’écran éteint lorsqu’un récepteur est connecté</string>
+    <string name="s_linked_call_notice_detail">Afficher une notification d’appel entrant avec Répondre et Refuser lorsqu’un récepteur est connecté.</string>
+    <string name="s_remote_sms_delete">Autoriser les récepteurs à supprimer des SMS</string>
+    <string name="s_remote_sms_delete_detail">Les récepteurs associés peuvent supprimer définitivement les SMS sélectionnés de ce téléphone.</string>
+    <string name="s_remote_sms_delete_setup">Configurez d’abord le débogage sans fil sur ce téléphone.</string>
+    <string name="s_remote_sms_delete_confirm">Autorisez EZcall à modifier les SMS via le débogage sans fil de ce téléphone. L’application de messagerie actuelle reste sélectionnée.</string>
+    <string name="s_remote_sms_delete_unavailable">Android n’a pas autorisé la suppression des SMS.</string>
 </resources>

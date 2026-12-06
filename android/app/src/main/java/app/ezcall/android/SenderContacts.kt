@@ -135,6 +135,14 @@ internal class SenderContacts(private val context: Context) {
                     .withSelection("${Data._ID} = ? AND is_read_only = 0", arrayOf(it.id))
                     .withExpectedCount(1).build()
             }
+            for ((number, key) in values.zip(keys)) {
+                val matching = phones.filter { (key(it.value) ?: it.value.trim()) == key }
+                if (matching.isEmpty() || matching.any { it.value.trim() == number }) continue
+                if (matching.size != 1) return "read_only"
+                operations += Operation.newUpdate(Data.CONTENT_URI)
+                    .withSelection("${Data._ID} = ? AND is_read_only = 0", arrayOf(matching.single().id))
+                    .withValue(Phone.NUMBER, number).withExpectedCount(1).build()
+            }
             values.zip(keys).filter { (_, k) -> phones.none { (key(it.value) ?: it.value.trim()) == k } }
                 .forEach { (number, _) -> operations += insertPhone(raw.first, number) }
         }

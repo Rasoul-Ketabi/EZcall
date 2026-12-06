@@ -22,4 +22,6 @@ Build with JDK 21 and Android SDK 36 from the `android` directory.
 adb install -r .\receiver\build\outputs\apk\debug\receiver-debug.apk
 ```
 
+Build the unsigned Google Play bundle with `./gradlew :receiver:bundlePlayRelease` (use `.\gradlew.bat` on Windows). The Play build uses Google Play for updates and omits the APK installer entry point and permission. The GitHub builds continue to offer direct updates in Settings.
+
 Verify on two Android phones by pairing, testing the connection, placing an incoming call, receiving an SMS, syncing contacts, then locking and unlocking the receiver. Toggle Bluetooth and check that the connection recovers. With call audio configured, answer a test call and check both directions before relying on it for a SIM call.

@@ -18,9 +18,19 @@ android {
         applicationId = "app.ezcall.receiver"
         minSdk = 29
         targetSdk = 36
-        versionCode = 42
-        versionName = "0.1.41"
+        versionCode = 44
+        versionName = "0.1.43"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
+    }
+
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
+        }
     }
 
     compileOptions {

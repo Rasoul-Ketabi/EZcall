@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_delete_sender_setup">Android’e bağlanın ve Gönderici’nin paylaşım ayarlarında alıcıların SMS silmesine izin verin.</string>
+    <string name="sms_delete_sender_confirm">Seçili SMS’ler bu telefondan ve gönderen Android’den kalıcı olarak silinsin mi?</string>
+    <string name="sms_deleted_sender">SMS’ler gönderen Android’den silindi.</string>
+    <string name="sms_delete_sender_failed">Android tüm silme işlemlerini onaylamadı. Kalan mesajlar hâlâ gösteriliyor.</string>
+    <string name="sms_react">Tepki ver</string>
+    <string name="sms_reaction_sends_sms">Tepkiniz SMS olarak gönderilir.</string>
+    <string name="sms_reaction_failed">Tepki gönderilemedi. Bağlantıyı ve mesaj uzunluğunu kontrol edin.</string>
+    <string name="sms_reaction_love">Sevdim</string>
+    <string name="sms_reaction_like">Beğendim</string>
+    <string name="sms_reaction_dislike">Beğenmedim</string>
+    <string name="sms_reaction_laugh">Gülme</string>
+    <string name="sms_reaction_emphasize">Vurgu</string>
+    <string name="sms_reaction_question">Soru</string>
+    <string name="sms_select">Seç</string>
+    <string name="sms_selected_count">%1$d seçildi</string>
+    <string name="r_decline_with_sms">SMS ile reddet</string>
+    <string name="r_decline_with_sms_failed">Arama veya SMS gönderimi kullanılamıyor.</string>
+    <string name="sms_delete_in_progress">SMS’ler gönderen Android’den siliniyor…</string>
+</resources>

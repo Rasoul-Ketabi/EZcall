@@ -29,6 +29,22 @@ class SmsWorkflowTest {
         assertNull(smsCode("Order 482013"))
         assertNull(smsCode("Code 482013 or 182401"))
         assertNull(smsCode("Verification code: ABC482013"))
+        assertEquals("482913", smsCode("OTP:482913"))
+        assertEquals("482913", smsCode("PIN:482913"))
+        assertEquals("482913", smsCode("کد:۴۸۲۹۱۳"))
+        assertEquals("482913", smsCode("رمز:٤٨٢٩١٣"))
+        assertNull(smsCode("Your postcode is 482913"))
+        assertNull(smsCode("Your shipping number is 482913"))
+        assertNull(smsCode("Your verification code is +482913"))
+        assertNull(smsCode("Code costs $ 482913"))
+        assertNull(smsCode("Loved “OTP:482913”"))
+    }
+
+    @Test fun reactionsUseTheSameQuotedSmsFormatAsIPhone() {
+        val message = "Line 1\nسلام"
+        assertEquals("Liked “Line 1\nسلام”", SmsReaction.LIKE.message(message))
+        for (reaction in SmsReaction.entries) assertEquals(reaction to message, SmsReaction.parse(reaction.message(message)))
+        assertNull(SmsReaction.parse("Liked “hello” later"))
     }
 
     @Test fun autofillUsesOnlyFreshIncomingCodesAndKeepsDomainBinding() {

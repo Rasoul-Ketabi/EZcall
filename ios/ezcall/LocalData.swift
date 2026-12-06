@@ -1,8 +1,9 @@
 import CryptoKit
+import Darwin
 import Foundation
 import Security
 
-struct RelaySMS: Codable, Identifiable, Hashable {
+struct RelaySMS: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let address: String
     let body: String
@@ -17,7 +18,7 @@ struct RelaySMS: Codable, Identifiable, Hashable {
 
 }
 
-struct RelayCall: Codable, Identifiable, Hashable {
+struct RelayCall: Codable, Identifiable, Hashable, Sendable {
     static let historyLimit = 500
 
     enum Disposition: String, Codable, Hashable { case rejected, blocked }
@@ -86,7 +87,8 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     var favoriteKey: String { contactKey ?? id }
 }
 
-struct DeletedCallMatch: Codable {
+struct DeletedCallMatch: Codable, Sendable {
+    static let historyTolerance = 15_000.0
     let date: Double
     let addressDigest: Data
     let direction: String
@@ -99,7 +101,7 @@ struct DeletedCallMatch: Codable {
     }
 
     func matches(_ call: RelayCall) -> Bool {
-        call.direction == direction && abs(call.date - date) <= 1_000 &&
+        call.direction == direction && abs(call.date - date) <= Self.historyTolerance &&
             Self.digest(call.address) == addressDigest
     }
 
@@ -108,11 +110,12 @@ struct DeletedCallMatch: Codable {
     }
 }
 
-struct RelayData: Codable {
+struct RelayData: Codable, Sendable {
     static let keptIDPrefix = "local-kept:"
 
     var messages: [RelaySMS] = []
     var calls: [RelayCall] = []
+    var callJournalGeneration: UUID? = nil
     var importedCalls: [RelayCall]? = nil
     var callHistoryVersion: String? = nil
     var contacts: [RelayContact] = []
@@ -320,7 +323,8 @@ struct RelayData: Codable {
             if let index = remaining.indices.filter({ index in
                 let live = remaining[index]
                 return (smsDestination(live.address) ?? live.address) == number &&
-                    (live.direction == nil || live.direction == imported.direction) && abs(live.date - imported.date) <= 15_000
+                    (live.direction == nil || live.direction == imported.direction) &&
+                    abs(live.date - imported.date) <= DeletedCallMatch.historyTolerance
             }).min(by: { abs(remaining[$0].date - imported.date) < abs(remaining[$1].date - imported.date) }) {
                 matches[imported.id] = remaining.remove(at: index).id
             }
@@ -346,9 +350,11 @@ struct RelayData: Codable {
         var rows = history.filter { seen.insert($0.id).inserted }
         var pending: [DeletedCallMatch] = []
         let live = calls.compactMap(DeletedCallMatch.init)
-        for deletion in deletedCallsAwaitingHistory ?? [] {
+        let deletions = deletedCallsAwaitingHistory ?? []
+        for deletion in deletions {
             let candidates = rows.indices.filter { deletion.matches(rows[$0]) }
-            if candidates.count == 1, let index = candidates.first, !live.contains(where: { $0.matches(rows[index]) }) {
+            if candidates.count == 1, let index = candidates.first, !live.contains(where: { $0.matches(rows[index]) }),
+               deletions.filter({ $0.matches(rows[index]) }).count == 1 {
                 deletedCallIDs = (deletedCallIDs ?? []).union([rows.remove(at: index).id])
             } else {
                 pending.append(deletion)
@@ -400,7 +406,8 @@ struct RelayData: Codable {
         }
         switch call.state {
         case .ended:
-            call.missed = previous?.missed == true || (previous?.state == .ringing && previous?.missed != false)
+            call.missed = call.disposition == nil &&
+                (previous?.missed == true || (previous?.state == .ringing && previous?.missed != false))
         case .ringing:
             call.missed = previous?.missed == false || previous?.state == .active || previous?.state == .dialing ? false : nil
         case .active, .dialing, .held:
@@ -511,7 +518,18 @@ struct PairingRecord: Codable {
     let peripheralID: UUID
 }
 
+struct RelayLiveCalls: Codable {
+    let generation: UUID
+    let calls: [RelayCall]
+
+    func restore(in data: inout RelayData) {
+        guard generation == data.callJournalGeneration, calls.count <= 100 else { return }
+        data.calls = calls
+    }
+}
+
 enum LocalVault {
+    @MainActor private static var generation: UUID?
     enum Failure: Error { case keychain(OSStatus), corrupt, protectedDataUnavailable }
 
     private static let query: [String: Any] = [
@@ -532,7 +550,7 @@ enum LocalVault {
         query.merging([kSecAttrAccount as String: "pending-sms"]) { _, new in new }
     }
 
-    static func loadPairing(canInitialize: Bool) throws -> PairingRecord? {
+    @MainActor static func loadPairing(canInitialize: Bool) throws -> PairingRecord? {
         let marker = try directory().appendingPathComponent("installed")
         do {
             _ = try Data(contentsOf: marker)
@@ -579,8 +597,13 @@ enum LocalVault {
         guard status == errSecSuccess else { throw Failure.keychain(status) }
     }
 
-    static func removePairing(keepingInbox: Bool = false) throws {
+    @MainActor static func removePairing(keepingInbox: Bool = false) throws {
         try removeItem(query, file: keepingInbox ? nil : dataFile())
+        if !keepingInbox {
+            generation = nil
+            try? FileManager.default.removeItem(at: callJournalFile())
+        }
+        discardPreparedSyncs()
         clearPendingSMS()
     }
 
@@ -628,8 +651,15 @@ enum LocalVault {
         if let file, FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: file) }
     }
 
-    static func loadData(using key: Data) throws -> RelayData {
-        try loadData(using: key, at: dataFile())
+    @MainActor static func loadData(using key: Data) throws -> RelayData {
+        generation = nil
+        discardPreparedSyncs()
+        var data = try loadData(using: key, at: dataFile())
+        generation = data.callJournalGeneration
+        if generation != nil, let journal = try? load(RelayLiveCalls.self, using: key, at: callJournalFile()) {
+            journal.restore(in: &data)
+        }
+        return data
     }
 
     static func loadArchive() throws -> RelayData? {
@@ -638,23 +668,78 @@ enum LocalVault {
     }
 
     private static func loadData(using key: Data, at path: URL) throws -> RelayData {
+        try load(RelayData.self, using: key, at: path) ?? RelayData()
+    }
+
+    private static func load<Value: Decodable>(_ type: Value.Type, using key: Data, at path: URL) throws -> Value? {
         guard key.count == 32 else { throw Failure.corrupt }
         let encrypted: Data
         do {
             encrypted = try Data(contentsOf: path)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
-            return RelayData()
+            return nil
         }
         let box = try AES.GCM.SealedBox(combined: encrypted)
         let plain = try AES.GCM.open(box, using: SymmetricKey(data: key))
-        return try JSONDecoder().decode(RelayData.self, from: plain)
+        return try JSONDecoder().decode(type, from: plain)
     }
 
-    static func saveData(_ data: RelayData, using key: Data) throws {
-        try saveData(data, using: key, at: dataFile())
+    @MainActor static func saveData(_ data: RelayData, using key: Data) throws {
+        var next = data
+        next.callJournalGeneration = UUID()
+        try save(next, using: key, at: dataFile())
+        generation = next.callJournalGeneration
+        try? FileManager.default.removeItem(at: callJournalFile())
     }
 
-    private static func saveData(_ data: RelayData, using key: Data, at path: URL) throws {
+    @MainActor static func saveLiveCalls(_ data: RelayData, using key: Data) throws {
+        guard let generation else { return try saveData(data, using: key) }
+        try save(RelayLiveCalls(generation: generation, calls: data.calls), using: key, at: callJournalFile())
+    }
+
+    struct PreparedSync: Sendable {
+        let file: URL
+        let generation: UUID
+
+        func discard() {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    static func prepareSyncSave(_ data: RelayData, using key: Data) throws -> PreparedSync {
+        let generation = UUID()
+        let file = try directory().appendingPathComponent("relay-sync-\(generation.uuidString).tmp")
+        let prepared = PreparedSync(file: file, generation: generation)
+        var next = data
+        next.callJournalGeneration = generation
+        do {
+            try save(next, using: key, at: file)
+        } catch {
+            prepared.discard()
+            throw error
+        }
+        return prepared
+    }
+
+    @MainActor static func commitSyncSave(_ prepared: PreparedSync) throws {
+        let target = try dataFile()
+        let status = prepared.file.path.withCString { source in
+            target.path.withCString { destination in Darwin.rename(source, destination) }
+        }
+        guard status == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        generation = prepared.generation
+        try? FileManager.default.removeItem(at: callJournalFile())
+    }
+
+    private static func discardPreparedSyncs() {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory(),
+                                                                      includingPropertiesForKeys: nil) else { return }
+        for file in files where file.lastPathComponent.hasPrefix("relay-sync-") && file.pathExtension == "tmp" {
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    private static func save<Value: Encodable>(_ data: Value, using key: Data, at path: URL) throws {
         let plain = try JSONEncoder().encode(data)
         guard let encrypted = try AES.GCM.seal(plain, using: SymmetricKey(data: key)).combined else { throw Failure.corrupt }
         try encrypted.write(to: path, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -664,6 +749,9 @@ enum LocalVault {
         try directory().appendingPathComponent("relay.v1")
     }
 
+    private static func callJournalFile() throws -> URL {
+        try directory().appendingPathComponent("relay-live-calls.v1")
+    }
     private static func archiveFile() throws -> URL {
         try directory().appendingPathComponent("archive.v1")
     }

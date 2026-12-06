@@ -8,6 +8,53 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+private struct RelaySceneID: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var relaySceneID: String? {
+        get { self[RelaySceneID.self] }
+        set { self[RelaySceneID.self] = newValue }
+    }
+}
+
+private struct RelayWindow<Content: View>: View {
+    @State private var sceneID: String?
+    let content: (String?) -> Content
+
+    var body: some View {
+        content(sceneID)
+            .environment(\.relaySceneID, sceneID)
+            .background(Reader { sceneID = $0 }.accessibilityHidden(true))
+    }
+
+    private struct Reader: UIViewRepresentable {
+        let report: (String) -> Void
+
+        func makeUIView(context: Context) -> SceneView {
+            let view = SceneView()
+            view.isUserInteractionEnabled = false
+            view.report = report
+            return view
+        }
+
+        func updateUIView(_ uiView: SceneView, context: Context) { uiView.report = report }
+
+        final class SceneView: UIView {
+            var report: ((String) -> Void)?
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let identifier = self.window?.windowScene?.session.persistentIdentifier else { return }
+                    self.report?(identifier)
+                }
+            }
+        }
+    }
+}
+
 @main
 @MainActor
 struct EzcallApp: App {
@@ -29,6 +76,8 @@ struct EzcallApp: App {
     @State private var searchListID = UUID()
     @State private var messagePath: [MessageDestination] = []
     @State private var composingMessage = false
+    @State private var decliningCall: RelayCall?
+    @State private var declineText = ""
     @State private var composeRecipient: String?
     @State private var composeText = ""
     @State private var pendingDefaultMessage: String?
@@ -37,7 +86,7 @@ struct EzcallApp: App {
     @State private var pendingCallback: Callback?
     @State private var pendingWidgetAction: WidgetConnection.HistoryAction?
     @AppStorage("setupComplete") private var setupComplete = false
-    @AppStorage("ezcall.minimumSupportedBuild") private var minimumSupportedBuild = 0
+    @AppStorage(IOSUpdatePolicy.minimumBuildKey) private var minimumSupportedBuild = 0
     @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
     @Environment(\.scenePhase) private var scenePhase
@@ -69,7 +118,7 @@ struct EzcallApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { windowContent }
+        WindowGroup { RelayWindow { windowContent(sceneID: $0) } }
         .backgroundTask(.appRefresh(Self.refreshID)) {
             await relay.refreshInBackground()
             await scheduleRefresh()
@@ -119,7 +168,7 @@ struct EzcallApp: App {
         }
     }
 
-    private var windowContent: some View {
+    private func windowContent(sceneID: String?) -> some View {
         ZStack {
             if updateRequired {
                 RequiredUpdateView()
@@ -128,7 +177,7 @@ struct EzcallApp: App {
                            !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
                     }
             } else {
-                availableContent
+                availableContent(sceneID: sceneID)
             }
         }
         .onAppear {
@@ -136,10 +185,8 @@ struct EzcallApp: App {
             scenePhaseChanged(scenePhase)
         }
         .task(id: scenePhase) {
-            guard scenePhase == .active,
-                  let minimum = await IOSUpdatePolicy.fetchMinimumSupportedBuild(),
-                  !Task.isCancelled else { return }
-            minimumSupportedBuild = minimum
+            guard scenePhase == .active else { return }
+            await IOSUpdatePolicy.refreshMinimumSupportedBuild()
         }
         .onChange(of: updateRequired) { required in
             guard required else { return }
@@ -160,8 +207,8 @@ struct EzcallApp: App {
                                        minimumSupportedBuild: minimumSupportedBuild)
     }
 
-    private var availableContent: some View {
-        routedContent
+    private func availableContent(sceneID: String?) -> some View {
+        routedContent(sceneID: sceneID)
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 while !Task.isCancelled {
@@ -204,7 +251,7 @@ struct EzcallApp: App {
                 Text(recipient)
             }
             .alert("Call Audio Unavailable", isPresented: Binding(
-                get: { relay.handsetDial != nil },
+                get: { relay.handsetDial != nil && (relay.handsetDial?.sceneID == nil || relay.handsetDial?.sceneID == sceneID) },
                 set: { if !$0 { relay.resolveHandsetDial(continueCall: false) } }
             )) {
                 Button("Continue Call") { relay.resolveHandsetDial(continueCall: true) }
@@ -214,7 +261,7 @@ struct EzcallApp: App {
             }
             .alert(pendingCallback?.missed == true ? LocalizedStringKey("Call Back Last Missed Call") : "Call",
                    isPresented: callbackShown, presenting: pendingCallback) { callback in
-                Button("Call") { relay.dial(callback.number) }
+                Button("Call") { relay.dial(callback.number, sceneID: sceneID) }
                 Button("Cancel", role: .cancel) {}
             } message: { callback in
                 Text(callback.number)
@@ -225,8 +272,8 @@ struct EzcallApp: App {
         Binding(get: { pendingCallback != nil }, set: { if !$0 { pendingCallback = nil } })
     }
 
-    private var routedContent: some View {
-        appContent
+    private func routedContent(sceneID: String?) -> some View {
+        appContent(sceneID: sceneID)
             .sheet(isPresented: $settings, onDismiss: {
                 phoneToolDestination = nil
                 openDefaultMessageIfReady()
@@ -323,22 +370,22 @@ struct EzcallApp: App {
         guard let action = intent ?? pendingWidgetAction else { return }
         relay.widgetHistoryIntent = nil
         pendingWidgetAction = nil
-        guard let address = relay.widgetHistoryAddress(for: action) else {
+        guard let destination = relay.widgetHistoryDestination(for: action) else {
             openURL(action.fallbackURL)
             return
         }
         settings = false
         if action.kind == .call {
             if intent != nil {
-                pendingRedial = PendingRedial(number: address, deadline: .now + .seconds(12), requiresIdle: true)
+                pendingRedial = PendingRedial(number: destination.address, deadline: .now + .seconds(12), requiresIdle: true)
                 dialRecentIfReady()
             } else {
-                pendingCallback = Callback(number: address)
+                pendingCallback = Callback(number: destination.address)
             }
         } else {
             if let id = relay.phoneCall?.id { minimizedCall = id }
             tab = .messages
-            messagePath = [MessageDestination(address: address)]
+            messagePath = [destination]
         }
     }
 
@@ -428,7 +475,7 @@ struct EzcallApp: App {
     }
 
     @ViewBuilder
-    private var appContent: some View {
+    private func appContent(sceneID: String?) -> some View {
         if relay.isPaired ? setupComplete : relay.hasLocalInbox {
             VStack(spacing: 0) {
                 if relay.liveStatusActive {
@@ -442,8 +489,17 @@ struct EzcallApp: App {
                 }
                 if let call = relay.phoneCall, call.id == minimizedCall,
                    !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
+                if let call = relay.callAvailableToDeclineWithSMS {
+                    Button {
+                        declineText = ""
+                        decliningCall = call
+                    } label: {
+                        Label("Decline with SMS", systemImage: "message").frame(minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                }
                 if let call = relay.availableHandsetCall {
-                    takeCallButton(call)
+                    takeCallButton(call, sceneID: sceneID)
                         .padding(.horizontal)
                 }
                 homeTabs
@@ -459,6 +515,25 @@ struct EzcallApp: App {
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
                 NavigationStack {
                     NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
+                }
+            }
+            .sheet(item: $decliningCall) { call in
+                NavigationStack {
+                    Form {
+                        TextField("Text Message · SMS", text: $declineText, axis: .vertical)
+                    }
+                    .navigationTitle("Decline with SMS")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { decliningCall = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Send") {
+                                if relay.declineWithSMS(call.id, body: declineText) { decliningCall = nil }
+                            }
+                            .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                      declineText.utf8.count > 1_024 || relay.callAvailableToDeclineWithSMS?.id != call.id)
+                        }
+                    }
                 }
             }
             .environment(\.openSMSForward, { text in
@@ -482,8 +557,8 @@ struct EzcallApp: App {
     }
 
     @ViewBuilder
-    private func takeCallButton(_ call: RelayCall) -> some View {
-        let button = Button { relay.takeHandsetCall(call) } label: {
+    private func takeCallButton(_ call: RelayCall, sceneID: String?) -> some View {
+        let button = Button { relay.takeHandsetCall(call, sceneID: sceneID) } label: {
             Label("Take Android call", systemImage: "phone.arrow.down.left")
                 .frame(minHeight: 44)
         }
@@ -618,9 +693,9 @@ struct EzcallApp: App {
         case .contacts:
             NavigationStack {
                 if choosingCallRecipient {
-                    ContactNumberPicker(contacts: relay.data.visibleContacts) { number in
+                    ContactNumberPicker(contacts: relay.data.visibleContacts) { number, sceneID in
                         choosingCallRecipient = false
-                        if let number { relay.dial(number) }
+                        if let number { relay.dial(number, sceneID: sceneID) }
                     }
                 } else {
                     ContactsView(relay: relay).homeActions(settings: openSettings)
@@ -717,6 +792,8 @@ private extension View {
 private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     private var callWindow: UIWindow?
     private weak var previousKeyWindow: UIWindow?
+    private weak var activeScene: UIWindowScene?
+    private var privacyCovers = [ObjectIdentifier: [UIView]]()
     private var requestedCall: (id: UUID, relay: RelayController, minimize: (UUID) -> Void)?
     private var presentedCallID: UUID?
 
@@ -736,15 +813,27 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
             previousKeyWindow = nil
             return
         }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }) else { return }
+        let foreground = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+        let preferred = relay.phoneCall?.sceneID.flatMap { identifier in
+            foreground.first { $0.session.persistentIdentifier == identifier }
+        }
+        guard let scene = preferred ?? [callWindow?.windowScene, activeScene].compactMap({ $0 })
+            .first(where: { $0.activationState == .foregroundActive }) ?? foreground.first else { return }
         if presentedCallID == id, let callWindow, callWindow.windowScene === scene {
             if !callWindow.isKeyWindow || callWindow.isHidden { callWindow.makeKeyAndVisible() }
             return
         }
+        if let oldWindow = callWindow, oldWindow.windowScene !== scene {
+            let wasKey = oldWindow.isKeyWindow
+            oldWindow.isHidden = true
+            if wasKey { previousKeyWindow?.makeKey() }
+            callWindow = nil
+        }
         let window = callWindow ?? UIWindow(windowScene: scene)
-        if window.windowScene !== scene { window.windowScene = scene }
-        if callWindow == nil { previousKeyWindow = scene.keyWindow }
+        if callWindow == nil {
+            previousKeyWindow = scene.keyWindow
+        }
         window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
         let language = EzcallLanguage.current
         window.rootViewController = UIHostingController(rootView: InCallView(relay: relay, callID: id) { minimize(id) }
@@ -763,7 +852,11 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
             options: [.authenticationRequired], textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
         let read = UNNotificationAction(identifier: "relay-sms-read", title: ezText("Mark as Read"), options: [.authenticationRequired])
         let copy = UNNotificationAction(identifier: "relay-sms-copy", title: ezText("Copy Code"), options: [.authenticationRequired])
+        let decline = UNTextInputNotificationAction(identifier: "relay-call-decline-sms",
+            title: ezText("Decline with SMS"), options: [.authenticationRequired],
+            textInputButtonTitle: ezText("Send"), textInputPlaceholder: ezText("Text Message · SMS"))
         UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "relay-call-reply", actions: [decline], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: "relay-sms", actions: [reply, read], intentIdentifiers: [],
                                    hiddenPreviewsBodyPlaceholder: ezText("New message on Android"), options: []),
             UNNotificationCategory(identifier: "relay-sms-code", actions: [copy, reply, read], intentIdentifiers: [],
@@ -779,6 +872,10 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                                name: .CNContactStoreDidChange, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealScene(_:)),
                                                name: UIScene.didActivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(coverScene(_:)),
+                                               name: UIScene.willDeactivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(forgetScene(_:)),
+                                               name: UIScene.didDisconnectNotification, object: nil)
         return true
     }
 
@@ -808,6 +905,15 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
+        if response.actionIdentifier == "relay-call-decline-sms",
+           let call = request.content.userInfo["callID"] as? String,
+           let body = (response as? UNTextInputNotificationResponse)?.userText {
+            Task { @MainActor in
+                RelayController.shared.declineWithSMS(call, body: body)
+                completionHandler()
+            }
+            return
+        }
         guard request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("message-") else {
             completionHandler()
             return
@@ -822,7 +928,29 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
     }
 
     @objc private func revealScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        activeScene = scene
+        forgetScene(notification)
         updateCallWindow()
+    }
+
+    @objc private func coverScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        let key = ObjectIdentifier(scene)
+        guard privacyCovers[key] == nil else { return }
+        privacyCovers[key] = scene.windows.filter { !$0.isHidden && $0.rootViewController != nil }.map { window in
+            let cover = UIView(frame: window.bounds)
+            cover.backgroundColor = .systemBackground
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.accessibilityElementsHidden = true
+            window.addSubview(cover)
+            return cover
+        }
+    }
+
+    @objc private func forgetScene(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene else { return }
+        privacyCovers.removeValue(forKey: ObjectIdentifier(scene))?.forEach { $0.removeFromSuperview() }
     }
 }
 
@@ -1043,6 +1171,7 @@ private struct SetupPermissionsView: View {
 
 @MainActor
 private struct RecentsView: View {
+    @Environment(\.relaySceneID) private var sceneID
     @ObservedObject var relay: RelayController
     @Binding var showsMissedCalls: Bool
     let openSettings: () -> Void
@@ -1163,7 +1292,7 @@ private struct RecentsView: View {
             .buttonStyle(.borderless)
             .accessibilityHint("Shows details")
 
-            Button { relay.dial(call.address) } label: {
+            Button { relay.dial(call.address, sceneID: sceneID) } label: {
                 Image(systemName: "phone.fill").font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
                     .capsuleGlass()
@@ -1330,6 +1459,7 @@ private struct LegacyKeypadDeleteStyle: PrimitiveButtonStyle {
 
 @MainActor
 private struct KeypadView: View {
+    @Environment(\.relaySceneID) private var sceneID
     @ObservedObject var relay: RelayController
     @Environment(\.scenePhase) private var scenePhase
     @State private var phoneContacts: [RelayContact] = []
@@ -1762,7 +1892,7 @@ private struct KeypadView: View {
             return
         }
         lastDialed = number
-        relay.dial(number, sim: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true))
+        relay.dial(number, sim: sim ?? relay.senderStatus?.sim_routes?.defaultLine(calls: true), sceneID: sceneID)
     }
 
     private func appendDigit(_ digit: String) {
@@ -2101,6 +2231,10 @@ private struct RelaySettings: View {
                     .pickerStyle(.navigationLink)
                 EzcallAppearancePicker()
                     .pickerStyle(.navigationLink)
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                   let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                    LabeledContent("Version", value: "\(version) (\(build))")
+                }
             }
 
             Section("Support") {

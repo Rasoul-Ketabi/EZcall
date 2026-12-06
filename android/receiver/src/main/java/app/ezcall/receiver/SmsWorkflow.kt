@@ -60,10 +60,68 @@ internal fun ReceiverData.newSyncedSmsAlerts(previous: ReceiverData, rows: Colle
 
 internal data class ScheduledMessage(val id: String, val at: Long, val address: String, val state: String)
 
+// Keep these patterns in sync with iPhone's SMSCode.
+private val otpKeyword = Regex("""(?<![\p{L}\p{M}])(?:code|passcode|otp|pin|verification|کد(?:[‌ ]?(?:ورود|تأیید|تایید))?|رمز(?:[‌ ]?عبور)?|تحقق)(?![\p{L}\p{M}])""",
+    RegexOption.IGNORE_CASE)
+private val otpDigits = Regex("""(?<![\p{L}\p{M}\p{Nd}])([\p{Nd}]{4,8})(?![\p{L}\p{M}\p{Nd}])""")
+
 internal fun smsCode(text: String): String? {
-    if (!Regex("code|passcode|otp|verification|کد|رمز|رمزعبور|تحقق", RegexOption.IGNORE_CASE).containsMatchIn(text)) return null
-    return Regex("(?<![\\p{L}\\p{Nd}])([\\p{Nd}]{4,8})(?![\\p{L}\\p{Nd}])").findAll(text)
-        .map { normalizedNumber(it.groupValues[1]) }.distinct().toList().singleOrNull()
+    if (SmsReaction.parse(text) != null || !otpKeyword.containsMatchIn(text)) return null
+    return otpDigits.findAll(text).filter { match ->
+        val prefix = text.substring(0, match.range.first).trimEnd()
+        prefix.isEmpty() || (prefix.last() != '+' &&
+            Character.getType(prefix.codePointBefore(prefix.length)) != Character.CURRENCY_SYMBOL.toInt())
+    }.map { match ->
+        match.groupValues[1].codePoints().toArray().joinToString("") { Character.digit(it, 10).toString() }
+    }.distinct().toList().singleOrNull()
+}
+
+internal enum class SmsReaction(val phrase: String, val emoji: String, val label: Int) {
+    LOVE("Loved", "❤️", R.string.sms_reaction_love),
+    LIKE("Liked", "👍", R.string.sms_reaction_like),
+    DISLIKE("Disliked", "👎", R.string.sms_reaction_dislike),
+    LAUGH("Laughed at", "😂", R.string.sms_reaction_laugh),
+    EMPHASIZE("Emphasized", "‼️", R.string.sms_reaction_emphasize),
+    QUESTION("Questioned", "❓", R.string.sms_reaction_question);
+
+    fun message(body: String) = "$phrase “$body”"
+
+    companion object {
+        fun parse(body: String): Pair<SmsReaction, String>? {
+            for (reaction in entries) {
+                val prefix = "${reaction.phrase} “"
+                if (body.startsWith(prefix) && body.endsWith("”") && body.length > prefix.length + 1) {
+                    return reaction to body.substring(prefix.length, body.length - 1)
+                }
+            }
+            return null
+        }
+    }
+}
+
+internal fun Context.confirmSmsDeletion(ids: Set<String>, done: () -> Unit = {}) {
+    if (!ReceiverState.canDeleteSms || !ReceiverState.connected) {
+        android.widget.Toast.makeText(this, R.string.sms_delete_sender_setup, android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    if (ReceiverState.deletingSms) {
+        android.widget.Toast.makeText(this, R.string.sms_delete_in_progress, android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val dialog = app.ezcall.android.ModalSheetBuilder(this).setTitle(R.string.sms_delete)
+        .setMessage(R.string.sms_delete_sender_confirm)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setDestructiveButton(R.string.sms_delete) { _, _ ->
+            val started = ReceiverService.current?.deleteSms(ids) { success ->
+                android.widget.Toast.makeText(this,
+                    if (success) R.string.sms_deleted_sender else R.string.sms_delete_sender_failed,
+                    android.widget.Toast.LENGTH_LONG).show()
+                if (success) done()
+            } == true
+            if (!started) android.widget.Toast.makeText(this, R.string.sms_delete_sender_failed,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+    dialog.show()
 }
 
 internal fun Context.copySms(text: String, sensitive: Boolean = false) {
@@ -81,6 +139,13 @@ internal class SmsNotificationAction : android.content.BroadcastReceiver() {
         val service = ReceiverService.current
         val state = ReceiverState
         if (!app.ezcall.android.PairKey(context).exists()) return
+        if (intent.action == DECLINE) {
+            val text = androidx.core.app.RemoteInput.getResultsFromIntent(intent)?.getCharSequence(TEXT)?.toString() ?: return
+            if (service?.declineWithSms(id, text) != true) {
+                android.widget.Toast.makeText(context, R.string.r_decline_with_sms_failed, android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         val data = if (service != null) state.data else ReceiverVault(context).load()
         val sms = data.messages.firstOrNull { it.id == id && it.direction == "in" } ?: return
         if (conversationKey(sms.address, data.country) in data.smsLocal.blocked) return
@@ -103,6 +168,7 @@ internal class SmsNotificationAction : android.content.BroadcastReceiver() {
     companion object {
         const val READ = "app.ezcall.receiver.SMS_READ"
         const val REPLY = "app.ezcall.receiver.SMS_REPLY"
+        const val DECLINE = "app.ezcall.receiver.CALL_DECLINE_SMS"
         const val TEXT = "smsReply"
     }
 }

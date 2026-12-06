@@ -198,4 +198,11 @@
     <string name="s_share_call_history">شارك آخر 100 مكالمة على Android مع الأجهزة المستقبلة المرتبطة.</string>
     <string name="s_relay_open_call_audio">التحكم في صوت المكالمة</string>
     <string name="s_android_setting_unchanged">لم يتغيّر إعداد Android.</string>
+    <string name="s_linked_call_notice">إبقاء الشاشة مطفأة عند الاتصال</string>
+    <string name="s_linked_call_notice_detail">إظهار إشعار للمكالمة الواردة مع خياري الرد والرفض عند اتصال جهاز استقبال.</string>
+    <string name="s_remote_sms_delete">السماح لأجهزة الاستقبال بحذف الرسائل</string>
+    <string name="s_remote_sms_delete_detail">يمكن لأجهزة الاستقبال المقترنة حذف الرسائل المحددة نهائيًا من هذا الهاتف.</string>
+    <string name="s_remote_sms_delete_setup">أكمِل إعداد التصحيح اللاسلكي على هذا الهاتف أولًا.</string>
+    <string name="s_remote_sms_delete_confirm">امنح EZcall إذن تعديل صندوق الرسائل عبر التصحيح اللاسلكي على هذا الهاتف. سيبقى تطبيق المراسلة الحالي محددًا.</string>
+    <string name="s_remote_sms_delete_unavailable">لم يمنح Android إذن حذف الرسائل.</string>
 </resources>

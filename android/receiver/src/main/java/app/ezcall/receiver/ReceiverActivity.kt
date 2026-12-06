@@ -45,6 +45,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.text.buildSpannedString
@@ -95,7 +96,9 @@ internal fun Context.receiverCallScreen(id: String, address: String? = null, nam
 internal fun AppCompatActivity.presentRingingCall(beforeOpen: () -> Unit = {}) {
     val state = ReceiverState
     val call = state.inCall ?: return
+    val relay = ReceiverService.current
     if (call.state != "ringing" || !state.paired || state.pendingCall || state.presentedCall == call.id ||
+        relay?.awaitingSystemCall == call.id || relay?.systemCalls?.containsKey(call.id) == true ||
         !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
     state.presentedCall = call.id
     beforeOpen()
@@ -258,6 +261,9 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         support = Support(this)
         pairKey = PairKey(this)
+        if (!BuildConfig.PLAY_DISTRIBUTION) {
+            savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
+        }
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
         contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
         smsQuery = savedInstanceState?.getString("smsQuery").orEmpty()
@@ -762,6 +768,9 @@ open class ReceiverActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (this is IncomingCallActivity) return
+        if (!BuildConfig.PLAY_DISTRIBUTION) {
+            appUpdates.savePending()?.let { outState.putBundle("pendingUpdate", it) }
+        }
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
         outState.putString("contactQuery", contactQuery)
@@ -803,7 +812,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         if (this is IncomingCallActivity) {
             val id = intent.identifier
-            val call = state.inCall?.takeIf { it.id == id }
+            val call = state.call(id)
             val test = state.audioTest?.takeIf { it.id == id }
             if (state.paired && test != null && call?.state != "ringing") {
                 renderAudioTestCall(test, call?.state == "active")
@@ -1039,10 +1048,11 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun renderCall() {
-        val outgoing = this is IncomingCallActivity && state.inCall == null
-        val call = state.inCall ?: if (outgoing) intent.identifier?.let {
-            ReceivedCall(it, intent.getStringExtra("address").orEmpty(), 0, "dialing", false)
-        } else null
+        val call = if (this is IncomingCallActivity) {
+            state.call(intent.identifier) ?: intent.identifier?.let {
+                ReceivedCall(it, intent.getStringExtra("address").orEmpty(), 0, "dialing", false)
+            }
+        } else state.inCall
         val name = call?.let {
             val dialName = if (this is IncomingCallActivity) intent.getStringExtra("name") else null
             dialName ?: state.data.name(it.address, getString(R.string.r_unknown))
@@ -1108,6 +1118,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(button(if (ringing) getString(R.string.r_decline) else getString(R.string.r_end_call), R.drawable.receiver_end, danger = true) {
                     ReceiverService.current?.end(call.id)
                 }.apply { isEnabled = !state.pendingCall }, fullWidth(top = if (ringing) 4 else 0))
+                addDeclineWithSms(call)
             }, fullWidth(top = 12))
             addRemoteControls(call)
         })
@@ -1246,9 +1257,32 @@ open class ReceiverActivity : AppCompatActivity() {
                         }, actionWidth())
                     }
                 }, fullWidth())
+                addDeclineWithSms(call)
             }
             addRemoteControls(call)
         })
+    }
+
+    private fun LinearLayout.addDeclineWithSms(call: ReceivedCall) {
+        if (ReceiverService.current?.canReplyToCall(call.id) != true) return
+        addView(button(getString(R.string.r_decline_with_sms), R.drawable.ic_sms, secondary = true) {
+            val field = com.google.android.material.textfield.TextInputLayout(this@ReceiverActivity).apply {
+                hint = getString(R.string.sms_reply)
+            }
+            val input = com.google.android.material.textfield.TextInputEditText(field.context).apply {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 2
+            }
+            field.addView(input)
+            ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.r_decline_with_sms).setView(field)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.r_decline_with_sms) { _, _ ->
+                    if (ReceiverService.current?.declineWithSms(call.id, input.text.toString()) != true) {
+                        android.widget.Toast.makeText(this@ReceiverActivity, R.string.r_decline_with_sms_failed,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }.show()
+        }, fullWidth(top = 8))
     }
 
     private fun renderAudioTestCall(test: ReceiverAudioTest, active: Boolean) {
@@ -1411,10 +1445,7 @@ open class ReceiverActivity : AppCompatActivity() {
                         }
                         R.string.sms_mark_read -> { markSmsLocal(ids, true); endSmsSelection() }
                         R.string.sms_mark_unread -> { markSmsLocal(ids, false); endSmsSelection() }
-                        R.string.sms_delete -> ModalSheetBuilder(this).setMessage(R.string.sms_delete_local)
-                            .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_delete) { _, _ ->
-                                if (changeSmsLocal { it.deleting(ids) }) endSmsSelection()
-                            }.show()
+                        R.string.sms_delete -> confirmSmsDeletion(ids, ::endSmsSelection)
                         else -> endSmsSelection()
                     }
                 }.show()
@@ -1657,6 +1688,12 @@ open class ReceiverActivity : AppCompatActivity() {
                                 .setNegativeButton(R.string.ez_cancel, null)
                                 .setPositiveButton(R.string.ez_continue) { _, _ ->
                                     ReceiverService.current?.setSenderInternet(enabled)
+                                }.apply {
+                                    if (enabled && state.senderInternetToggle == true) {
+                                        setNeutralButton(R.string.r_turn_off_sender_hotspot) { _, _ ->
+                                            ReceiverService.current?.setSenderInternet(false)
+                                        }
+                                    }
                                 }.show()
                         }
                     }
@@ -1713,9 +1750,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
-                addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
-                    appUpdates.check()
-                }.apply { updateDetail(getString(R.string.ez_update_detail)) })
+                if (!BuildConfig.PLAY_DISTRIBUTION) {
+                    addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
+                        appUpdates.check()
+                    }.apply { updateDetail(getString(R.string.ez_update_detail)) })
+                }
                 addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
                     opensPage = true, click = ::shareCallAudioReport))
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,
@@ -1728,8 +1767,10 @@ open class ReceiverActivity : AppCompatActivity() {
                 setOnClickListener { confirmForget() }
             }
             addView(forgetSettings, fullWidth(top = 8))
-            packageManager.getPackageInfo(packageName, 0).versionName?.let { version ->
-                addView(label(getString(R.string.ez_installed_version, version),
+            val packageInfo = packageManager.getPackageInfo(packageName, 0)
+            packageInfo.versionName?.let { version ->
+                val installed = "$version (${PackageInfoCompat.getLongVersionCode(packageInfo)})"
+                addView(label(getString(R.string.ez_installed_version, installed),
                     R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
                     gravity = Gravity.CENTER
                 }, fullWidth(top = 16))
@@ -1885,10 +1926,15 @@ open class ReceiverActivity : AppCompatActivity() {
         senderBattery.updateDetail(state.senderBattery?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r_sender_unavailable))
         val internetAvailable = state.senderInternet != null
-        enableInternet.isEnabled = connected && !state.networkPending && internetAvailable
+        enableInternet.isEnabled = connected && !state.networkPending && internetAvailable &&
+            (state.senderInternet == false || state.senderInternetToggle != null)
         internetSwitch.isEnabled = enableInternet.isEnabled
         internetSwitch.isChecked = state.senderInternet == true
-        val internetDetail = if (internetAvailable) "" else getString(R.string.r_sender_unavailable)
+        val internetDetail = when {
+            !internetAvailable -> getString(R.string.r_sender_unavailable)
+            state.senderInternet == false && state.senderInternetToggle == true -> getString(R.string.r_sender_hotspot_without_internet)
+            else -> ""
+        }
         enableInternet.updateDetail(internetDetail)
         internetSwitch.contentDescription = listOf(getString(R.string.r_enable_internet), internetDetail)
             .filter(String::isNotEmpty).joinToString(". ")

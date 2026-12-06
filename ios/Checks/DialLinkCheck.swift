@@ -39,6 +39,12 @@ struct DialLinkCheck {
         for (link, expected) in messages {
             precondition(URL(string: link).flatMap(DialLink.messageRecipient(from:)) == expected, link)
         }
+        let foreign = "+442079460000"
+        let selected = "+12079460000"
+        precondition(DialLink.threadAddress(for: selected, among: [foreign]) == selected)
+        precondition(DialLink.threadAddress(for: selected, among: [foreign, "+1 (207) 946-0000"]) == "+1 (207) 946-0000")
+        precondition(DialLink.threadAddress(for: selected, among: ["+1 (207) 946-0000", selected]) == selected)
+        precondition(DialLink.addressKey(selected) != DialLink.addressKey("12079460000"))
         print("Dial and message link checks passed (\(cases.count + messages.count) cases).")
     }
 }

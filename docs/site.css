@@ -398,6 +398,33 @@ html:has(.guide-dialog[open]) { overflow: hidden; }
 .project-heading p { margin-block-start: .28rem; color: var(--muted); text-wrap: pretty; }
 .project-icon { display: grid; flex: none; place-items: center; width: 3rem; aspect-ratio: 1; border-radius: .85rem; background: var(--soft-blue); color: var(--primary); }
 .project-icon .icon { width: 1.5rem; height: 1.5rem; }
+.supporters { padding-block: clamp(2.5rem, 5vw, 4rem); text-align: center; }
+.supporters-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(.45rem, 2vw, 1rem);
+  max-inline-size: 56rem;
+  margin: clamp(1rem, 2.5vw, 1.6rem) auto 0;
+  padding: 0;
+  list-style: none;
+}
+.supporters-list > li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .75rem;
+  padding: clamp(1rem, 2.5vw, 1.4rem) .5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--wash);
+  font-size: clamp(.875rem, 2vw, 1.15rem);
+  font-weight: 760;
+  line-height: 1.55;
+}
+.supporters-list img { border-radius: 50%; }
+@media (max-width: 35rem) {
+  .supporters-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .project-support {
   padding-block: clamp(1.2rem, 2vw, 1.7rem);
   background: var(--primary);

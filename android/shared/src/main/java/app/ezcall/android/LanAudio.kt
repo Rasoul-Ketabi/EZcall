@@ -88,7 +88,8 @@ internal class LanAudio private constructor(
                     if (peer == null) {
                         for (i in targets.indices) {
                             val target = targets[(targetOffset + i) % targets.size]
-                            write(proof.packet(now, 0), Peer(channels.first(), target))
+                            val packet = proof.packet(now, 0)
+                            channels.forEach { write(packet, Peer(it, target)) }
                         }
                         targetOffset = (targetOffset + 1) % targets.size
                     } else write(proof.packet(now, echo), peer)
@@ -204,13 +205,12 @@ internal class LanAudio private constructor(
             val hosts = message.optJSONArray("lan_hosts") ?: return null
             if (port !in 1024..65535 || hosts.length() !in 1..MAX_HOSTS) return null
             val manager = context.getSystemService(ConnectivityManager::class.java)
-            val wifi = manager.allNetworks.firstOrNull { network ->
-                manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-            } ?: return null
+            val wifi = manager.wifiBindings().distinct()
+            if (wifi.isEmpty()) return null
             val targets = (0 until hosts.length()).mapNotNull { parseAddress(hosts.optString(it)) }
                 .distinct().map { InetSocketAddress(it, port) }
             if (targets.isEmpty()) return null
-            open(targets, listOf(Binding(null, wifi)), key, onAudio, onFallback)
+            open(targets, wifi, key, onAudio, onFallback)
         }.getOrNull()
 
         private fun open(targets: List<InetSocketAddress>, bindings: List<Binding>, key: ByteArray,
@@ -221,11 +221,11 @@ internal class LanAudio private constructor(
             try {
                 for (binding in bindings) {
                     if (channels.size == MAX_HOSTS) break
-                    if (channels.any { (it.localAddress as InetSocketAddress).address == binding.address }) continue
+                    if (targets.isEmpty() && channels.any { (it.localAddress as InetSocketAddress).address == binding.address }) continue
                     val channel = DatagramChannel.open()
                     try {
                         binding.network?.bindSocket(channel.socket())
-                        channel.bind(InetSocketAddress(binding.address, port))
+                        channel.bind(InetSocketAddress(binding.address, if (targets.isEmpty()) port else 0))
                         channel.configureBlocking(false)
                         channel.register(selector, SelectionKey.OP_READ)
                         port = (channel.localAddress as InetSocketAddress).port

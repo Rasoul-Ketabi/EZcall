@@ -1,4 +1,6 @@
 <resources>
+    <string name="r_turn_off_sender_hotspot">Desactivar punto de acceso</string>
+    <string name="r_sender_hotspot_without_internet">El punto de acceso está activo sin internet móvil</string>
     <string name="r_audio_codec_failed">Android no pudo iniciar el códec Opus. Continúa la llamada en el teléfono emisor.</string>
     <string name="r_audio_setup_needed">Configura el audio de llamadas en ezcall en el teléfono emisor.</string>
     <string name="r_phone_account">Llamadas en la app Teléfono</string>

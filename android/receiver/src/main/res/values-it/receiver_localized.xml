@@ -1,4 +1,6 @@
 <resources>
+    <string name="r_turn_off_sender_hotspot">Disattiva hotspot</string>
+    <string name="r_sender_hotspot_without_internet">L’hotspot è attivo senza Internet mobile</string>
     <string name="r_audio_codec_failed">Android non è riuscito ad avviare il codec Opus. Continua la chiamata sul telefono trasmittente.</string>
     <string name="r_audio_setup_needed">Configura l’audio delle chiamate in ezcall sul telefono mittente.</string>
     <string name="r_phone_account">Chiamate nell’app Telefono</string>

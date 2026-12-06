@@ -223,6 +223,9 @@ internal class Peripheral(
                     }
                     adopt(device, "Gatt connected ${sinceOpen}ms after server open")
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    if (runCatching {
+                            manager.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED
+                        }.getOrDefault(false)) return@post
                     disconnecting.remove(device)
                     val connection = peers[device] ?: return@post
                     trace("Gatt closed by stack, status=$status")
@@ -456,6 +459,7 @@ internal class Peripheral(
         carriedLinks.remove(device)
         linkMtu.remove(device)
         disconnecting.remove(device)
+        peers[device]?.let(::remove)
     }
 
     fun links(): List<ReceiverLink> = peers.values.mapNotNull { it.link?.takeIf { _ -> it.ready && !it.closing } }

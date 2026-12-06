@@ -175,6 +175,7 @@ struct Avatar: View {
 /// A contact card for a synced contact or a bare number, reached from Recents, Contacts and Messages.
 @MainActor
 struct ContactCard: View {
+    @Environment(\.relaySceneID) private var sceneID
     @ObservedObject var relay: RelayController
     let name: String?
     let numbers: [String]
@@ -215,7 +216,7 @@ struct ContactCard: View {
                                     conversation = relay.threadAddress(for: number)
                                 }
                             }
-                            actionTile("call", systemImage: "phone.fill") { relay.dial(number) }
+                            actionTile("call", systemImage: "phone.fill") { relay.dial(number, sceneID: sceneID) }
                         }
                         .padding(.top, 6)
                     }
@@ -251,7 +252,7 @@ struct ContactCard: View {
             if !numbers.isEmpty {
                 Section {
                     ForEach(numbers, id: \.self) { number in
-                        Button { relay.dial(number) } label: {
+                        Button { relay.dial(number, sceneID: sceneID) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("Phone").font(.subheadline).foregroundStyle(.secondary)

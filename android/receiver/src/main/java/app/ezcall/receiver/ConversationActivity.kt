@@ -76,6 +76,9 @@ internal class ConversationActivity : AppCompatActivity() {
     private var lastRecipientQuery: String? = null
     private var lastClock24Hour: Boolean? = null
     private var lastStars = emptySet<String>()
+    private val selectedMessages = mutableSetOf<String>()
+    private var selectingMessages = false
+    private var renderedReactions = emptyMap<String, List<SmsReaction>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,14 +109,23 @@ internal class ConversationActivity : AppCompatActivity() {
         toolbar = MaterialToolbar(this).apply {
             setNavigationIcon(R.drawable.receiver_back)
             setNavigationContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
-            setNavigationOnClickListener { if (searchPanel.isVisible) closeSearch() else finish() }
+            setNavigationOnClickListener {
+                when {
+                    selectingMessages -> exitMessageSelection()
+                    searchPanel.isVisible -> closeSearch()
+                    else -> finish()
+                }
+            }
         }
         searchAction = toolbar.menu.add(R.string.sms_search_thread).setIcon(R.drawable.receiver_search).apply {
             iconTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurface))
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener { openSearch(); true }
         }
-        threadMenu = toolbar.menu.add(R.string.sms_options).setOnMenuItemClickListener { showThreadActions(); true }
+        threadMenu = toolbar.menu.add(R.string.sms_options).setOnMenuItemClickListener {
+            if (selectingMessages) showSelectedMessageActions() else showThreadActions()
+            true
+        }
         root.addView(toolbar)
         searchPanel = column().apply {
             setPaddingRelative(dp(16), 0, dp(16), 0)
@@ -141,7 +153,9 @@ internal class ConversationActivity : AppCompatActivity() {
         }
         root.addView(searchPanel, LinearLayout.LayoutParams(-1, -2))
         searchBack = object : OnBackPressedCallback(searchPanel.isVisible) {
-            override fun handleOnBackPressed() = closeSearch()
+            override fun handleOnBackPressed() {
+                if (selectingMessages) exitMessageSelection() else closeSearch()
+            }
         }
         onBackPressedDispatcher.addCallback(this, searchBack)
         recipientField = TextInputLayout(this).apply {
@@ -503,17 +517,63 @@ internal class ConversationActivity : AppCompatActivity() {
             markSmsLocal(setOf(sms.id), local.unread(sms))
         }
         if (state.data.messages.any { it.id == sms.id }) {
+            if (state.canSendSms && !state.pendingSms && smsRecipient(sms.address) != null) {
+                actions += R.string.sms_react to { chooseReaction(sms) }
+            }
+            actions += R.string.sms_select to {
+                if (searchPanel.isVisible) closeSearch()
+                selectingMessages = true
+                toggleMessage(sms.id)
+            }
             actions += (if (sms.id in local.starred) R.string.sms_unstar else R.string.sms_star) to {
                 changeSmsLocal { it.copy(starred = if (sms.id in it.starred) it.starred - sms.id else it.starred + sms.id) }
             }
-            actions += R.string.sms_delete to {
-                ModalSheetBuilder(this).setMessage(R.string.sms_delete_local)
-                    .setNegativeButton(android.R.string.cancel, null).setDestructiveButton(R.string.sms_delete) { _, _ ->
-                        changeSmsLocal { it.deleting(setOf(sms.id)) }
-                    }.show()
-            }
+            actions += R.string.sms_delete to { confirmSmsDeletion(setOf(sms.id)) }
         }
         chooseSmsAction(R.string.sms_options, actions)
+    }
+
+    private fun chooseReaction(sms: ReceivedSms) {
+        val reactions = SmsReaction.entries
+        val labels = reactions.map { "${it.emoji}  ${getString(it.label)}" }.toTypedArray()
+        ModalSheetBuilder(this).setTitle(R.string.sms_react).setMessage(R.string.sms_reaction_sends_sms)
+            .setItems(labels) { _, index ->
+                if (ReceiverService.current?.sendSms(sms.address, reactions[index].message(sms.body), simPicker.request) != true) {
+                    android.widget.Toast.makeText(this, R.string.sms_reaction_failed, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }.show()
+    }
+
+    private fun toggleMessage(id: String) {
+        if (!selectedMessages.add(id)) selectedMessages.remove(id)
+        lastRows = null
+        render()
+    }
+
+    private fun exitMessageSelection() {
+        selectingMessages = false
+        selectedMessages.clear()
+        lastRows = null
+        render()
+    }
+
+    private fun showSelectedMessageActions() {
+        val ids = selectedMessages.toSet()
+        val messages = state.data.messages.filter { it.id in ids }.sortedBy { it.date }
+        val text = messages.joinToString("\n\n") { it.body }
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        if (messages.isNotEmpty()) {
+            actions += android.R.string.copy to { copySms(text, messages.any { smsCode(it.body) != null }); exitMessageSelection() }
+            actions += R.string.sms_forward to {
+                startActivity(android.content.Intent(this, ConversationActivity::class.java).putExtra("draft", text))
+                exitMessageSelection()
+            }
+            actions += R.string.sms_mark_read to { markSmsLocal(ids, true); exitMessageSelection() }
+            actions += R.string.sms_mark_unread to { markSmsLocal(ids, false); exitMessageSelection() }
+            actions += R.string.sms_delete to { confirmSmsDeletion(ids, ::exitMessageSelection) }
+        }
+        actions += R.string.sms_done to ::exitMessageSelection
+        chooseSmsAction(R.string.sms_manage_selected, actions)
     }
 
     private fun chooseSmsFolder(key: String) {
@@ -660,7 +720,30 @@ internal class ConversationActivity : AppCompatActivity() {
             seenThreadMessages = ids
             if (arrived.isNotEmpty()) composer.post { markSmsLocal(arrived, read = true, manual = false) }
         }
-        val messages = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
+        val thread = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
+        val storedIDs = state.data.messages.asSequence().filter {
+            key != null && conversationKey(it.address, state.data.country) == key
+        }.map { it.id }.toSet()
+        val latestByBody = mutableMapOf<String, String>()
+        val reactions = mutableMapOf<String, MutableMap<String, SmsReaction>>()
+        val reactionIDs = mutableSetOf<String>()
+        for (sms in thread.asReversed()) {
+            val parsed = SmsReaction.parse(sms.body)
+            val targetID = parsed?.let { latestByBody[it.second] }
+            if (parsed != null && targetID != null && sms.id != requestedMessage && sms.id in storedIDs) {
+                reactions.getOrPut(targetID) { mutableMapOf() }[sms.direction] = parsed.first
+                reactionIDs.add(sms.id)
+            } else latestByBody[sms.body] = sms.id
+        }
+        val reactionBadges = reactions.mapValues { it.value.values.toList() }
+        val messages = thread.filterNot { it.id in reactionIDs }
+        searchBack.isEnabled = searchPanel.isVisible || selectingMessages
+        toolbar.subtitle = if (selectingMessages) getString(R.string.sms_selected_count, selectedMessages.size) else null
+        searchAction.isVisible = !selectingMessages && target != null
+        if (selectingMessages) {
+            threadMenu.isVisible = true
+            threadMenu.title = getString(R.string.sms_manage_selected)
+        } else threadMenu.title = getString(R.string.sms_options)
         val hits = if (searchPanel.isVisible && searchQuery.isNotBlank())
             messages.filter { it.body.contains(searchQuery, ignoreCase = true) } else emptyList()
         searchIndex = searchIndex.coerceIn(0, hits.lastIndex.coerceAtLeast(0))
@@ -689,7 +772,8 @@ internal class ConversationActivity : AppCompatActivity() {
         val clockContext = phoneClockContext()
         val use24HourClock = DateFormat.is24HourFormat(clockContext)
         if (linkedRow < 0 && !changedHighlight && lastRows == rows && lastClock24Hour == use24HourClock &&
-            lastRange == range && lastStars == state.data.smsLocal.starred) return
+            lastRange == range && lastStars == state.data.smsLocal.starred && renderedReactions == reactionBadges) return
+        renderedReactions = reactionBadges
         lastStars = state.data.smsLocal.starred
         lastClock24Hour = use24HourClock
         lastRange = range
@@ -719,7 +803,7 @@ internal class ConversationActivity : AppCompatActivity() {
             }
             val textBubble = TextView(this).apply {
                 setTextAppearance(R.style.TextAppearance_ezcall_BodyLarge)
-                val highlighted = sms.id == highlightedMessage
+                val highlighted = sms.id == highlightedMessage || sms.id in selectedMessages
                 setTextColor(tone(when {
                     highlighted -> M.attr.colorOnPrimary
                     outgoing -> M.attr.colorOnPrimaryContainer
@@ -732,13 +816,18 @@ internal class ConversationActivity : AppCompatActivity() {
                 })
                 setPadding(dp(14), dp(9), dp(14), dp(9))
                 text = sms.body
-                setTextIsSelectable(true)
+                setTextIsSelectable(!selectingMessages)
+                if (selectingMessages && sms.id in storedIDs) {
+                    isSelected = sms.id in selectedMessages
+                    setOnClickListener { toggleMessage(sms.id) }
+                }
             }
             val options = androidx.appcompat.widget.AppCompatImageButton(this, null, androidx.appcompat.R.attr.actionOverflowButtonStyle).apply {
                 setImageResource(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material)
                 imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurfaceVariant))
                 contentDescription = getString(R.string.sms_options)
                 tooltipText = contentDescription
+                isVisible = !selectingMessages
                 setOnClickListener { showMessageActions(sms) }
             }
             box.addView(LinearLayout(this).apply {
@@ -749,7 +838,17 @@ internal class ConversationActivity : AppCompatActivity() {
                 addView(textBubble, LinearLayout.LayoutParams(-2, -2, 1f))
                 if (!outgoing) addView(options, buttonSize)
             }, LinearLayout.LayoutParams(-2, -2))
-            smsCode(sms.body)?.takeIf { sms.direction == "in" }?.let { code ->
+            reactionBadges[sms.id]?.let { badges ->
+                box.addView(TextView(this).apply {
+                    setTextAppearance(R.style.TextAppearance_ezcall_LabelMedium)
+                    setTextColor(tone(M.attr.colorOnSurface))
+                    background = bubble(M.attr.colorSurfaceContainerHigh)
+                    text = badges.joinToString(" ") { it.emoji }
+                    contentDescription = badges.joinToString(", ") { getString(it.label) }
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                }, LinearLayout.LayoutParams(-2, -2))
+            }
+            smsCode(sms.body)?.takeIf { sms.direction == "in" && !selectingMessages }?.let { code ->
                 box.addView(MaterialButton(this, null, M.attr.materialButtonOutlinedStyle).apply {
                     setText(R.string.sms_copy_code)
                     isAllCaps = false

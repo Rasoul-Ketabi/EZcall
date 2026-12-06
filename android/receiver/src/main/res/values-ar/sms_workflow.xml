@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_delete_sender_setup">اتصل بهاتف Android واسمح لأجهزة الاستقبال بحذف الرسائل من إعدادات المشاركة في الهاتف المُرسِل.</string>
+    <string name="sms_delete_sender_confirm">هل تريد حذف الرسائل المحددة نهائيًا من هذا الهاتف وهاتف Android المُرسِل؟</string>
+    <string name="sms_deleted_sender">حُذفت الرسائل من هاتف Android المُرسِل.</string>
+    <string name="sms_delete_sender_failed">لم يؤكد Android حذف كل الرسائل. لا تزال الرسائل المتبقية معروضة.</string>
+    <string name="sms_react">تفاعل</string>
+    <string name="sms_reaction_sends_sms">سيُرسل تفاعلك في رسالة نصية.</string>
+    <string name="sms_reaction_failed">تعذّر إرسال التفاعل. تحقّق من الاتصال وطول الرسالة.</string>
+    <string name="sms_reaction_love">أحببت</string>
+    <string name="sms_reaction_like">أعجبني</string>
+    <string name="sms_reaction_dislike">لم يعجبني</string>
+    <string name="sms_reaction_laugh">ضحك</string>
+    <string name="sms_reaction_emphasize">تأكيد</string>
+    <string name="sms_reaction_question">سؤال</string>
+    <string name="sms_select">تحديد</string>
+    <string name="sms_selected_count">تم تحديد %1$d</string>
+    <string name="r_decline_with_sms">رفض مع رسالة نصية</string>
+    <string name="r_decline_with_sms_failed">المكالمة أو إرسال الرسالة غير متاح حاليًا.</string>
+    <string name="sms_delete_in_progress">جارٍ حذف الرسائل من هاتف Android المُرسِل…</string>
+</resources>

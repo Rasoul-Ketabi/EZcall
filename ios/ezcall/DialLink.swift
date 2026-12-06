@@ -33,4 +33,14 @@ enum DialLink {
         let count = result.first == "+" ? result.count - 1 : result.count
         return (1...32).contains(count) ? result : nil
     }
+
+    static func addressKey(_ address: String) -> String {
+        number(from: address) ?? address.lowercased()
+    }
+
+    static func threadAddress(for address: String, among threads: [String]) -> String {
+        if threads.contains(address) { return address }
+        let key = addressKey(address)
+        return threads.first { addressKey($0) == key } ?? address
+    }
 }

@@ -102,8 +102,7 @@ jobs:
           disable-animations: true
           working-directory: android
           script: >-
-            bash ./gradlew --no-daemon --max-workers=1 :app:connectedDebugAndroidTest
-            ${{ matrix.api >= 31 && ':receiver:connectedDebugAndroidTest' || '' }}
+            bash ./gradlew --no-daemon --max-workers=1 :app:connectedDebugAndroidTest :receiver:connectedDebugAndroidTest
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -112,7 +111,7 @@ jobs:
           if-no-files-found: ignore
 
   unsigned-release:
-    name: Build unsigned release APKs
+    name: Build unsigned Android releases
     if: github.event_name == 'workflow_dispatch'
     needs: verify
     runs-on: ubuntu-24.04
@@ -135,7 +134,7 @@ jobs:
       - name: Assemble release variants
         working-directory: android
         run: |
-          bash ./gradlew --no-daemon :app:assembleRelease :receiver:assembleRelease
+          bash ./gradlew --no-daemon :app:assembleRelease :receiver:assembleRelease :receiver:bundlePlayRelease
           mkdir "$RUNNER_TEMP/ezcall-apks"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-sender-unsigned.apk"
           cp receiver/build/outputs/apk/release/receiver-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-receiver-unsigned.apk"
@@ -143,6 +142,12 @@ jobs:
         with:
           name: ezcall-android-unsigned
           path: ${{ runner.temp }}/ezcall-apks/*.apk
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ezcall-receiver-play-unsigned
+          path: android/receiver/build/outputs/bundle/playRelease/receiver-playRelease.aab
           if-no-files-found: error
           retention-days: 1
 

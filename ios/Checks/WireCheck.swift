@@ -277,7 +277,20 @@ struct WireCheck {
 
         let liveCall = RelayCall(id: "live", address: "1234567", date: 10_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out")
-        let imported = RelayCall(id: "history:42", address: "1234567", date: 9_000, state: .ended, simulated: nil,
+        let generation = UUID()
+        let journal = RelayLiveCalls(generation: generation, calls: [liveCall])
+        var journalBase = RelayData(smsCursor: "100:1")
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls.isEmpty, "A legacy cache without a generation ignores newer journal files")
+        journalBase.callJournalGeneration = generation
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls == [liveCall] && journalBase.smsCursor == "100:1",
+                  "Restoring live calls does not change the durable SMS cursor")
+        journalBase.calls = []
+        journalBase.callJournalGeneration = UUID()
+        journal.restore(in: &journalBase)
+        try check(journalBase.calls.isEmpty, "A stale journal cannot resurrect a call removed in a full commit")
+        let imported = RelayCall(id: "history:42", address: "1234567", date: 5_000, state: .ended, simulated: nil,
                                  test_audio_confirmation: nil, direction: "out", duration: 30)
         var history = RelayData(calls: [liveCall], importedCalls: [imported])
         try check(history.recentCalls == [imported], "The imported entry supplies call direction and duration without duplicating live history")
@@ -294,6 +307,12 @@ struct WireCheck {
         pendingHistory.replaceImportedCalls([imported])
         try check(pendingHistory.recentCalls.isEmpty && pendingHistory.deletedCallIDs?.contains(imported.id) == true,
                   "A later call-log sync cannot restore the deleted call")
+        let otherImported = RelayCall(id: "history:44", address: imported.address, date: 7_000, state: .ended,
+                                      simulated: nil, test_audio_confirmation: nil, direction: "out")
+        var ambiguousHistory = RelayData(calls: [liveCall])
+        _ = ambiguousHistory.deleteCalls([liveCall.id])
+        ambiguousHistory.replaceImportedCalls([imported, otherImported])
+        try check(ambiguousHistory.recentCalls.count == 2, "Two possible provider calls are preserved")
 
         for (disposition, label) in [("rejected", "Declined"), ("blocked", "Blocked")] {
             let item = Data("""
@@ -303,6 +322,10 @@ struct WireCheck {
             let decoded = try JSONDecoder().decode(RelayCall.self, from: JSONEncoder().encode(call))
             try check(decoded.historyLabel == label && RelayData(importedCalls: [decoded]).missedCalls.isEmpty,
                       "Declined and blocked calls retain their display state through a cache round trip")
+            var liveDisposition = RelayData(calls: [ringing(call.id, date: call.date)])
+            liveDisposition.update(decoded)
+            try check(liveDisposition.missedCalls.isEmpty,
+                      "An explicit declined or blocked disposition is not treated as a missed call")
         }
 
         let oldCache = Data(#"{"messages":[],"calls":[],"contacts":[]}"#.utf8)
@@ -318,6 +341,24 @@ struct WireCheck {
         activity.update(stale.ended)
         try check(activity.contacts.isEmpty && activity.favoriteContacts?.isEmpty == true && activity.calls == [current],
                   "Deleted records stay gone after restore and replay while the active call stays")
+        for text in ["OTP:482913", "PIN:482913", "کد:۴۸۲۹۱۳", "رمز:٤٨٢٩١٣"] {
+            precondition(SMSCode.extract(text) == "482913")
+        }
+        for text in ["Your postcode is 482913", "Your shipping number is 482913", "Your verification code is +482913",
+                     "Code costs $ 482913", "Loved “OTP:482913”", "Code 482013 or 182401"] {
+            precondition(SMSCode.extract(text) == nil)
+        }
+        let reactionText = "Line 1\nسلام"
+        precondition(SMSReaction.like.message(quoting: reactionText) == "Liked “Line 1\nسلام”")
+        for reaction in SMSReaction.allCases {
+            let parsed = SMSReaction.parse(reaction.message(quoting: reactionText))
+            precondition(parsed?.0 == reaction && parsed?.1 == reactionText)
+        }
+        precondition(SMSReaction.parse("Liked “hello” later") == nil)
+        let deleteRequest = SMSDeleteRequest(id: "delete-test", items: [.init(id: "sms", row: 9)])
+        let deleteJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(deleteRequest)) as? [String: Any]
+        precondition(deleteJSON?["type"] as? String == "sms_delete")
+        precondition((deleteJSON?["items"] as? [[String: Any]])?.first?["row"] as? Int == 9)
         let oldSMSLocal = Data(#"{"overrides":{},"pending":[],"deleted":[],"muted":[],"blocked":[],"mirrorRead":false}"#.utf8)
         var settings = try JSONDecoder().decode(SMSLocal.self, from: oldSMSLocal)
         settings.togglePin(message.address)

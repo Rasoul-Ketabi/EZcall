@@ -195,4 +195,11 @@
     <string name="s_share_call_history">Condividi le ultime 100 chiamate Android con i ricevitori collegati.</string>
     <string name="s_relay_open_call_audio">Controlli audio della chiamata</string>
     <string name="s_android_setting_unchanged">L’impostazione di Android non è cambiata.</string>
+    <string name="s_linked_call_notice">Mantieni lo schermo spento quando un ricevitore è connesso</string>
+    <string name="s_linked_call_notice_detail">Mostra una notifica di chiamata in arrivo con Rispondi e Rifiuta mentre un ricevitore è connesso.</string>
+    <string name="s_remote_sms_delete">Consenti ai ricevitori di eliminare SMS</string>
+    <string name="s_remote_sms_delete_detail">I ricevitori associati possono eliminare definitivamente gli SMS selezionati da questo telefono.</string>
+    <string name="s_remote_sms_delete_setup">Completa prima la configurazione del debug wireless su questo telefono.</string>
+    <string name="s_remote_sms_delete_confirm">Consenti a EZcall di modificare gli SMS tramite il debug wireless di questo telefono. L’app di messaggistica attuale resta selezionata.</string>
+    <string name="s_remote_sms_delete_unavailable">Android non ha consentito di eliminare gli SMS.</string>
 </resources>

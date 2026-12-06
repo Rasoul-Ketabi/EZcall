@@ -40,6 +40,9 @@ internal class ReceiverAudio(
     private val testDownlink = if (echoSequence != null || testLog != null)
         ArrayBlockingQueue<Packet>(if (echoSequence != null) 16 else 5) else null
     private val live = if (testDownlink == null) AdaptiveSpeechPlayback(paired) else null
+    private val devices = Any()
+    private var playbackDevice: AudioTrack? = null
+    private var recordingDevice: AudioRecord? = null
     @Volatile private var running = true
 
     init {
@@ -64,7 +67,12 @@ internal class ReceiverAudio(
     }
 
     fun close() {
-        running = false
+        synchronized(devices) {
+            if (!running) return
+            running = false
+            runCatching { playbackDevice?.pause() }
+            runCatching { recordingDevice?.stop() }
+        }
         testDownlink?.clear()
         live?.clear()
     }
@@ -102,8 +110,12 @@ internal class ReceiverAudio(
                 val startThreshold = if (Build.VERSION.SDK_INT >= 31) {
                     sink.setStartThresholdInFrames(minOf(sink.bufferSizeInFrames, Opus.FRAME_SAMPLES * startFrames))
                 } else sink.bufferSizeInFrames
-                sink.play()
-                check(sink.playState == AudioTrack.PLAYSTATE_PLAYING)
+                synchronized(devices) {
+                    if (!running) return
+                    sink.play()
+                    check(sink.playState == AudioTrack.PLAYSTATE_PLAYING)
+                    playbackDevice = sink
+                }
                 onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=$startThreshold frames")
                 onPlaying()
                 if (live != null) {
@@ -184,7 +196,10 @@ internal class ReceiverAudio(
                     onTestDetail.invoke("AudioTrack totals: underruns=$underruns")
                 }
             }
-            sink.release()
+            synchronized(devices) {
+                playbackDevice = null
+                sink.release()
+            }
         }
     }
 
@@ -286,8 +301,12 @@ internal class ReceiverAudio(
         try {
             val encoder = Opus.Encoder(payloadLimit)
             try {
-                source.startRecording()
-                check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                synchronized(devices) {
+                    if (!running) return
+                    source.startRecording()
+                    check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                    recordingDevice = source
+                }
                 onTestDetail?.invoke("AudioRecord: rate=${source.sampleRate} Hz buffer=${source.bufferSizeInFrames} frames")
                 var recording = false
                 var filled = 0
@@ -325,9 +344,12 @@ internal class ReceiverAudio(
                     if (captureClock.isStale(capturedAt, frameAt)) {
                         halves.clear()
                         if (captureClock.isStalled(frameAt)) {
-                            source.stop()
-                            source.startRecording()
-                            check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                            synchronized(devices) {
+                                if (!running) return
+                                source.stop()
+                                source.startRecording()
+                                check(source.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                            }
                             captureClock = PcmCaptureClock()
                             framesUntilCheck = 0
                             lastFrameAt = SystemClock.elapsedRealtime()
@@ -358,7 +380,10 @@ internal class ReceiverAudio(
         } finally {
             val totals = "AudioRecord totals: recordedFrames=$recordedFrames encodedPackets=$encodedPackets"
             onTestDetail?.invoke(if (testLog == null) totals else "$totals silent=$silentMicrophoneFrames peak=$microphonePeak/32768")
-            source.release()
+            synchronized(devices) {
+                recordingDevice = null
+                source.release()
+            }
         }
     }
 }

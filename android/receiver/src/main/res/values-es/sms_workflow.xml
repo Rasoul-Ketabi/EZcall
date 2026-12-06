@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sms_delete_sender_setup">Conéctate a Android y permite que los receptores eliminen SMS en los ajustes de uso compartido del emisor.</string>
+    <string name="sms_delete_sender_confirm">¿Eliminar para siempre los SMS seleccionados de este teléfono y del Android emisor?</string>
+    <string name="sms_deleted_sender">SMS eliminados del Android emisor.</string>
+    <string name="sms_delete_sender_failed">Android no confirmó todas las eliminaciones. Los mensajes restantes siguen visibles.</string>
+    <string name="sms_react">Reaccionar</string>
+    <string name="sms_reaction_sends_sms">Tu reacción se enviará como un SMS.</string>
+    <string name="sms_reaction_failed">No se pudo enviar la reacción. Comprueba la conexión y la longitud del mensaje.</string>
+    <string name="sms_reaction_love">Me encanta</string>
+    <string name="sms_reaction_like">Me gusta</string>
+    <string name="sms_reaction_dislike">No me gusta</string>
+    <string name="sms_reaction_laugh">Risa</string>
+    <string name="sms_reaction_emphasize">Énfasis</string>
+    <string name="sms_reaction_question">Pregunta</string>
+    <string name="sms_select">Seleccionar</string>
+    <string name="sms_selected_count">%1$d seleccionados</string>
+    <string name="r_decline_with_sms">Rechazar con SMS</string>
+    <string name="r_decline_with_sms_failed">La llamada o el envío de SMS no están disponibles.</string>
+    <string name="sms_delete_in_progress">Eliminando SMS en el Android emisor…</string>
+</resources>

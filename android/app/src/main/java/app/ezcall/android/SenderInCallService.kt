@@ -78,7 +78,7 @@ internal class SenderInCallService : InCallService() {
         listeners.toList().forEach { it() }
     }
 
-    private fun refreshNotices() {
+    fun refreshNotices() {
         val notifications = getSystemService(NotificationManager::class.java)
         val calls = calls().keys
         val ringing = calls.firstOrNull { it.stateCompat == Call.STATE_RINGING }
@@ -88,8 +88,14 @@ internal class SenderInCallService : InCallService() {
             notifications.cancel(ONGOING_NOTICE)
             return
         }
-        val channel = if (ringing != null) "sender_incoming" else "sender_ongoing"
-        val importance = if (ringing != null) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW
+        val fullScreen = ringing != null && !(notificationOnlyWhenLinked(this) &&
+            RelayState.current.connected && Feature.CALLS.active(this) &&
+            !emergency(this, ringing.details.handle?.schemeSpecificPart.orEmpty()))
+        val (channel, importance) = when {
+            fullScreen -> "sender_incoming" to NotificationManager.IMPORTANCE_HIGH
+            ringing != null -> "sender_incoming_linked" to NotificationManager.IMPORTANCE_DEFAULT
+            else -> "sender_ongoing" to NotificationManager.IMPORTANCE_LOW
+        }
         notifications.createNotificationChannel(NotificationChannel(channel, getString(R.string.s_native_calls), importance).apply {
             // Telecom plays the system ringtone for this InCallService.
             setSound(null, null)
@@ -103,18 +109,27 @@ internal class SenderInCallService : InCallService() {
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open)
             .setOngoing(true)
-            .apply { if (ringing != null) setFullScreenIntent(open, true) }
-        if (Build.VERSION.SDK_INT >= 31) {
-            val caller = Person.Builder().setName(getString(R.string.s_native_calls)).build()
-            val id = live[call] ?: return
-            fun action(name: String) = PendingIntent.getBroadcast(this, 0,
-                Intent(this, SenderCallNoticeAction::class.java).setAction(name).setData(Uri.fromParts("ezcall", id, null)),
-                PendingIntent.FLAG_IMMUTABLE)
-            notice.setStyle(if (ringing != null) Notification.CallStyle.forIncomingCall(caller, action("decline"), action("answer"))
-                else Notification.CallStyle.forOngoingCall(caller, action("end")))
-        }
+            .apply { if (fullScreen) setFullScreenIntent(open, true) }
+        val id = live[call] ?: return
+        fun action(name: String) = PendingIntent.getBroadcast(this, 0,
+            Intent(this, SenderCallNoticeAction::class.java).setAction(name).setData(Uri.fromParts("ezcall", id, null)),
+            PendingIntent.FLAG_IMMUTABLE)
         val activeId = if (ringing != null) INCOMING_NOTICE else ONGOING_NOTICE
         notifications.cancel(if (ringing != null) ONGOING_NOTICE else INCOMING_NOTICE)
+        if (Build.VERSION.SDK_INT >= 31 && (fullScreen || ringing == null)) {
+            val caller = Person.Builder().setName(getString(R.string.s_native_calls)).build()
+            notice.setStyle(if (ringing != null) Notification.CallStyle.forIncomingCall(caller, action("decline"), action("answer"))
+                else Notification.CallStyle.forOngoingCall(caller, action("end")))
+            if (runCatching { notifications.notify(activeId, notice.build()) }.isSuccess) return
+            notice.setStyle(null)
+        }
+        fun addAction(label: Int, name: String) {
+            notice.addAction(Notification.Action.Builder(null, getString(label), action(name)).build())
+        }
+        if (ringing != null) {
+            addAction(R.string.s_native_decline, "decline")
+            addAction(R.string.s_native_answer, "answer")
+        } else addAction(R.string.s_native_end, "end")
         runCatching { notifications.notify(activeId, notice.build()) }
     }
 
@@ -122,6 +137,15 @@ internal class SenderInCallService : InCallService() {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
     companion object {
+        fun notificationOnlyWhenLinked(context: Context) =
+            context.getSharedPreferences("sharing", Context.MODE_PRIVATE).getBoolean("linked_call_notification_only", false)
+
+        fun setNotificationOnlyWhenLinked(context: Context, enabled: Boolean) {
+            context.getSharedPreferences("sharing", Context.MODE_PRIVATE).edit()
+                .putBoolean("linked_call_notification_only", enabled).apply()
+            current?.refreshNotices()
+        }
+
         const val SHOW_CALL = "app.ezcall.android.SHOW_NATIVE_CALL"
         const val SHOW_DIALPAD = "app.ezcall.android.SHOW_DIALPAD"
         private const val INCOMING_NOTICE = 91

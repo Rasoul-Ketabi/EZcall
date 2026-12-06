@@ -1,10 +1,12 @@
 package app.ezcall.android
 
 import android.Manifest.permission
+import android.app.AppOpsManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.os.Process
 import android.provider.Telephony
 import android.provider.Telephony.Sms
 import android.util.Log
@@ -14,6 +16,60 @@ import java.util.concurrent.TimeUnit
 internal class SenderSmsInbox(private val context: Context) {
     fun canWrite(): Boolean = Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS) &&
         Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
+
+    @Suppress("DEPRECATION")
+    fun hasDeleteAccess(): Boolean = Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS) &&
+        (canWrite() || context.getSystemService(AppOpsManager::class.java)
+            .checkOpNoThrow("android:write_sms", Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED)
+
+    fun canDelete() = deletionEnabled(context) && hasDeleteAccess()
+
+    private val deletionReceipts = context.getSharedPreferences("sms_deletion_receipts", Context.MODE_PRIVATE)
+
+    fun confirmedDeletion(id: String) = canDelete() && deletionReceipts.contains(id)
+
+    fun rememberDeletions(ids: Set<String>) {
+        val receipts = deletionReceipts.all
+        val editor = deletionReceipts.edit()
+        val now = System.currentTimeMillis()
+        val evict = (receipts.size + ids.count { it !in receipts } - HISTORY).coerceAtLeast(0)
+        if (evict > 0) receipts.entries.filterNot { it.key in ids }.sortedBy { it.value as? Long ?: 0L }
+            .take(evict).forEach { editor.remove(it.key) }
+        ids.forEach { editor.putLong(it, now) }
+        editor.commit()
+    }
+
+    fun findRowsForDeletion(ids: Set<String>): Map<String, Long> {
+        if (!canDelete()) return emptyMap()
+        val found = mutableMapOf<String, Long>()
+        query(null, null, ascending = false) { cursor ->
+            var scanned = 0
+            while (scanned++ < HISTORY && cursor.moveToNext()) {
+                val id = cursor.message().optString("id")
+                if (id in ids) found[id] = if (id in found) 0 else cursor.getLong(5)
+            }
+        }
+        return found
+    }
+
+    fun delete(row: Long, id: String, authorized: () -> Boolean): Boolean {
+        if (row <= 0 || !id.matches(Regex("[a-f0-9]{64}")) || !canDelete()) return false
+        var deleted = false
+        query("${Sms._ID} = ?", arrayOf(row.toString()), false) { cursor ->
+            if (!cursor.moveToFirst()) {
+                // A lost acknowledgement can be retried after the provider row is gone.
+                deleted = authorized() && confirmedDeletion(id)
+                return@query
+            }
+            if (cursor.message().optString("id") != id || !authorized() || !canDelete()) return@query
+            // AOSP's single-row URI ignores selection arguments on delete.
+            deleted = context.contentResolver.delete(Sms.CONTENT_URI,
+                "${Sms._ID} = ? AND ${Sms.TYPE} = ? AND ${Sms.DATE} = ? AND ${Sms.DATE_SENT} IS ? AND ${Sms.ADDRESS} IS ? AND ${Sms.BODY} IS ?",
+                arrayOf(row.toString(), cursor.getString(4), cursor.getString(2), cursor.getString(3),
+                    cursor.getString(0), cursor.getString(1))) == 1
+        }
+        return deleted
+    }
 
     // The limit counts both received and sent messages. The pair (date, row) breaks timestamp ties.
     data class Window(val floor: SmsCursor, val ceiling: SmsCursor, val unread: List<Long>)
@@ -138,6 +194,12 @@ internal class SenderSmsInbox(private val context: Context) {
     }
 
     companion object {
+        private fun deletionPreferences(context: Context) = context.getSharedPreferences("sharing", Context.MODE_PRIVATE)
+        fun deletionEnabled(context: Context) = deletionPreferences(context).getBoolean("remote_sms_delete", false)
+        fun allowDeletion(context: Context, enabled: Boolean) {
+            deletionPreferences(context).edit().putBoolean("remote_sms_delete", enabled).apply()
+        }
+
         const val HISTORY = 5_000
         private val SMS_RECHECK_WINDOW_MS = TimeUnit.HOURS.toMillis(6)
     }

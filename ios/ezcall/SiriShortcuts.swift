@@ -120,7 +120,7 @@ struct CheckAndroidConnectionIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let relay = try await connectedSiriRelay()
+        let relay = try await connectedSiriRelay(requiresCurrentBuild: false)
         relay.testConnection()
         let deadline = ContinuousClock.now + .seconds(11)
         while relay.testing, ContinuousClock.now < deadline {
@@ -393,7 +393,10 @@ private struct SiriRelayError: Error, CustomLocalizedStringResourceConvertible {
 }
 
 @MainActor
-private func connectedSiriRelay() async throws -> RelayController {
+private func connectedSiriRelay(requiresCurrentBuild: Bool = true) async throws -> RelayController {
+    if requiresCurrentBuild, await IOSUpdatePolicy.requiresUpdateForExternalAction() {
+        throw SiriRelayError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
+    }
     let relay = RelayController.shared
     relay.start()
     guard relay.isPaired else {
@@ -410,6 +413,9 @@ private func connectedSiriRelay() async throws -> RelayController {
             }
             try await Task.sleep(for: .milliseconds(200))
         }
+    }
+    if requiresCurrentBuild, IOSUpdatePolicy.requiresCachedUpdate {
+        throw SiriRelayError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
     }
     return relay
 }

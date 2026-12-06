@@ -129,7 +129,12 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         } catch (_: IllegalArgumentException) {
         } finally {
             runCatching { socket.close() }
-            owner?.let(::stop)
+            synchronized(this) {
+                owner?.takeIf { it === media }?.let {
+                    stop(it)
+                    handset.resumeHandset()
+                }
+            }
             clients.decrementAndGet()
         }
     }
@@ -144,6 +149,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             }
             if (opened.isFailure || next.record == null || (!redirect && next.track == null)) {
                 next.close()
+                if (opened.exceptionOrNull() is HandsetIsolationException) handset.resumeHandset()
                 val reason = when {
                     opened.exceptionOrNull() is HandsetIsolationException -> AudioBridge.HANDSET_ISOLATION_FAILED
                     fastCapture -> "Call audio is unavailable on the receiver."
@@ -355,6 +361,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 if (!running || failed) return
                 failed = true
                 pauseRelay()
+                if (message == AudioBridge.HANDSET_ISOLATION_FAILED) handset.resumeHandset()
             }
             log("$message: ${error.javaClass.simpleName}: ${error.message.orEmpty()}")
             runCatching { send(if (routeFailed) AudioBridge.ROUTE_FAILED else AudioBridge.ERROR, message.toByteArray()) }

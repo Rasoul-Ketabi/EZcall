@@ -40,6 +40,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.appcompat.widget.Toolbar
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.text.BidiFormatter
 import androidx.core.text.TextDirectionHeuristicsCompat
 import androidx.core.net.toUri
@@ -907,7 +908,7 @@ class MainActivity : AppCompatActivity() {
                     post(object : Runnable {
                         override fun run() {
                             if (!isAttachedToWindow) return
-                            val remaining = expiresAt - SystemClock.uptimeMillis()
+                            val remaining = expiresAt - SystemClock.elapsedRealtime()
                             val seconds = ((remaining + 999) / 1000).coerceAtLeast(0)
                             text = getString(R.string.s_redesign_qr_countdown,
                                 android.text.format.DateUtils.formatElapsedTime(seconds))
@@ -970,15 +971,65 @@ class MainActivity : AppCompatActivity() {
                     if (held) startActivity(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
                     else requestPhoneRole.launch(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_DIALER))
                 }.view), space(top = 12))
+                if (held) panel.addView(surfaceCard(sharingToggle(
+                    getString(R.string.s_linked_call_notice), getString(R.string.s_linked_call_notice_detail),
+                    enabled = true, checked = SenderInCallService.notificationOnlyWhenLinked(this)
+                ) { SenderInCallService.setNotificationOnlyWhenLinked(this, it) }), space(top = 8))
                 if (held) panel.addView(textButton(getString(R.string.s_native_open)) {
                     startActivity(Intent(this, SenderDialerActivity::class.java).setAction(Intent.ACTION_DIAL))
                 }, space(top = 6))
             }
         }
+        if (!inGuide && Feature.SMS.active(this)) {
+            panel.addView(surfaceCard(sharingToggle(getString(R.string.s_remote_sms_delete),
+                getString(R.string.s_remote_sms_delete_detail),
+                enabled = true, checked = SenderSmsInbox.deletionEnabled(this), change = ::allowRemoteSmsDeletion)),
+                space(top = 8))
+        }
         addSharingActions(panel, inGuide)
         if (!inGuide) panel.addView(textButton(getString(R.string.s_sharing_advanced)) {
             showDetail(Detail.SHARING_ADVANCED)
         }, space(top = 8))
+    }
+
+    private fun allowRemoteSmsDeletion(enabled: Boolean) {
+        if (!enabled) {
+            SenderSmsInbox.allowDeletion(this, false)
+            refreshSharing()
+            return
+        }
+        val inbox = SenderSmsInbox(this)
+        if (inbox.hasDeleteAccess()) {
+            SenderSmsInbox.allowDeletion(this, true)
+            refreshSharing()
+            return
+        }
+        if (!LocalAdb.hasVerifiedSetup(this)) {
+            android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_setup, android.widget.Toast.LENGTH_LONG).show()
+            renderSharing()
+            return
+        }
+        ModalSheetBuilder(this).setTitle(R.string.s_remote_sms_delete)
+            .setMessage(R.string.s_remote_sms_delete_confirm)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> renderSharing() }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                Thread {
+                    val granted = runCatching {
+                        // Only the Sender owner can grant this app-op using the existing verified local ADB connection.
+                        val app = packageName
+                        check(app.matches(Regex("[A-Za-z0-9_.]+")))
+                        val user = android.os.Process.myUid() / 100_000
+                        LocalAdb.shell(this, "cmd appops set --user $user $app WRITE_SMS allow")
+                        inbox.hasDeleteAccess()
+                    }.getOrDefault(false)
+                    SenderSmsInbox.allowDeletion(this, granted)
+                    runOnUiThread {
+                        if (!granted) android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_unavailable,
+                            android.widget.Toast.LENGTH_LONG).show()
+                        refreshSharing()
+                    }
+                }.start()
+            }.show().setOnCancelListener { renderSharing() }
     }
 
     private fun renderAdvancedSharing(panel: LinearLayout) {
@@ -1465,8 +1516,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(settingsGroup(notifications, battery), space(top = 8))
         content.addView(settingsGroup(settingsRow(R.drawable.ic_support, getString(R.string.ez_support_title),
             getString(R.string.ez_support_optional), action = ::openSupport)), space(top = 16))
-        packageManager.getPackageInfo(packageName, 0).versionName?.let { version ->
-            content.addView(body(getString(R.string.ez_installed_version, version)).apply {
+        val packageInfo = packageManager.getPackageInfo(packageName, 0)
+        packageInfo.versionName?.let { version ->
+            val installed = "$version (${PackageInfoCompat.getLongVersionCode(packageInfo)})"
+            content.addView(body(getString(R.string.ez_installed_version, installed)).apply {
                 gravity = Gravity.CENTER
             }, space(top = 16))
         }
