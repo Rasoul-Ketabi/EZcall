@@ -33,9 +33,11 @@ struct SMSInbox: Sendable {
     let id = UUID()
     let threads: [Thread]
     private let messages: [RelaySMS]
+    private let country: String?
 
     init?(messages: [RelaySMS], settings: SMSLocal?) {
         self.messages = messages
+        country = settings?.senderCountry
         var local = settings ?? SMSLocal()
         local.normalizeThreadSettings()
         var grouped: [String: Thread] = [:]
@@ -43,7 +45,7 @@ struct SMSInbox: Sendable {
         for sms in messages {
             guard !Task.isCancelled else { return nil }
             if let target = sms.reactionTargetID, ids.contains(target) { continue }
-            let key = smsThreadKey(sms.address)
+            let key = smsThreadKey(sms.address, country: country)
             if var thread = grouped[key] {
                 if sms.date > thread.latest.date { thread.latest = sms }
                 thread.unread = thread.unread || local.unread(sms)
@@ -63,16 +65,17 @@ struct SMSInbox: Sendable {
 
     func matching(_ query: String, name: (String) -> String) -> Set<String> {
         var matches: Set<String> = []
+        let queryKey = smsThreadKey(query, country: country)
         for thread in threads {
             guard !Task.isCancelled else { return [] }
-            if thread.id.localizedCaseInsensitiveContains(query) ||
+            if thread.id == queryKey || thread.id.localizedCaseInsensitiveContains(query) ||
                 name(thread.latest.address).localizedCaseInsensitiveContains(query) {
                 matches.insert(thread.id)
             }
         }
         for sms in messages {
             guard !Task.isCancelled else { return [] }
-            if sms.body.localizedCaseInsensitiveContains(query) { matches.insert(smsThreadKey(sms.address)) }
+            if sms.body.localizedCaseInsensitiveContains(query) { matches.insert(smsThreadKey(sms.address, country: country)) }
         }
         return matches
     }
@@ -195,6 +198,10 @@ struct DeletedCallMatch: Codable, Sendable {
 
 struct RelayData: Codable, Sendable {
     static let keptIDPrefix = "local-kept:"
+
+    func threadKey(_ address: String) -> String {
+        smsThreadKey(address, country: smsLocal?.senderCountry)
+    }
 
     var messages: [RelaySMS] = []
     var calls: [RelayCall] = []
@@ -321,14 +328,14 @@ struct RelayData: Codable, Sendable {
         guard !copies.isEmpty else { return false }
         var replaced: [String: String] = [:]
         for copy in copies {
-            let address = smsThreadKey(copy.address)
+            let address = threadKey(copy.address)
             // shortcut: match receipts without a provider ID by time and content until Android supplies an exact ID.
             guard let index = messages.indices.filter({ index in
                 let provider = messages[index]
                 return provider.direction == "out" && (provider.row != nil || provider.read != nil) &&
                     provider.confirmedSend != true &&
                     keptMessageIDs?.contains(provider.id) != true &&
-                    (-2_000...30_000).contains(provider.date - copy.date) && smsThreadKey(provider.address) == address &&
+                    (-2_000...30_000).contains(provider.date - copy.date) && threadKey(provider.address) == address &&
                     (provider.body == copy.body || (copy.reactionTargetID != nil && SMSReaction.sameReply(provider.body, copy.body)))
             }).min(by: { abs(messages[$0].date - copy.date) < abs(messages[$1].date - copy.date) }) else { continue }
             messages[index].confirmedSend = true
@@ -439,7 +446,7 @@ struct RelayData: Codable, Sendable {
         smsImportComplete = nil
         smsWorkflow = nil
         if !kept.isEmpty, var local = smsLocal {
-            let addresses = Set(messages.map { smsThreadKey($0.address) })
+            let addresses = Set(messages.map { threadKey($0.address) })
             local.normalizeThreadSettings()
             local.overrides = local.overrides.filter { kept.contains($0.key) }
             local.pending = []
@@ -472,10 +479,10 @@ struct RelayData: Codable, Sendable {
         var remaining = calls.filter { $0.state == .ended && !$0.address.isEmpty }
         var matches: [String: String] = [:]
         for imported in importedCalls ?? [] where !imported.address.isEmpty {
-            let number = smsDestination(imported.address) ?? imported.address
+            let number = threadKey(imported.address)
             if let index = remaining.indices.filter({ index in
                 let live = remaining[index]
-                return (smsDestination(live.address) ?? live.address) == number &&
+                return threadKey(live.address) == number &&
                     (live.direction == nil || live.direction == imported.direction) &&
                     abs(live.date - imported.date) <= DeletedCallMatch.historyTolerance
             }).min(by: { abs(remaining[$0].date - imported.date) < abs(remaining[$1].date - imported.date) }) {

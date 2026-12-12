@@ -7,14 +7,15 @@ struct RelayStatusWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RelayActivityAttributes.self) { context in
             lockScreenCard(context.state)
-                .activityBackgroundTint(Color(uiColor: .systemBackground).opacity(0.30))
+                .activityBackgroundTint(Color(uiColor: .systemBackground).opacity(0.78))
                 .activitySystemActionForegroundColor(.primary)
                 .widgetURL(WidgetDestination.status.url)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 8) {
-                        RelaySignalIndicator(state: context.state, limit: 8)
+                        RelayStatusBadge(state: context.state).connectionIcon
+                        RelayStatusBadge(state: context.state).connection.font(.caption.bold())
                         if let transport = context.state.callTransport {
                             CallTransportIcon(transport: transport)
                                 .font(.caption.weight(.semibold))
@@ -25,7 +26,7 @@ struct RelayStatusWidget: Widget {
                     RelayStatusBadge(state: context.state).compactBattery
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    details(context.state)
+                    dashboard(context.state)
                         .padding(.top, 6)
                 }
             } compactLeading: {
@@ -63,52 +64,108 @@ struct RelayStatusWidget: Widget {
 
     private func lockScreenCard(_ state: RelayLiveState) -> some View {
         let badge = RelayStatusBadge(state: state)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 6) {
+                badge.connectionIcon
+                Text(verbatim: "EasyCall").font(.subheadline.bold())
+                badge.connection
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 2)
                 if let transport = state.callTransport {
                     CallTransportIcon(transport: transport)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.bold())
+                        .foregroundStyle(.blue)
                 }
-                Spacer(minLength: 8)
-                badge.hotspotIcon.accessibilityHidden(true)
-                badge.compactBattery
-            }
-            details(state, extended: true)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-    }
-
-    private func details(_ state: RelayLiveState, extended: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                metric("Internet", value: state.internetEnabled)
-                metric("Wi-Fi", value: state.wifiEnabled)
-                metric("Hotspot", value: state.hotspotEnabled)
-                metric("iPhone Bluetooth", value: bluetoothPower(state.bluetooth))
-            }
-            if extended, let controls = state.phoneControls {
-                HStack(alignment: .top, spacing: 8) {
-                    if let enabled = controls.bluetoothTethering { metric("Bluetooth tethering", value: enabled) }
-                    if let enabled = controls.airplane { metric("Airplane mode", value: enabled) }
-                    if let enabled = controls.finding { metric("Find phone", value: enabled) }
-                    if let enabled = controls.ringer { metric("Ringer", value: enabled) }
+                if let battery = state.batteryPercent {
+                    batteryGauge(battery)
                 }
             }
-        }
-    }
-
-    private func metric(_ title: LocalizedStringKey, value: Bool?) -> some View {
-        HStack(spacing: 4) {
-            WidgetStatusDot(value: value)
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            dashboard(state)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
+    private func batteryGauge(_ percent: Int) -> some View {
+        let value = Double(percent) / 100
+        return HStack(spacing: 5) {
+            Text(value, format: .percent.precision(.fractionLength(0)))
+                .font(.caption.bold().monospacedDigit())
+            HStack(spacing: 1) {
+                RoundedRectangle(cornerRadius: 3)
+                    .strokeBorder(.secondary, lineWidth: 1)
+                    .frame(width: 23, height: 12)
+                    .overlay(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(percent <= 20 ? Color.red : Color.green)
+                            .frame(width: 19 * value, height: 8)
+                            .padding(.leading, 2)
+                    }
+                Capsule().fill(.secondary).frame(width: 2, height: 5)
+            }
+            .environment(\.layoutDirection, .leftToRight)
+        }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(title))
-        .accessibilityValue(WidgetStatusDot.label(value))
+        .accessibilityLabel(Text("Android Battery"))
+        .accessibilityValue(Text(value, format: .percent.precision(.fractionLength(0))))
+    }
+
+    private func dashboard(_ state: RelayLiveState) -> some View {
+        let lines = state.visibleLines
+        return VStack(spacing: 9) {
+            if !lines.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(lines.indices.prefix(2), id: \.self) { index in
+                        RadioTile(line: lines[index])
+                    }
+                    if lines.count > 2 {
+                        Text(verbatim: "+\(lines.count - 2)").font(.caption.bold())
+                    }
+                }
+            }
+            if state.isConnected {
+                HStack(spacing: 4) {
+                    statusIcon("Internet", "globe", state.internetEnabled)
+                    statusIcon("Wi-Fi", "wifi", state.wifiEnabled)
+                    statusIcon("Hotspot", "personalhotspot", state.hotspotEnabled)
+                    statusIcon("iPhone Bluetooth", "iphone.radiowaves.left.and.right", bluetoothPower(state.bluetooth))
+                    if let controls = state.phoneControls {
+                        if let on = controls.bluetoothTethering { statusIcon("Bluetooth tethering", "link", on) }
+                        if let on = controls.airplane { statusIcon("Airplane mode", "airplane", on) }
+                        if let on = controls.finding { statusIcon("Find phone", "location.fill", on) }
+                        if let on = controls.ringer { statusIcon("Ringer", on ? "bell.fill" : "bell.slash", on) }
+                    }
+                }
+            } else {
+                HStack {
+                    Text("iPhone Bluetooth")
+                    Spacer()
+                    WidgetStatusDot.label(bluetoothPower(state.bluetooth))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func statusIcon(_ title: LocalizedStringKey, _ symbol: String, _ value: Bool?) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(value == true ? Color.blue : Color.secondary)
+            .frame(maxWidth: .infinity, minHeight: 27)
+            .background((value == true ? Color.blue : Color.primary).opacity(value == true ? 0.14 : 0.05), in: Capsule())
+            .overlay(alignment: .bottomTrailing) {
+                if value == nil {
+                    Image(systemName: "questionmark.circle.fill").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(title))
+            .accessibilityValue(WidgetStatusDot.label(value))
     }
 
     private func bluetoothPower(_ bluetooth: RelayLiveState.Bluetooth) -> Bool? {
@@ -121,19 +178,46 @@ struct RelayStatusWidget: Widget {
 
 }
 
-struct WidgetStatusDot: View {
-    let value: Bool?
+private struct RadioTile: View {
+    let line: RelayLiveState.RadioLine
 
-    var body: some View {
-        Circle()
-            .fill(value == true ? Color.green : Color.clear)
-            .overlay {
-                Circle().strokeBorder(value == true ? Color.clear : Color.primary.opacity(value == nil ? 0.22 : 0.56), lineWidth: 1)
-            }
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
+    private var title: Text {
+        if let slot = line.slot { return Text(verbatim: "SIM \(slot)") }
+        return Text("Mobile network")
     }
 
+    var body: some View {
+        HStack(spacing: 5) {
+            if let level = line.level {
+                RelaySignalBars(level: level, scale: 1.5, tint: level <= 1 ? .orange : .primary)
+            } else {
+                Image(systemName: "questionmark.circle").foregroundStyle(.secondary)
+            }
+            title.font(.caption.bold())
+            if line.isDataLine {
+                Image(systemName: "arrow.up.arrow.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.blue)
+            }
+            Spacer(minLength: 0)
+            if let network = line.network {
+                Text(verbatim: network).font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, minHeight: 36)
+        .background((line.isDataLine ? Color.blue : Color.primary).opacity(line.isDataLine ? 0.12 : 0.055),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(Text(verbatim: [
+            line.level.map { "\($0)/4" } ?? String(localized: "Unavailable"),
+            line.network, line.isDataLine ? String(localized: "Mobile data") : nil
+        ].compactMap { $0 }.joined(separator: ", ")))
+    }
+}
+
+private enum WidgetStatusDot {
     static func label(_ value: Bool?) -> Text {
         switch value {
         case true?: Text("On")

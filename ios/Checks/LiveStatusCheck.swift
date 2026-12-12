@@ -11,6 +11,33 @@ enum LiveStatusCheck {
         precondition(connected.batteryPercent == 83 && connected.internetEnabled == false && connected.hotspotEnabled == true)
         precondition(connected.showsHotspot && connected.signalLevels == [4, 0, nil, nil, nil])
 
+        let first = RelayLiveState.RadioLine(label: "SIM 1 · Private 987", signal: 4, networkType: 20, isDataLine: true)
+        let second = RelayLiveState.RadioLine(label: "سیم‌کارت ۲ · 123", signal: 0, networkType: 13, isDataLine: false)
+        let missing = RelayLiveState.RadioLine(label: "", signal: 6, networkType: 99, isDataLine: false)
+        precondition(first.slot == 1 && first.network == "5G" && first.isDataLine)
+        precondition(second.slot == 2 && second.level == 0 && second.network == "4G")
+        precondition(missing.level == nil && missing.network == nil && missing.slot == nil)
+        func radioStatus(_ lines: [RelayLiveState.RadioLine], online: Bool = true) -> RelayLiveState {
+            RelayLiveState(isConnected: online, bluetooth: .on, batteryPercent: 70, internetEnabled: true,
+                           hotspotEnabled: false, radioLines: lines)
+        }
+        let dual = radioStatus([first, second])
+        precondition(dual.signalLevels == [4, 0] && dual.visibleLines == [first, second])
+        precondition(radioStatus([second]).visibleLines.first?.slot == 2)
+        precondition(radioStatus([first, second], online: false).visibleLines.isEmpty)
+        precondition(radioStatus(Array(repeating: first, count: 10)).visibleLines.count == 8)
+        let encoded = try JSONEncoder().encode(dual)
+        precondition(!String(decoding: encoded, as: UTF8.self).contains("Private"))
+        let roundTrip = try JSONDecoder().decode(RelayLiveState.self, from: encoded)
+        precondition(roundTrip == dual)
+        let changedData = RelayLiveState.RadioLine(label: "SIM 1", signal: 4, networkType: 20, isDataLine: false)
+        precondition(WidgetConnection.Snapshot(status: radioStatus([changedData, second]))
+            .needsWidgetReload(since: .init(status: dual)))
+        precondition(connected.visibleLines[1].level == 0 && connected.visibleLines[2].level == nil)
+        let aggregate = RelayLiveState(isConnected: true, bluetooth: .on, batteryPercent: nil,
+                                       internetEnabled: nil, hotspotEnabled: nil, cellularSignals: [3])
+        precondition(aggregate.visibleLines.first?.slot == nil && aggregate.visibleLines.first?.level == 3)
+
         let disconnected = RelayLiveState(isConnected: false, bluetooth: .off, batteryPercent: 83,
                                           internetEnabled: true, hotspotEnabled: true, wifiEnabled: true,
                                           cellularSignals: [4, 2], phoneControls: controls, callTransport: .bluetooth)

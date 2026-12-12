@@ -32,7 +32,7 @@ enum WidgetConnection {
             previous?.status.hotspotEnabled != status.hotspotEnabled ||
             previous?.status.wifiEnabled != status.wifiEnabled ||
             previous?.status.internetEnabled != status.internetEnabled ||
-            previous?.status.signalLevels != status.signalLevels ||
+            previous?.status.visibleLines != status.visibleLines ||
             previous?.status.phoneControls != status.phoneControls ||
             previous?.activity != activity ||
             previous?.pairingID != pairingID ||

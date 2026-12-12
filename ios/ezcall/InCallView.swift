@@ -19,6 +19,7 @@ struct InCallView: View {
             if let call = relay.phoneCall, call.id == callID {
                 ScrollView {
                     VStack(spacing: 14) {
+                        IncomingSMSReply(relay: relay)
                         HStack(spacing: 6) {
                             Image("CallProviderIcon").renderingMode(.template)
                                 .resizable().frame(width: 18, height: 18)
@@ -177,11 +178,87 @@ struct InCallView: View {
 
     private func toggleSpeaker() {
         do {
-            try AVAudioSession.sharedInstance().overrideOutputAudioPort(speaker ? .none : .speaker)
+            let session = AVAudioSession.sharedInstance()
+            let usingSpeaker = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+            try session.overrideOutputAudioPort(usingSpeaker ? .none : .speaker)
+            relay.callOutputChanged(callID)
             outputError = nil
             readRoute()
         } catch {
             outputError = "Couldn’t change the audio output. Try again."
+        }
+    }
+}
+
+@MainActor
+struct IncomingSMSReply: View {
+    @ObservedObject var relay: RelayController
+    @State private var decliningCall: RelayCall?
+    @State private var declineText = ""
+    @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
+
+    private var replies: [String] {
+        switch language {
+        case .fa: ["الان نمی‌تونم صحبت کنم. بعداً زنگ می‌زنم.", "توی جلسه‌ام. لطفاً پیام بده.", "تا چند دقیقه دیگه زنگ می‌زنم."]
+        case .en: ["I can’t talk right now. I’ll call you back.", "I’m in a meeting. Please text me.", "I’ll call in a few minutes."]
+        }
+    }
+
+    var body: some View {
+        if let incoming = relay.callAvailableToDeclineWithSMS {
+            VStack(spacing: 6) {
+                Text("Incoming call on Android").font(.caption).foregroundStyle(.secondary)
+                Text(relay.name(for: incoming.address)).font(.headline).lineLimit(2)
+                Button {
+                    declineText = ""
+                    decliningCall = incoming
+                } label: {
+                    Label("Decline with SMS", systemImage: "message").frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityHint(Text(relay.name(for: incoming.address)))
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .background(.regularMaterial)
+            .onChange(of: incoming.id) { _ in decliningCall = nil }
+            .onChange(of: incoming.address) { _ in decliningCall = nil }
+            .sheet(item: $decliningCall) { call in
+                NavigationStack {
+                    Form {
+                        Section {
+                            Text(relay.name(for: call.address)).font(.headline)
+                            if relay.name(for: call.address) != call.address {
+                                Text(call.address).environment(\.layoutDirection, .leftToRight)
+                            }
+                            TextField("Text Message · SMS", text: $declineText, axis: .vertical)
+                                .lineLimit(2...5)
+                        }
+                        Section {
+                            ForEach(replies, id: \.self) { reply in
+                                Button { declineText = reply } label: {
+                                    Text(verbatim: reply).multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+                    .navigationTitle("Decline with SMS")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { decliningCall = nil } }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Send") {
+                                guard relay.callAvailableToDeclineWithSMS?.address == call.address else { return }
+                                if relay.declineWithSMS(call.id, body: declineText) { decliningCall = nil }
+                            }
+                            .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                      declineText.utf8.count > 1_024 || relay.callAvailableToDeclineWithSMS?.id != call.id)
+                        }
+                    }
+                }
+            }
         }
     }
 }

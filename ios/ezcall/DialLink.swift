@@ -69,8 +69,25 @@ enum DialLink {
         return (1...32).contains(count) ? result : nil
     }
 
-    static func addressKey(_ address: String) -> String {
-        number(from: address) ?? address.lowercased()
+    // Only complete Iranian mobile numbers qualify. Never match arbitrary suffixes or short codes.
+    static func iranianMobile(_ number: String, country: String? = nil) -> String? {
+        let national: Substring
+        if number.count == 11, number.hasPrefix("09") {
+            guard country == nil || country == "IR" else { return nil }
+            national = number.dropFirst()
+        } else {
+            guard number.hasPrefix("+98") || number.hasPrefix("0098") else { return nil }
+            let digits = number.dropFirst(number.hasPrefix("+") ? 1 : 2)
+            if digits.count == 13, digits.hasPrefix("9809") { national = digits.dropFirst(3) }
+            else if digits.count == 12, digits.hasPrefix("989") { national = digits.dropFirst(2) }
+            else { return nil }
+        }
+        return "+98" + national
+    }
+
+    static func addressKey(_ address: String, country: String? = nil) -> String {
+        guard let number = number(from: address) else { return address.lowercased() }
+        return iranianMobile(number, country: country) ?? number
     }
 
     /// Lets a local number ("09121234567") and the same number with a country code ("+989121234567") find each
@@ -88,9 +105,9 @@ enum DialLink {
         return (["l" + national], ["i" + national])
     }
 
-    static func threadAddress(for address: String, among threads: [String]) -> String {
+    static func threadAddress(for address: String, among threads: [String], country: String? = nil) -> String {
         if threads.contains(address) { return address }
-        let key = addressKey(address)
-        return threads.first { addressKey($0) == key } ?? address
+        let key = addressKey(address, country: country)
+        return threads.first { addressKey($0, country: country) == key } ?? address
     }
 }

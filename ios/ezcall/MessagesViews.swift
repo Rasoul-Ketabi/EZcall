@@ -67,7 +67,7 @@ struct MessageDestination: Hashable {
     let messageID: String?
 
     init(address: String, messageID: String? = nil) {
-        self.address = smsThreadKey(address)
+        self.address = address
         self.messageID = messageID
     }
 }
@@ -180,7 +180,7 @@ struct MessagesView: View {
     }
 
     private func messageIDs(for addresses: Set<String>) -> Set<String> {
-        Set(relay.data.messages.lazy.filter { addresses.contains(smsThreadKey($0.address)) }.map(\.id))
+        Set(relay.data.messages.lazy.filter { addresses.contains(relay.data.threadKey($0.address)) }.map(\.id))
     }
 
     private var threadSelectionActions: some View {
@@ -207,7 +207,7 @@ struct MessagesView: View {
     }
 
     private func threadRow(_ thread: Thread) -> some View {
-        NavigationLink(value: MessageDestination(address: thread.id)) { row(thread) }
+        NavigationLink(value: MessageDestination(address: thread.latest.address)) { row(thread) }
             .swipeActions(edge: layoutDirection == .leftToRight ? .trailing : .leading) {
                 Button { deleteIDs = messageIDs(for: [thread.id]) } label: { Label("Delete", systemImage: "trash") }
                     .disabled(relay.deletingSMS)
@@ -222,7 +222,7 @@ struct MessagesView: View {
                           systemImage: thread.pinned ? "pin.slash" : "pin")
                 }
                 Button {
-                    let ids = Set(relay.data.messages.lazy.filter { smsThreadKey($0.address) == thread.id }.map(\.id))
+                    let ids = Set(relay.data.messages.lazy.filter { relay.data.threadKey($0.address) == thread.id }.map(\.id))
                     relay.markSMS(ids, read: thread.unread)
                 } label: {
                     Label(LocalizedStringKey(thread.unread ? "Mark as Read" : "Mark as Unread"),
@@ -248,7 +248,7 @@ struct MessagesView: View {
     }
 
     private func preview(_ thread: Thread) -> some View {
-        let recent = Array(relay.data.messages.lazy.filter { smsThreadKey($0.address) == thread.id }.prefix(4)).reversed()
+        let recent = Array(relay.data.messages.lazy.filter { relay.data.threadKey($0.address) == thread.id }.prefix(4)).reversed()
         return VStack(alignment: .leading, spacing: 8) {
             Text(relay.name(for: thread.latest.address)).font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
             ForEach(recent) { message in
@@ -338,7 +338,7 @@ struct ConversationView: View {
 
     init(relay: RelayController, address: String, messageID: String? = nil) {
         self.relay = relay
-        self.address = smsThreadKey(address)
+        self.address = smsDestination(address) ?? address
         self.messageID = messageID
         _scrollPosition = State(initialValue: messageID)
     }
@@ -462,9 +462,9 @@ struct ConversationView: View {
     /// An SMS from this conversation that still needs a send result.
     private var pending: RelayController.OutgoingSMS? {
         guard let outgoing = relay.outgoingSMS, outgoing.reactionTargetID == nil,
-              smsThreadKey(outgoing.address) == address else { return nil }
+              relay.data.threadKey(outgoing.address) == threadID else { return nil }
         if !outgoing.canStoreInHistory, relay.data.messages.contains(where: {
-            smsThreadKey($0.address) == address && $0.direction == "out" && $0.body == outgoing.body &&
+            relay.data.threadKey($0.address) == threadID && $0.direction == "out" && $0.body == outgoing.body &&
                 $0.timestamp > outgoing.date.addingTimeInterval(-300)
         }) { return nil }
         return outgoing
@@ -485,7 +485,7 @@ struct ConversationView: View {
             .filter { sms in
                 guard let outgoing = relay.outgoingSMS, outgoing.reactionTargetID != nil else { return true }
                 return sms.reactionTargetID != nil || sms.direction != "out" || sms.body != outgoing.body ||
-                    smsThreadKey(outgoing.address) != address ||
+                    relay.data.threadKey(outgoing.address) != threadID ||
                     !(-2...120).contains(sms.timestamp.timeIntervalSince(outgoing.date))
             }
         let targets = SMSReaction.targets(in: messages, showing: messageID)
@@ -512,7 +512,11 @@ struct ConversationView: View {
         return rows
     }
 
-    private var threadMessages: [RelaySMS] { relay.data.messages.filter { smsThreadKey($0.address) == address } }
+    private var threadID: String { relay.data.threadKey(address) }
+    private var threadMessages: [RelaySMS] {
+        let key = threadID
+        return relay.data.messages.filter { relay.data.threadKey($0.address) == key }
+    }
     private var threadIDs: Set<String> { Set(threadMessages.map(\.id)) }
     private var blocked: Bool { relay.data.smsLocal?.isBlocked(address) == true }
     private var canReact: Bool {
@@ -547,7 +551,7 @@ struct ConversationView: View {
                 Menu {
                     if blocked {
                         Button {
-                            relay.editSMSLocal { $0.blocked.remove(address) }
+                            relay.editSMSLocal { $0.blocked.remove(threadID) }
                         } label: { Label("Unblock Sender", systemImage: "person.crop.circle.badge.checkmark") }
                     } else {
                         Button(role: .destructive) { confirmBlock = true } label: { Label("Block Sender", systemImage: "hand.raised") }
@@ -577,7 +581,7 @@ struct ConversationView: View {
                     "Permanently delete the selected SMS from this iPhone and the sending Android?"))
         }
         .confirmationDialog("Block Sender in EZcall?", isPresented: $confirmBlock, titleVisibility: .visible) {
-            Button("Block Sender", role: .destructive) { relay.editSMSLocal { $0.blocked.insert(address) } }
+            Button("Block Sender", role: .destructive) { relay.editSMSLocal { $0.blocked.insert(threadID) } }
         } message: { Text("This hides the conversation and silences alerts on this iPhone.") }
         .safeAreaInset(edge: .top, spacing: 0) {
             header

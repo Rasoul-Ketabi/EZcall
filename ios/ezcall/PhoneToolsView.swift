@@ -491,14 +491,8 @@ struct PhoneToolsView: View {
     }
 
     private func networkLabel(_ type: Int?) -> LocalizedStringKey {
-        switch type {
-        case 1, 2, 4, 7, 11, 16: "2G"
-        case 3, 5, 6, 8, 9, 10, 12, 14, 15, 17: "3G"
-        case 13, 19: "4G"
-        case 20: "5G"
-        case 18: "Wi-Fi calling network"
-        default: "Connected network unknown"
-        }
+        if type == 18 { return "Wi-Fi calling network" }
+        return LocalizedStringKey(RelayLiveState.RadioLine.networkName(type) ?? "Connected network unknown")
     }
 }
 

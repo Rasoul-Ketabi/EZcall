@@ -92,8 +92,6 @@ struct EzcallApp: App {
     @State private var messageFilter = "inbox"
     @State private var showingScheduledSMS = false
     @State private var composingMessage = false
-    @State private var decliningCall: RelayCall?
-    @State private var declineText = ""
     @State private var composeRecipient: String?
     @State private var composeText = ""
     @State private var pendingDefaultMessage: String?
@@ -529,15 +527,7 @@ struct EzcallApp: App {
                 }
                 if let call = relay.phoneCall, call.id == minimizedCall,
                    !relay.systemCallUIIDs.contains(call.id) { ongoingBar(call) }
-                if let call = relay.callAvailableToDeclineWithSMS {
-                    Button {
-                        declineText = ""
-                        decliningCall = call
-                    } label: {
-                        Label("Decline with SMS", systemImage: "message").frame(minHeight: 44)
-                    }
-                    .buttonStyle(.bordered)
-                }
+                IncomingSMSReply(relay: relay)
                 if let call = relay.availableHandsetCall {
                     takeCallButton(call, sceneID: sceneID)
                         .padding(.horizontal)
@@ -555,25 +545,6 @@ struct EzcallApp: App {
             .sheet(isPresented: $composingMessage, onDismiss: composerDismissed) {
                 NavigationStack {
                     NewMessageView(relay: relay, initialText: composeText, initialRecipient: composeRecipient ?? "")
-                }
-            }
-            .sheet(item: $decliningCall) { call in
-                NavigationStack {
-                    Form {
-                        TextField("Text Message · SMS", text: $declineText, axis: .vertical)
-                    }
-                    .navigationTitle("Decline with SMS")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { decliningCall = nil } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Send") {
-                                if relay.declineWithSMS(call.id, body: declineText) { decliningCall = nil }
-                            }
-                            .disabled(declineText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                      declineText.utf8.count > 1_024 || relay.callAvailableToDeclineWithSMS?.id != call.id)
-                        }
-                    }
                 }
             }
             .environment(\.openSMSForward, { text in
@@ -1040,6 +1011,8 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
 
     func applicationProtectedDataDidBecomeAvailable(_ application: UIApplication) {
         RelayController.shared.protectedDataBecameAvailable()
+        // The protected AutoFill cache could not be written while the phone was locked.
+        RelayController.shared.refreshPasscodes()
     }
 
     @objc private func finishPendingNotificationActions() {
@@ -1340,7 +1313,8 @@ private struct RecentsView: View {
         var groups: [[RelayCall]] = []
         let calls = showsMissedCalls ? relay.data.missedCalls : relay.data.recentCalls
         for call in calls {
-            if let last = groups.last?.last, last.address == call.address, last.state == .ended,
+            if let last = groups.last?.last, last.state == .ended,
+               relay.data.threadKey(last.address) == relay.data.threadKey(call.address),
                call.state == .ended, calendar.isDate(last.timestamp, inSameDayAs: call.timestamp) {
                 groups[groups.count - 1].append(call)
             } else {
@@ -2347,9 +2321,11 @@ private struct RelaySettings: View {
     @State private var bugReportStatus: LocalizedStringKey?
     @State private var importingDeviceContacts = false
 
+    @AppStorage(EzcallLanguage.preference) private var language = EzcallLanguage.en
+
     var body: some View {
         Form {
-            Section {
+            Section(language == .fa ? "اتصال" : "Connection") {
                 NavigationLink {
                     if relay.isPaired {
                         androidSettings
@@ -2360,17 +2336,10 @@ private struct RelaySettings: View {
                     androidStatus
                 }
                 .accessibilityIdentifier("settings.android")
-                if relay.isPaired {
-                    NavigationLink {
-                        PhoneToolsView(relay: relay)
-                    } label: {
-                        settingsLabel("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
-                    }
-                }
             }
 
-            Section {
-                if relay.isPaired {
+            if relay.isPaired {
+                Section(language == .fa ? "اشتراک‌گذاری" : "Sharing") {
                     NavigationLink {
                         callSettings
                     } label: {
@@ -2382,30 +2351,29 @@ private struct RelaySettings: View {
                         settingsLabel("Messages and Contacts", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
+            }
+
+            Section {
                 NavigationLink {
                     notificationSettings
                 } label: {
                     settingsLabel("Notifications", systemImage: "bell.badge")
                 }
+                if relay.isPaired {
+                    NavigationLink {
+                        PhoneToolsView(relay: relay)
+                    } label: {
+                        settingsLabel("Phone Tools", systemImage: "antenna.radiowaves.left.and.right")
+                    }
+                }
+            }
+
+            Section(language == .fa ? "پیشرفته" : "Advanced") {
                 NavigationLink {
                     permissionSettings
                 } label: {
                     settingsLabel("Permissions", systemImage: "hand.raised")
                 }
-            }
-
-            Section("EasyCall") {
-                EzcallLanguagePicker()
-                    .pickerStyle(.navigationLink)
-                EzcallAppearancePicker()
-                    .pickerStyle(.navigationLink)
-                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                   let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-                    LabeledContent("Version", value: "\(version) (\(build))")
-                }
-            }
-
-            Section("Support") {
                 Button { confirmBugReport = true } label: {
                     if sendingBugReport {
                         ProgressView("Send Bug Report")
@@ -2434,6 +2402,17 @@ private struct RelaySettings: View {
                     Text("Send your phone model, software versions, recent connection events and, when available, audio diagnostics from your last call to EasyCall?")
                 }
                 if let bugReportStatus { Text(bugReportStatus).font(.footnote).foregroundStyle(.secondary) }
+                EzcallLanguagePicker()
+                    .pickerStyle(.navigationLink)
+                EzcallAppearancePicker()
+                    .pickerStyle(.navigationLink)
+            }
+
+            Section(language == .fa ? "درباره برنامه" : "About") {
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                   let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                    LabeledContent("Version", value: "\(version) (\(build))")
+                }
                 AppReviewLink()
             }
         }
@@ -2565,6 +2544,8 @@ private struct RelaySettings: View {
                 LabeledContent("Call from iPhone") {
                     Text(LocalizedStringKey(relay.canDial ? "On" : "Off"))
                 }
+            }
+            Section {
                 LabeledContent("Call Audio") {
                     Text(LocalizedStringKey(relay.audioMode.title))
                 }

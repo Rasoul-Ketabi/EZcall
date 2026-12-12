@@ -188,8 +188,15 @@ struct WireCheck {
         let latest = RelayPasscode.latestBySource([previousBound, previousPlain, otherPlain, boundCode, latestPlain].compactMap { $0 })
         try check(latest.map(\.id) == ["bound", "new-plain", "other-plain"],
                   "AutoFill keeps the newest code for each domain or unbound sender address")
-        try check(latest.first { $0.source == previousPlain?.source }?.code == "654321",
-                  "An opened picker can resolve a replacement code from the selected sender")
+        try check(previousPlain.map { old in !latest.contains { $0.matchesSelection(old) } } == true &&
+                  latestPlain.map { current in latest.contains { $0.matchesSelection(current) } } == true,
+                  "A tap on an outdated code cannot silently fill its replacement")
+        for text in ["@example.com #۱۲۳۴۵۶", "@example.com #١٢٣٤٥٦"] {
+            let code = RelayPasscode(id: "digits", sender: "Sender", body: text,
+                                     plainCode: nil, receivedAt: now, now: now)
+            try check(code?.domain == "example.com" && code?.code == "123456" &&
+                      SMSCode.extract(text) == code?.code, "Copy and AutoFill agree on decimal digits")
+        }
 
         let kept = data.keepingHistory().keepingHistory()
         let keptInbox = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(kept))
@@ -602,6 +609,8 @@ struct WireCheck {
     private static func checkReceiverAuditChanges() throws {
         try check(RelayWire.readyCapabilities["ping_reply"] == "1" &&
                   RelayWire.readyCapabilities["sms_tombstones"] == "1", "Every ready template advertises both new capabilities")
+        try check(RelayWire.readyCapabilities["lan_audio_dial"] == "1" &&
+                  RelayWire.compactReady["lan_audio_dial"] == "1", "Outgoing Wi-Fi preparation survives reconnects")
         let compactReady = try JSONEncoder().encode(RelayWire.compactReady)
         let fullReady = try JSONEncoder().encode(RelayWire.readyCapabilities)
         try check(RelayWire.readyCapabilities["call_end_ack"] == "1" && compactReady.count < fullReady.count / 2,
@@ -617,6 +626,28 @@ struct WireCheck {
         try check(relayEndAllowed(nil) && relayEndAllowed(true) && !relayEndAllowed(false),
                   "Only an explicit end denial keeps a call from ending on the Receiver")
 
+        let iranian = ["09121234567", "+989121234567", "+9809121234567", "۰۰۹۸۰۹۱۲۱۲۳۴۵۶۷"]
+        let messagesIR = iranian.enumerated().map { index, number in
+            RelaySMS(id: "m-\(index)", address: number, body: "test", date: Double(index),
+                     direction: index == 0 ? "out" : "in", read: false)
+        }
+        let preferencesIR = SMSLocal(muted: [iranian[0]], blocked: [iranian[2]], senderCountry: "IR", pinned: [iranian[3]])
+        let inboxIR = SMSInbox(messages: messagesIR, settings: preferencesIR)
+        let threadIR = inboxIR?.threads.first
+        try check(inboxIR?.threads.count == 1 && threadIR?.id == iranian[1] && threadIR?.latest.id == "m-3" &&
+                  threadIR?.muted == true && threadIR?.blocked == true && threadIR?.pinned == true &&
+                  threadIR?.unread == true, "Iranian SMS aliases share one thread and legacy settings")
+        try check(inboxIR?.matching(iranian[0], name: { $0 }) == [iranian[1]], "Local number finds international thread")
+        try check(smsDestination(iranian[2]) == iranian[1] && smsDestination(iranian[0]) == iranian[0],
+                  "Repair redundant international trunk prefix without rewriting local destinations")
+        var callsIR = RelayData()
+        callsIR.smsLocal = preferencesIR
+        callsIR.calls = [RelayCall(id: "live", address: iranian[0], date: 1_000, state: .ended, simulated: nil, direction: "in")]
+        callsIR.importedCalls = [RelayCall(id: "history:1", address: iranian[2], date: 1_010, state: .ended,
+                                          simulated: nil, direction: "in")]
+        try check(callsIR.senderRecentCalls.map { $0.id } == ["history:1"], "Match the same call across Iranian number formats")
+        callsIR.importedCalls?[0].direction = "out"
+        try check(callsIR.senderRecentCalls.count == 2, "Keep distinct calls with opposite directions")
         let rawAddress = "+1 (202) 555-0100"
         let canonical = "+12025550100"
         var settings = SMSLocal(muted: [rawAddress], blocked: ["0012025550100"], pinned: ["+۱۲۰۲۵۵۵۰۱۰۰"])
