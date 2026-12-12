@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 
 struct IOSUpdatePolicy: Decodable {
-    static let testFlightURL = URL(string: "https://testflight.apple.com/join/gRnJCZ5E")!
+    static let appStoreURL = URL(string: "https://apps.apple.com/app/id6839342016")!
     private static let policyURL = URL(string: "https://ehsatn.github.io/EZcall/ios-update.json")!
     static let installedBuild = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap { Int($0) }
     static let minimumBuildKey = "ezcall.minimumSupportedBuild"

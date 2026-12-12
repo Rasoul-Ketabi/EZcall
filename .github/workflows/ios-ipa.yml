@@ -224,6 +224,39 @@ jobs:
           path: ${{ runner.temp }}/iphone-ui.xcresult
           if-no-files-found: ignore
 
+  store-screenshots:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Capture Light Mode with sample data
+        env:
+          FAMILY: ${{ matrix.device }}
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, os, sys
+          devices = json.load(sys.stdin)["devices"]
+          model = "Pro Max" if os.environ["FAMILY"] == "iPhone" else "Pro 13"
+          print(next(d["udid"] for key in reversed(sorted(devices)) if ".iOS-" in key
+                     for d in devices[key] if model in d["name"] and d["isAvailable"]))
+          ')
+          xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/store.xcresult" -only-testing:ezcallUITests/SettingsPreviewTests/testStoreScreenshots CODE_SIGN_IDENTITY=- test
+      - if: always()
+        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/store.xcresult" --output-path "$RUNNER_TEMP/store"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: store-${{ matrix.device }}
+          path: ${{ runner.temp }}/store/
+          retention-days: 3
+
   attest:
     name: Attest the unsigned IPA
     if: github.event_name == 'workflow_dispatch' && inputs.provenance && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch

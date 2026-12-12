@@ -119,6 +119,17 @@ enum LiveStatusCheck {
                                            internetEnabled: false, hotspotEnabled: true,
                                            cellularSignals: [4, 0, nil, -1, 5], phoneControls: changedControls)
         let phoneSnapshot = WidgetConnection.Snapshot(status: changedPhone, activity: snapshot.activity)
+        var old = pairedSnapshot
+        old.lastPhoneValues = ["ringer": true]
+        let waiting = WidgetConnection.Snapshot(status: restored, pairingID: old.pairingID)
+        precondition(waiting.retainedValues(from: old) == ["ringer": true])
+        var report = phoneSnapshot
+        report.pairingID = old.pairingID
+        precondition(report.retainedValues(from: old).isEmpty)
+        var offline = WidgetConnection.Snapshot(status: disconnected, pairingID: old.pairingID)
+        precondition(offline.retainedValues(from: old) == ["ringer": true])
+        offline.pairingID = "another"
+        precondition(offline.retainedValues(from: old).isEmpty)
         precondition(phoneSnapshot.needsWidgetReload(since: snapshot))
         precondition(snapshot.needsWidgetReload(since: phoneSnapshot))
 

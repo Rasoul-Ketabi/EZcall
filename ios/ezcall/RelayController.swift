@@ -851,6 +851,7 @@ final class RelayController: NSObject, ObservableObject {
     private var pushRegistration: Task<Void, Never>?
     private var outgoingDial: (id: UUID, sent: Bool, sim: Int?)?
     private var requestingOutgoingMicrophone = false
+    var hasPendingDial: Bool { requestingOutgoingMicrophone || dialSIMChoice != nil || handsetDial != nil }
     private var outgoingCallIDs = Set<UUID>()
     private(set) var systemCallUIIDs = Set<UUID>()
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
@@ -956,7 +957,34 @@ final class RelayController: NSObject, ObservableObject {
                                direction: "in", row: 1, read: false)
         let call = RelayCall(id: "fixture-call", address: number, date: date, state: .ended, simulated: nil,
                              missed: true, direction: "in")
-        let fixture = RelayData(messages: [message], calls: [call], contacts: [contact], callsViewedAt: .now)
+        var fixture = RelayData(messages: [message], calls: [call], contacts: [contact], callsViewedAt: .now)
+        if ProcessInfo.processInfo.arguments.contains("--store-screenshots") {
+            let samples = [
+                ("Maya Chen", "See you at the café at six!"),
+                ("Ben Carter", "I saved you a seat by the window."),
+                ("Leila Noor", "The prints are ready for pickup."),
+                ("Alex Rivera", "Thanks for the directions!"),
+                ("Nina Park", "Sunday works for me."),
+                ("Sam Taylor", "Your book is on my desk."),
+                ("Iris Reed", "Can we meet at the gallery?"),
+                ("Eli Brooks", "The train is right on time."),
+                ("Olivia Lane", "See you tomorrow!"),
+                ("Amir Stone", "Lunch near the park?")
+            ]
+            var contacts = [RelayContact]()
+            var messages = [RelaySMS]()
+            var calls = [RelayCall]()
+            for (index, sample) in samples.enumerated() {
+                let phone = "+1202555010\(index)"
+                let time = date - Double(index * 780_000)
+                contacts.append(RelayContact(id: "person\(index)", name: sample.0, numbers: [phone]))
+                messages.append(RelaySMS(id: "sms\(index)", address: phone, body: sample.1, date: time,
+                                         direction: "in", row: Int64(index + 1), read: index > 1))
+                calls.append(RelayCall(id: "call\(index)", address: phone, date: time, state: .ended, simulated: nil,
+                                       missed: index == 1, direction: index.isMultiple(of: 3) ? "out" : "in"))
+            }
+            fixture = RelayData(messages: messages, calls: calls, contacts: contacts, callsViewedAt: .now)
+        }
         do {
             try LocalVault.removeInboxKey()
             try LocalVault.savePairing(record)
@@ -3517,7 +3545,7 @@ final class RelayController: NSObject, ObservableObject {
 
     func setPhoneToolFromControl(_ tool: PhoneToolDestination, enabled requestedValue: Bool?) async throws {
         if await IOSUpdatePolicy.requiresUpdateForExternalAction() {
-            throw SenderControlError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
+            throw SenderControlError(localizedStringResource: "Update EasyCall in the App Store to continue.")
         }
         if tool == .hotspot {
             try await setSenderNetworkFromControl(.hotspot, enabled: requestedValue)
