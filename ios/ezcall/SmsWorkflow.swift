@@ -61,6 +61,7 @@ struct SMSLocal: Codable, Equatable, Sendable {
     var deletedRows: [String: Set<Int64>]? = nil
     var muted: Set<String> = []
     var blocked: Set<String> = []
+    var senderCountry: String? = nil
     var mirrorRead = false
     var pinned: Set<String>? = nil
 
@@ -69,14 +70,14 @@ struct SMSLocal: Codable, Equatable, Sendable {
     func isPinned(_ address: String) -> Bool { matchesThread(address, in: pinned ?? []) }
 
     private func matchesThread(_ address: String, in keys: Set<String>) -> Bool {
-        let key = smsThreadKey(address)
-        return keys.contains(key) || keys.contains { smsThreadKey($0) == key }
+        let key = smsThreadKey(address, country: senderCountry)
+        return keys.contains(key) || keys.contains { smsThreadKey($0, country: senderCountry) == key }
     }
 
     mutating func normalizeThreadSettings() {
-        muted = Set(muted.map(smsThreadKey))
-        blocked = Set(blocked.map(smsThreadKey))
-        if let pinned { self.pinned = Set(pinned.map(smsThreadKey)) }
+        muted = Set(muted.map { smsThreadKey($0, country: senderCountry) })
+        blocked = Set(blocked.map { smsThreadKey($0, country: senderCountry) })
+        if let pinned { self.pinned = Set(pinned.map { smsThreadKey($0, country: senderCountry) }) }
     }
 
     mutating func togglePin(_ address: String) {
@@ -236,12 +237,17 @@ private func smsNumberKey(_ value: String, digits: ClosedRange<Int>) -> String? 
 }
 
 func smsDestination(_ value: String) -> String? {
-    smsNumberKey(value, digits: 7...15)
+    guard let number = smsNumberKey(value, digits: 7...15) else { return nil }
+    if number.hasPrefix("+9809") || number.hasPrefix("009809") {
+        return DialLink.iranianMobile(number) ?? number
+    }
+    return number
 }
 
-func smsThreadKey(_ address: String) -> String {
+func smsThreadKey(_ address: String, country: String? = nil) -> String {
     let value = address.trimmingCharacters(in: .whitespacesAndNewlines)
     if let number = smsNumberKey(value, digits: 1...32) {
+        if let mobile = DialLink.iranianMobile(number, country: country) { return mobile }
         return number.hasPrefix("00") && number.count > 4 ? "+" + number.dropFirst(2) : number
     }
     return value.lowercased()
@@ -277,15 +283,8 @@ enum SMSCode {
     static func extract(_ text: String) -> String? {
         guard SMSReaction.parse(text) == nil else { return nil }
         if let last = RelayPasscode.originLine(in: text) {
-            var parts = last.split(whereSeparator: \.isWhitespace).map(String.init)
-            if parts.dropFirst().contains(where: { $0.hasPrefix("#") }) {
-                parts[1] = parts[1].map { character in
-                    if character.unicodeScalars.count == 1,
-                       character.unicodeScalars.first?.properties.generalCategory == .decimalNumber,
-                       let digit = character.wholeNumberValue { return String(digit) }
-                    return String(character)
-                }.joined()
-                return RelayPasscode.originBound(parts.joined(separator: " "))?.code
+            if last.split(whereSeparator: \.isWhitespace).dropFirst().contains(where: { $0.hasPrefix("#") }) {
+                return RelayPasscode.originBound(last)?.code
             }
         }
         let normalized = String(text.precomposedStringWithCanonicalMapping.unicodeScalars.filter {

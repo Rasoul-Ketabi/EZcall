@@ -15,6 +15,10 @@ struct RelayPasscode: Codable, Identifiable {
         return "message:\(id)"
     }
 
+    func matchesSelection(_ selected: Self) -> Bool {
+        id == selected.id && source == selected.source && code == selected.code
+    }
+
     static func latestBySource(_ entries: [Self]) -> [Self] {
         var seen = Set<String>()
         return entries.sorted { $0.expiresAt > $1.expiresAt }.filter { seen.insert($0.source).inserted }
@@ -54,7 +58,13 @@ struct RelayPasscode: Codable, Identifiable {
               let domain = host(String(parts[0].dropFirst())),
               parts.count == 2 || (parts[2].hasPrefix("%") && host(String(parts[2].dropFirst())) != nil)
         else { return nil }
-        let code = String(parts[1].dropFirst())
+        // Normalize only the code. Keep the origin and embedded-origin checks strict.
+        let code = parts[1].dropFirst().map { character -> String in
+            if character.unicodeScalars.count == 1,
+               character.unicodeScalars.first?.properties.generalCategory == .decimalNumber,
+               let digit = character.wholeNumberValue { return String(digit) }
+            return String(character)
+        }.joined()
         guard code.range(of: "^[A-Za-z0-9]{4,10}$", options: .regularExpression) != nil,
               code.range(of: "[0-9]", options: .regularExpression) != nil else { return nil }
         return (code, domain, parts.count == 3)

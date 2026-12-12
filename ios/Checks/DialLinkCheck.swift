@@ -39,6 +39,16 @@ struct DialLinkCheck {
         for (link, expected) in messages {
             precondition(URL(string: link).flatMap(DialLink.messageRecipient(from:)) == expected, link)
         }
+        let mobile = "+989121234567"
+        for form in ["09121234567", "+9809121234567", "00989121234567", "۰۰۹۸۰۹۱۲۱۲۳۴۵۶۷", "+98 (912) 123-4567"] {
+            precondition(DialLink.addressKey(form) == mobile)
+            precondition(DialLink.threadAddress(for: form, among: [mobile]) == mobile)
+        }
+        precondition(DialLink.addressKey("09121234567", country: "JP") != mobile)
+        precondition(DialLink.addressKey("09121234567", country: "IR") == mobile)
+        precondition(DialLink.addressKey("+449121234567") != mobile)
+        precondition(DialLink.addressKey("0912123456") != mobile)
+        precondition(DialLink.addressKey("Bank09121234567") != mobile)
         let foreign = "+442079460000"
         let selected = "+12079460000"
         precondition(DialLink.threadAddress(for: selected, among: [foreign]) == selected)

@@ -23,27 +23,30 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     @available(iOS 18.0, *)
     override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
         let domains = Set(serviceIdentifiers.compactMap(domain))
-        let entries = RelayPasscodeStore.current().filter { entry in
-            guard let domain = entry.domain else { return true }
-            return domains.contains(domain)
-        }
         let controller = UIHostingController(rootView: NavigationStack {
-            List {
-                ForEach(entries) { entry in
-                    Button {
-                        guard let current = RelayPasscodeStore.current().first(where: { $0.source == entry.source }) else {
-                            self.cancel(.credentialIdentityNotFound)
-                            return
+            // A replacement SMS can arrive or expire while this picker is visible.
+            TimelineView(.periodic(from: .now, by: 2)) { _ in
+                let entries = RelayPasscodeStore.current().filter { entry in
+                    guard let domain = entry.domain else { return true }
+                    return domains.contains(domain)
+                }
+                List {
+                    ForEach(entries) { entry in
+                        Button {
+                            guard let current = RelayPasscodeStore.current().first(where: { $0.matchesSelection(entry) }) else {
+                                self.cancel(.credentialIdentityNotFound)
+                                return
+                            }
+                            self.complete(current)
+                        } label: {
+                            LabeledContent(entry.domain ?? entry.sender, value: entry.code)
+                                .monospacedDigit()
                         }
-                        self.complete(current)
-                    } label: {
-                        LabeledContent(entry.domain ?? entry.sender, value: entry.code)
-                            .monospacedDigit()
                     }
                 }
-            }
-            .overlay {
-                if entries.isEmpty { Text("No Recent Codes").foregroundStyle(.secondary) }
+                .overlay {
+                    if entries.isEmpty { Text("No Recent Codes").foregroundStyle(.secondary) }
+                }
             }
             .navigationTitle("SMS Verification Codes")
             .navigationBarTitleDisplayMode(.inline)

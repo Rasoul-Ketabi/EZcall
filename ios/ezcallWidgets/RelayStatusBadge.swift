@@ -126,13 +126,15 @@ struct RelaySignalIndicator: View {
 
 struct RelaySignalBars: View {
     let level: Int
+    var scale: CGFloat = 1
+    var tint: Color = .primary
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 1.5) {
+        HStack(alignment: .bottom, spacing: 1.5 * scale) {
             ForEach(0..<4) { bar in
                 Capsule()
-                    .fill(Color.primary.opacity(bar < level ? 1 : 0.28))
-                    .frame(width: 2.5, height: CGFloat(4 + 2 * bar))
+                    .fill(bar < level ? tint : Color.primary.opacity(0.24))
+                    .frame(width: 2.5 * scale, height: CGFloat(4 + 2 * bar) * scale)
             }
         }
         .environment(\.layoutDirection, .leftToRight)
