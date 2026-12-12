@@ -65,7 +65,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         voiceCall = Task { @MainActor [weak self] in
             let deadline = ContinuousClock.now + .seconds(12)
             while let self, !Task.isCancelled {
-                if controller != nil, relay.status == .connected, !relay.awaitingSIMStatus {
+                if controller != nil, relay.status == .connected, relay.receivedCapabilities, !relay.awaitingSIMStatus {
                     placeCall(number)
                     return
                 }
@@ -81,8 +81,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var callIssue: String? {
         if IOSUpdatePolicy.requiresCachedUpdate { return "Update Required" }
         if relay.status != .connected { return "Connect to your Android to make calls." }
+        if !relay.receivedCapabilities { return "Waiting for your Android to connect" }
         if !relay.canDial { return "Turn on Call control in ezcall on Android to call from iPhone." }
-        if relay.phoneCall != nil || relay.activeCall != nil { return "Finish your current call first." }
+        if relay.phoneCall != nil || relay.activeCall != nil || relay.hasPendingDial { return "Finish your current call first." }
         if relay.awaitingSIMStatus { return "Waiting for your Android to connect" }
         if relay.audioMode != .twoWay { return "Enable Two-way Call Audio in EasyCall on the sending Android to make calls." }
         if RelayMicrophonePermission.current != .granted { return RelayController.outgoingMicrophoneRequired }
@@ -92,18 +93,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func currentContent() -> Content {
         if let issue = callIssue { return Content(issue: issue) }
         let limit = CPListTemplate.maximumItemCount
+        let country = relay.data.smsLocal?.senderCountry
         var seen = Set<String>()
         var favorites: [Row] = []
         for contact in relay.data.visibleContacts where relay.data.isFavorite(contact) {
             for raw in contact.numbers where favorites.count < min(8, limit) {
-                guard let number = DialLink.number(from: raw), seen.insert(number).inserted else { continue }
+                guard let number = DialLink.number(from: raw), seen.insert(DialLink.addressKey(number, country: country)).inserted else { continue }
                 favorites.append(Row(name: contact.name, number: number))
             }
         }
         var recents: [Row] = []
         for call in relay.data.recentCalls where call.state == .ended && call.simulated != true {
             if favorites.count + recents.count == limit { break }
-            guard let number = DialLink.number(from: call.address), seen.insert(number).inserted else { continue }
+            guard let number = DialLink.number(from: call.address), seen.insert(DialLink.addressKey(number, country: country)).inserted else { continue }
             recents.append(Row(name: relay.name(for: call.address), number: number))
         }
         return Content(favorites: favorites, recents: recents)
@@ -144,6 +146,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func placeCall(_ number: String, sim: Int? = nil) {
         guard let controller else { return }
         if let issue = callIssue { show(issue, on: controller); return }
+        if let sim, relay.senderStatus?.sim_routes?.available(calls: true).contains(where: { $0.id == sim }) != true {
+            show("SIM unavailable", on: controller)
+            return
+        }
         if sim == nil, let routes = relay.senderStatus?.sim_routes {
             let alwaysAsk = UserDefaults.standard.bool(forKey: RelaySIMRoutes.alwaysAskPreference)
             if routes.requiresCallChoice(alwaysAsk: alwaysAsk) {

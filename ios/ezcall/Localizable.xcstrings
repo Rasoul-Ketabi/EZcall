@@ -926,13 +926,13 @@
         }
       }
     },
-    "Update in TestFlight": {
+    "Update in App Store": {
       "extractionState": "manual",
       "localizations": {
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "به‌روزرسانی در TestFlight"
+            "value": "به‌روزرسانی در اپ استور"
           }
         }
       }
@@ -948,13 +948,13 @@
         }
       }
     },
-    "Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.": {
+    "Open the App Store to get the latest version of EasyCall.": {
       "extractionState": "manual",
       "localizations": {
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "در صفحهٔ EasyCall در TestFlight، از بخش App Information گزینهٔ Automatic Updates را روشن کنید."
+            "value": "برای دریافت آخرین نسخهٔ ایزی‌کال، اپ استور را باز کنید."
           }
         }
       }
@@ -4607,6 +4607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ارسال پیامک لغو شد."
+          }
+        }
+      }
+    },
+    "EasyCall couldn’t start sending this SMS. Check the recipient and try again in EasyCall.": {
+      "localizations": {
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ایزی‌کال نتوانست ارسال این پیامک را شروع کند. گیرنده را بررسی کنید و در ایزی‌کال دوباره امتحان کنید."
           }
         }
       }

@@ -39,6 +39,12 @@ enum WidgetConnection {
             previous?.lastPhoneValues != lastPhoneValues
         }
 
+        func retainedValues(from previous: Self?) -> [String: Bool] {
+            // A complete Sender report replaces the cache, including revoked permissions.
+            guard let pairingID, previous?.pairingID == pairingID, status.phoneControls == nil else { return [:] }
+            return previous?.lastPhoneValues ?? [:]
+        }
+
         func phoneValue(_ key: String, current: Bool?) -> Bool? {
             if status.isConnected || pairingID == nil { return current }
             return current ?? lastPhoneValues?[key]
@@ -200,9 +206,9 @@ enum WidgetConnection {
         guard let snapshotFile else { return }
         let previous = current
         var snapshot = newSnapshot
-        if let scope = snapshot.pairingID {
-            var values = previous?.pairingID == scope ? previous?.lastPhoneValues ?? [:] : [:]
-            for tool in [.hotspot] + PhoneToolDestination.switches {
+        if snapshot.pairingID != nil {
+            var values = snapshot.retainedValues(from: previous)
+            for tool in PhoneToolDestination.switches {
                 if let value = tool.switchValue(in: snapshot.status) { values[tool.rawValue] = value }
             }
             snapshot.lastPhoneValues = values
@@ -223,8 +229,10 @@ enum WidgetConnection {
                 ControlCenter.shared.reloadControls(ofKind: PhoneToolDestination.power.kind)
             }
             if #available(iOS 18, *) {
-                for tool in [.wifi] + PhoneToolDestination.switches where tool.switchValue(in: previousStatus) != tool.switchValue(in: state) {
-                    ControlCenter.shared.reloadControls(ofKind: tool.kind)
+                for tool in [.wifi] + PhoneToolDestination.switches {
+                    let oldValue = tool == .wifi ? previousStatus?.wifiEnabled : previous?.phoneValue(tool.rawValue, current: tool.switchValue(in: previousStatus))
+                    let newValue = tool == .wifi ? state.wifiEnabled : snapshot.phoneValue(tool.rawValue, current: tool.switchValue(in: state))
+                    if oldValue != newValue { ControlCenter.shared.reloadControls(ofKind: tool.kind) }
                 }
             }
         } catch {

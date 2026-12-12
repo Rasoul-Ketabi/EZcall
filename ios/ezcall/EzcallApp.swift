@@ -2374,6 +2374,9 @@ private struct RelaySettings: View {
                 } label: {
                     settingsLabel("Permissions", systemImage: "hand.raised")
                 }
+                Link(destination: URL(string: "https://ehsatn.github.io/EZcall/privacy.html")!) {
+                    Label(language == .fa ? "حریم خصوصی" : "Privacy Policy", systemImage: "lock.shield")
+                }
                 Button { confirmBugReport = true } label: {
                     if sendingBugReport {
                         ProgressView("Send Bug Report")
@@ -2864,10 +2867,10 @@ private struct RequiredUpdateView: View {
                     Text("Install the latest beta to keep using EasyCall.")
                         .foregroundStyle(.secondary)
 
-                    ProminentButton(title: "Update in TestFlight") {
-                        openURL(IOSUpdatePolicy.testFlightURL)
+                    ProminentButton(title: "Update in App Store") {
+                        openURL(IOSUpdatePolicy.appStoreURL)
                     }
-                    Text("Turn on Automatic Updates under App Information on EasyCall’s TestFlight page.")
+                    Text("Open the App Store to get the latest version of EasyCall.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

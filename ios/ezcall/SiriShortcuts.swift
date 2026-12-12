@@ -246,6 +246,11 @@ struct CallThroughAndroidIntent: AppIntent {
 
 @MainActor
 private func dialThroughSiri(_ relay: RelayController, number: String) -> IntentDialog {
+    guard !relay.hasPendingDial else { return "Finish your current call first." }
+    if let routes = relay.senderStatus?.sim_routes, !routes.canUseCallDefault,
+       !routes.requiresCallChoice(alwaysAsk: false) {
+        return IntentDialog(LocalizedStringResource("Set the default calling SIM in Settings on the sending Android phone."))
+    }
     let needsWarning = relay.needsHandsetAudioWarning
     let needsMicrophone = relay.audioMode == .twoWay && RelayMicrophonePermission.current != .granted
     relay.dial(number)
@@ -286,6 +291,9 @@ struct SendAndroidSMSIntent: AppIntent {
         guard relay.canSendSMS else {
             return .result(dialog: "Turn on Send SMS in ezcall on the sending phone.")
         }
+        guard !relay.sendingSMS else {
+            return .result(dialog: "EasyCall is already sending an SMS. Try again when it finishes.")
+        }
         try Task.checkCancellation()
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, String)?, Never>) in
             let request = relay.sendSMS(to: number, body: message) { sent, detail in
@@ -294,7 +302,7 @@ struct SendAndroidSMSIntent: AppIntent {
             if request == nil { continuation.resume(returning: nil) }
         }
         guard let (sent, detail) = result else {
-            return .result(dialog: "EasyCall is already sending an SMS. Try again when it finishes.")
+            return .result(dialog: "EasyCall couldn’t start sending this SMS. Check the recipient and try again in EasyCall.")
         }
         return sent
             ? .result(dialog: "SMS sent from Android.")
@@ -313,7 +321,7 @@ private func siriPhoneNumber(_ raw: String, minimumDigits: Int = 1) -> String? {
     let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
     guard (minimumDigits...15).contains(digits.count),
           digits.unicodeScalars.allSatisfy(CharacterSet.decimalDigits.contains) else { return nil }
-    return number
+    return DialLink.number(from: number)
 }
 
 final class SiriCallHandler: NSObject, INStartCallIntentHandling {
@@ -334,7 +342,7 @@ final class SiriCallHandler: NSObject, INStartCallIntentHandling {
         var seen = Set<String>()
         let matches = people.flatMap(callablePeople).filter {
             guard let number = phoneNumber($0) else { return false }
-            return seen.insert(number).inserted
+            return seen.insert(DialLink.addressKey(number, country: "")).inserted
         }
         switch matches.count {
         case 0: completion([.unsupported()])
@@ -396,7 +404,7 @@ private struct SiriRelayError: Error, CustomLocalizedStringResourceConvertible {
 @MainActor
 private func connectedSiriRelay() async throws -> RelayController {
     if await IOSUpdatePolicy.requiresUpdateForExternalAction() {
-        throw SiriRelayError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
+        throw SiriRelayError(localizedStringResource: "Update EasyCall in the App Store to continue.")
     }
     let relay = RelayController.shared
     relay.start()
@@ -416,7 +424,7 @@ private func connectedSiriRelay() async throws -> RelayController {
         }
     }
     if IOSUpdatePolicy.requiresCachedUpdate {
-        throw SiriRelayError(localizedStringResource: "Update EasyCall in TestFlight to continue.")
+        throw SiriRelayError(localizedStringResource: "Update EasyCall in the App Store to continue.")
     }
     return relay
 }

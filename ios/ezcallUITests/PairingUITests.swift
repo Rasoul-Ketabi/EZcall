@@ -41,6 +41,22 @@ final class PairingUITests: XCTestCase {
 
 final class SettingsPreviewTests: XCTestCase {
     @MainActor
+    func testStoreScreenshots() {
+        let app = launch(seed: true, store: true)
+        for tab in ["Calls", "Messages", "Contacts"] {
+            if tab != "Calls" {
+                let button = app.buttons[tab].firstMatch
+                guard button.waitForExistence(timeout: 5), button.isHittable else { continue }
+                button.tap()
+            }
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 10))
+            let contact = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Maya Chen")).firstMatch
+            XCTAssertTrue(contact.waitForExistence(timeout: 5))
+            capture("Store-\(tab)", in: app)
+        }
+    }
+
+    @MainActor
     func testKeepDataInRegularTabsAfterRelaunch() {
         continueAfterFailure = false
         let app = launch(seed: true)
@@ -125,12 +141,13 @@ final class SettingsPreviewTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(seed: Bool, language: String = "en", appearance: String = "Light",
+    private func launch(seed: Bool, store: Bool = false, language: String = "en", appearance: String = "Light",
                         accessibilityText: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing-offline", "-ezcall.language", language,
                                "-ezcall.appearance", appearance, "-ezcall.minimumSupportedBuild", "0",
                                "-setupComplete", "YES"]
+        if store { app.launchArguments.append("--store-screenshots") }
         if seed { app.launchArguments.append("--ui-testing-seed-keep-data") }
         if accessibilityText {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
