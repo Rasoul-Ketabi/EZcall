@@ -1,13 +1,9 @@
 .faq-hero {
-  border-block-end: 1px solid var(--line);
-  background: radial-gradient(ellipse at 50% 0, #e1edff, var(--wash) 74%);
   text-align: center;
   padding-block: clamp(2.5rem, 7vw, 5rem) clamp(2rem, 5vw, 3.5rem);
 }
 .faq-hero h1 {
   margin: 0;
-  font-size: clamp(2rem, 5vw, 3.55rem);
-  letter-spacing: normal;
 }
 .faq-hero p { color: var(--muted); margin-block-start: .72rem; }
 .faq-search { max-inline-size: 41rem; margin: 1.65rem auto 0; text-align: start; }
