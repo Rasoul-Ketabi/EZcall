@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="پاسخ مشکلات نصب، اتصال بلوتوث، تماس، صدا، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
-  <meta name="theme-color" content="#f5f8fd">
+  <meta name="theme-color" content="#0b1b5e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="پرسش‌های متداول ایزی‌کال">
   <meta property="og:description" content="پاسخ مشکلات نصب، اتصال بلوتوث، تماس، صدا، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
@@ -15,22 +15,31 @@
   <link rel="alternate" hreflang="en" href="https://ehsatn.github.io/EZcall/faq-en.html">
   <title>پرسش‌های متداول ایزی‌کال</title>
   <link rel="icon" href="assets/ezcall-app-icon.svg" type="image/svg+xml" sizes="any">
-  <link rel="stylesheet" href="site.css?v=20261206">
-  <link rel="stylesheet" href="faq.css">
+  <link rel="stylesheet" href="site.css?v=20261213.2">
+  <link rel="stylesheet" href="faq.css?v=20261213">
   <script src="faq.js" defer></script>
+  <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body class="faq-page" id="top">
   <a class="skip" href="#main">رفتن به محتوا</a>
   <header class="site-header">
     <div class="header wrap">
-      <a class="brand" href="index.html"><img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>ایزی‌کال</span></a>
-      <nav aria-label="منوی اصلی">
-        <a href="index.html">صفحهٔ اصلی</a>
-        <a href="guide.html">راهنمای تصویری</a>
+      <a class="brand" href="index.html">
+        <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>ایزی‌کال</span>
+      </a>
+      <button class="menu-toggle" type="button" aria-label="منوی اصلی" aria-controls="site-nav" aria-expanded="false" hidden>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+      </button>
+      <nav id="site-nav" aria-label="منوی اصلی">
+        <a href="index.html#features">امکانات</a>
+        <a href="index.html#how">روش اتصال</a>
+        <a href="guide.html">راهنما</a>
+        <a href="FAQ.html" aria-current="page">پرسش‌ها</a>
+        <a href="index.html#support">حمایت</a>
       </nav>
       <div class="header-actions">
-        <a class="header-action" lang="en" hreflang="en" href="faq-en.html">English</a>
-        <a class="header-action header-download" href="index.html#download">دانلود</a>
+        <a class="header-action" lang="en" hreflang="en" href="faq-en.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>English</a>
+        <a class="header-action header-download" href="index.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>دانلود</a>
       </div>
     </div>
   </header>
