@@ -1,0 +1,13 @@
+{
+  "name": "ezcall-connect",
+  "private": true,
+  "scripts": {
+    "test": "node --test pool.test.mjs",
+    "smoke": "node smoke.cjs"
+  },
+  "devDependencies": {
+    "ws": "8.21.0",
+    "wrangler": "4.147.0",
+    "playwright-core": "1.64.1"
+  }
+}

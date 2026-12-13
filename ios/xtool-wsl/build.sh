@@ -3,6 +3,8 @@ set -euo pipefail
 
 cd -- "$(dirname -- "$0")/.."
 
+python3 prepare-webrtc.py
+
 tools="$HOME/.local/opt"
 swift="$HOME/.local/share/swiftly/toolchains/6.4.3/usr/bin"
 export PATH="$PWD/xtool-wsl:$tools/sweetpad-cli-0.1.36:$swift:/usr/local/bin:/usr/bin:/bin"

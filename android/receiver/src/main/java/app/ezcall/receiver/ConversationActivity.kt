@@ -14,7 +14,6 @@ import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -32,6 +31,7 @@ import app.ezcall.android.phoneClockContext
 import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import app.ezcall.android.ModalSheetBuilder
 import com.google.android.material.textfield.TextInputEditText
@@ -53,8 +53,8 @@ internal class ConversationActivity : AppCompatActivity() {
     private lateinit var searchPanel: LinearLayout
     private lateinit var searchField: TextInputLayout
     private lateinit var searchPosition: TextView
-    private lateinit var searchPrevious: ImageButton
-    private lateinit var searchNext: ImageButton
+    private lateinit var searchPrevious: MaterialButton
+    private lateinit var searchNext: MaterialButton
     private lateinit var searchAction: MenuItem
     private lateinit var threadMenu: MenuItem
     private lateinit var toolbar: MaterialToolbar
@@ -65,7 +65,9 @@ internal class ConversationActivity : AppCompatActivity() {
     private lateinit var messageField: TextInputLayout
     private lateinit var send: MaterialButton
     private lateinit var simPicker: SimPicker
+    private lateinit var availabilityCard: MaterialCardView
     private lateinit var availability: TextView
+    private lateinit var reconnect: MaterialButton
     private lateinit var scroll: ScrollView
     private lateinit var bubbles: LinearLayout
     private lateinit var empty: LinearLayout
@@ -79,14 +81,15 @@ internal class ConversationActivity : AppCompatActivity() {
     private val selectedMessages = mutableSetOf<String>()
     private var selectingMessages = false
     private var renderedReactions = emptyMap<String, List<SmsReaction>>()
+    private val threads = ConversationThreadIndex()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (ReceiverService.current == null) {
             state.paired = PairKey(this).exists()
             if (state.paired) {
-                state.data = ReceiverVault(this).load()
                 if (ReceiverBluetooth.canScan(this)) ReceiverService.start(this)
+                loadVaultInBackground()
             }
         }
         if (!state.paired) { finish(); return }
@@ -231,10 +234,32 @@ internal class ConversationActivity : AppCompatActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setTextAppearance(R.style.TextAppearance_ezcall_BodyMedium)
             setTextColor(tone(M.attr.colorOnSurfaceVariant))
-            background = bubble(M.attr.colorSurfaceContainerLow)
-            setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
         }
-        root.addView(availability, margins(-1, -2))
+        reconnect = MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            setText(R.string.r_reconnect_now)
+            isAllCaps = false
+            minHeight = dp(48)
+            setOnClickListener { reconnectSender() }
+        }
+        availabilityCard = MaterialCardView(this).apply {
+            setCardBackgroundColor(tone(M.attr.colorSurfaceContainerHigh))
+            cardElevation = 0f
+            radius = dp(16).toFloat()
+            strokeWidth = 0
+            addView(LinearLayout(this@ConversationActivity).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPaddingRelative(dp(16), dp(4), dp(8), dp(4))
+                minimumHeight = dp(56)
+                addView(ImageView(this@ConversationActivity).apply {
+                    setImageResource(R.drawable.ic_bluetooth)
+                    imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurfaceVariant))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) })
+                addView(availability, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(8); bottomMargin = dp(8) })
+                addView(reconnect, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            })
+        }
+        root.addView(availabilityCard, margins(-1, -2).apply { bottomMargin = dp(4) })
         simPicker = SimPicker(this, calls = false, changed = ::updateSend).apply {
             selected = savedInstanceState?.getInt("sim", -1)?.takeIf { it >= 0 }
             setIconResource(R.drawable.tools_sim)
@@ -295,6 +320,17 @@ internal class ConversationActivity : AppCompatActivity() {
         if (savedScroll != null) scroll.post { scroll.scrollTo(0, savedScroll) }
     }
 
+    private fun loadVaultInBackground() {
+        val context = applicationContext
+        ReceiverDiskIo.load(context) { data ->
+            // The service publishes its own copy once it runs; never replace newer live state.
+            if (data != null && ReceiverService.current == null) {
+                state.data = data
+                state.changed()
+            }
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         if (::send.isInitialized) {
@@ -306,9 +342,10 @@ internal class ConversationActivity : AppCompatActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || copiedFromAlert || !intent.getBooleanExtra("copySmsCode", false)) return
-        copiedFromAlert = true
         val id = intent.getStringExtra("messageID")
+        // The saved data may still be loading in the background; try again on the next focus change.
         val sms = state.data.messages.firstOrNull { it.id == id } ?: return
+        copiedFromAlert = true
         if (conversationKey(sms.address, state.data.country) in state.data.smsLocal.blocked) return
         smsCopyCode(sms.body)?.let { copySms(it, sensitive = true) }
     }
@@ -336,14 +373,25 @@ internal class ConversationActivity : AppCompatActivity() {
         simPicker.selected?.let { outState.putInt("sim", it) }
     }
 
-    private fun searchStep(title: Int, step: Int) = ImageButton(this).apply {
-        setImageResource(R.drawable.receiver_search_up)
-        imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurface))
+    private fun searchStep(title: Int, step: Int) = MaterialButton(this, null, M.attr.materialIconButtonStyle).apply {
+        // Widget.Material3.Button.IconButton supplies the enabled and disabled icon colors.
+        setIconResource(R.drawable.receiver_search_up)
         if (step > 0) rotation = 180f
-        setBackgroundResource(android.R.drawable.list_selector_background)
         contentDescription = getString(title)
         tooltipText = contentDescription
         setOnClickListener { searchIndex += step; render() }
+    }
+
+    private fun reconnectSender() {
+        val service = ReceiverService.current
+        when {
+            !ReceiverBluetooth.canScan(this) -> startActivity(android.content.Intent(this, ReceiverActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            service == null -> runCatching { ReceiverService.start(this) }.onFailure {
+                android.widget.Toast.makeText(this, R.string.r_start_failed, android.widget.Toast.LENGTH_LONG).show()
+            }
+            else -> service.reconnectNow()
+        }
     }
 
     private fun openSearch() {
@@ -682,7 +730,7 @@ internal class ConversationActivity : AppCompatActivity() {
         }
         presentRingingCall()
         val target = address
-        searchAction.isVisible = target != null && !searchPanel.isVisible
+        searchAction.isVisible = target != null && !searchPanel.isVisible && !selectingMessages
         threadMenu.isVisible = target != null || state.canScheduleSms
         recipientField.visibility = if (target == null) View.VISIBLE else View.GONE
         recipientChoices.isVisible = target == null
@@ -702,10 +750,11 @@ internal class ConversationActivity : AppCompatActivity() {
             name == target -> receiverNumberDisplay(name)
             else -> name
         }
-        toolbar.subtitle = target?.let {
-            if (it == name || it.isBlank()) getString(R.string.r_sms_via_sender)
-            else "${receiverNumberDisplay(it)} · ${getString(R.string.r_sms_via_sender)}"
-        }
+        toolbar.subtitle = if (selectingMessages) getString(R.string.sms_selected_count, selectedMessages.size)
+            else target?.let {
+                if (it == name || it.isBlank()) getString(R.string.r_sms_via_sender)
+                else "${receiverNumberDisplay(it)} · ${getString(R.string.r_sms_via_sender)}"
+            }
         val reason = when {
             target != null && conversationKey(target, state.data.country) in state.data.smsLocal.blocked -> R.string.sms_blocked
             !state.connected -> R.string.r_sender_disconnected
@@ -714,42 +763,27 @@ internal class ConversationActivity : AppCompatActivity() {
             state.pendingSms -> R.string.r_sending
             else -> state.smsReadIssue
         }
-        availability.visibility = if (reason == 0) View.GONE else View.VISIBLE
+        availabilityCard.visibility = if (reason == 0) View.GONE else View.VISIBLE
         if (reason != 0 && availability.text != getString(reason)) availability.setText(reason)
+        reconnect.isVisible = reason == R.string.r_sender_disconnected
         updateSend()
-        val key = target?.let { conversationKey(it, state.data.country) }
+        val country = state.data.country
+        val key = target?.let { threads.key(it, country) }
         if (openedThread != key) {
             openedThread = key
             seenThreadMessages = emptySet()
         }
+        val conversation = threads.thread(state.data.messages, state.attempts, country, key, requestedMessage)
         if (key != null && key !in state.data.smsLocal.blocked) {
-            val ids = state.data.messages.asSequence().filter {
-                it.direction == "in" && conversationKey(it.address, state.data.country) == key
-            }.map { it.id }.toSet()
+            val ids = conversation.incomingIDs
             val arrived = ids - seenThreadMessages
             seenThreadMessages = ids
             if (arrived.isNotEmpty()) composer.post { markSmsLocal(arrived, read = true, manual = false) }
         }
-        val thread = state.visibleMessages().filter { key != null && conversationKey(it.address, state.data.country) == key }
-        val storedIDs = state.data.messages.asSequence().filter {
-            key != null && conversationKey(it.address, state.data.country) == key
-        }.map { it.id }.toSet()
-        val latestByBody = mutableMapOf<String, String>()
-        val reactions = mutableMapOf<String, MutableMap<String, SmsReaction>>()
-        val reactionIDs = mutableSetOf<String>()
-        for (sms in thread.asReversed()) {
-            val parsed = SmsReaction.parse(sms.body)
-            val targetID = parsed?.let { latestByBody[it.second] }
-            if (parsed != null && targetID != null && sms.id != requestedMessage && sms.id in storedIDs) {
-                reactions.getOrPut(targetID) { mutableMapOf() }[sms.direction] = parsed.first
-                reactionIDs.add(sms.id)
-            } else latestByBody[sms.body] = sms.id
-        }
-        val reactionBadges = reactions.mapValues { it.value.values.toList() }
-        val messages = thread.filterNot { it.id in reactionIDs }
+        val storedIDs = conversation.storedIDs
+        val reactionBadges = conversation.reactions
+        val messages = conversation.messages
         searchBack.isEnabled = searchPanel.isVisible || selectingMessages
-        toolbar.subtitle = if (selectingMessages) getString(R.string.sms_selected_count, selectedMessages.size) else null
-        searchAction.isVisible = !selectingMessages && target != null
         if (selectingMessages) {
             threadMenu.isVisible = true
             threadMenu.title = getString(R.string.sms_manage_selected)
@@ -768,8 +802,6 @@ internal class ConversationActivity : AppCompatActivity() {
         }
         searchPrevious.isEnabled = searchIndex > 0
         searchNext.isEnabled = searchIndex < hits.lastIndex
-        searchPrevious.alpha = if (searchPrevious.isEnabled) 1f else .38f
-        searchNext.alpha = if (searchNext.isEnabled) 1f else .38f
         val lastPage = (messages.size - 1).coerceAtLeast(0) / 100
         val linkedRow = requestedMessage?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
         historyPage = if (linkedRow >= 0) linkedRow / 100 else historyPage.coerceIn(0, lastPage)
@@ -825,29 +857,35 @@ internal class ConversationActivity : AppCompatActivity() {
                     else -> M.attr.colorSurfaceContainerHigh
                 })
                 setPadding(dp(14), dp(9), dp(14), dp(9))
+                minHeight = dp(48)
                 text = sms.body
-                setTextIsSelectable(!selectingMessages)
-                if (selectingMessages && sms.id in storedIDs) {
+                val time = if (sms.date > 0) DateUtils.formatDateTime(clockContext, sms.date,
+                    DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH) else ""
+                contentDescription = getString(if (outgoing) R.string.sms_bubble_sent else R.string.sms_bubble_received, time, sms.body)
+                val selectable = selectingMessages && sms.id in storedIDs
+                if (selectable) {
                     isSelected = sms.id in selectedMessages
+                    ViewCompat.setStateDescription(this, getString(
+                        if (isSelected) R.string.sms_bubble_selected else R.string.sms_bubble_not_selected))
                     setOnClickListener { toggleMessage(sms.id) }
+                    setOnLongClickListener { toggleMessage(sms.id); true }
+                } else if (!selectingMessages) {
+                    // Long-press opens the message's contextual actions, which also start multi-select.
+                    setOnLongClickListener {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        showMessageActions(sms)
+                        true
+                    }
+                    ViewCompat.replaceAccessibilityAction(this,
+                        androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_LONG_CLICK,
+                        getString(R.string.sms_options), null)
+                    ViewCompat.addAccessibilityAction(this, getString(R.string.sms_options)) { _, _ ->
+                        showMessageActions(sms)
+                        true
+                    }
                 }
             }
-            val options = androidx.appcompat.widget.AppCompatImageButton(this, null, androidx.appcompat.R.attr.actionOverflowButtonStyle).apply {
-                setImageResource(androidx.appcompat.R.drawable.abc_ic_menu_overflow_material)
-                imageTintList = ColorStateList.valueOf(tone(M.attr.colorOnSurfaceVariant))
-                contentDescription = getString(R.string.sms_options)
-                tooltipText = contentDescription
-                isVisible = !selectingMessages
-                setOnClickListener { showMessageActions(sms) }
-            }
-            box.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val buttonSize = LinearLayout.LayoutParams(dp(48), dp(48))
-                if (outgoing) addView(options, buttonSize)
-                addView(textBubble, LinearLayout.LayoutParams(-2, -2, 1f))
-                if (!outgoing) addView(options, buttonSize)
-            }, LinearLayout.LayoutParams(-2, -2))
+            box.addView(textBubble, LinearLayout.LayoutParams(-2, -2))
             reactionBadges[sms.id]?.let { badges ->
                 box.addView(TextView(this).apply {
                     setTextAppearance(R.style.TextAppearance_ezcall_LabelMedium)

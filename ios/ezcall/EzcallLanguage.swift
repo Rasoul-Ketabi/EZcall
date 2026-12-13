@@ -32,6 +32,12 @@ func ezText(_ key: String, _ arguments: CVarArg...) -> String {
     return arguments.isEmpty ? format : String(format: format, locale: language.locale, arguments: arguments)
 }
 
+func senderHealthText(_ key: String, _ arguments: CVarArg...) -> String {
+    let language = EzcallLanguage.current
+    let format = language.bundle?.localizedString(forKey: key, value: key, table: "SenderHealth") ?? key
+    return arguments.isEmpty ? format : String(format: format, locale: language.locale, arguments: arguments)
+}
+
 enum EzcallAppearance: String, CaseIterable {
     case system = "System", light = "Light", dark = "Dark"
 

@@ -88,6 +88,7 @@ internal class CallAudioBubble(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
+            // x and y are absolute screen coordinates from the drag position, so the origin stays the physical left.
             gravity = Gravity.TOP or Gravity.LEFT
             title = context.getString(R.string.s_floating_call_controls)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)

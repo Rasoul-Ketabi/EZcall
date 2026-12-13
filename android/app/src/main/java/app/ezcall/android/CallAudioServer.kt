@@ -347,6 +347,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 muteRequested = muteMic || holdHandsetSilence
                 if (requireIsolation || holdHandsetSilence) handset.keepSilentUntilIdle()
                 else if (isolateHandset) handset.silence(muteMic)
+                else handset.quietNormalCall()
                 stage = Stage.ENDED
                 send(AudioBridge.ROUTE_ACTIVE, AudioBridge.tagged(next, byteArrayOf(mode.toByte())))
                 readyAt = SystemClock.elapsedRealtime()
@@ -412,12 +413,20 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             pauseRelay()
             runCatching { record?.stop() }
             runCatching { track?.stop() }
-            try {
-                workers.forEach { it.join(500) }
-                monitor?.join(500)
-            } finally {
-                runCatching { record?.release() }
-                runCatching { track?.release() }
+            val input = record
+            val sink = track
+            val threads = (workers + listOfNotNull(monitor)).filter { it !== Thread.currentThread() }
+            val release = {
+                runCatching { input?.release() }
+                runCatching { sink?.release() }
+            }
+            val deadline = SystemClock.elapsedRealtime() + CLOSE_JOIN_MS
+            threads.forEach { it.join((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(1)) }
+            // Releasing a stream that a blocked worker still reads or writes can crash in native code.
+            if (threads.none(Thread::isAlive)) release()
+            else thread(name = "xcall-audio-release", isDaemon = true) {
+                threads.forEach(Thread::join)
+                release()
             }
             sendEvidence(evidence)
         }
@@ -909,6 +918,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private var mutedByRelay = false
         private var micMutedByRelay = false
         private var idleCheck: ScheduledFuture<*>? = null
+        private var restoreRetry: ScheduledFuture<*>? = null
+        private var restoreAttempts = 0
         val holdingSilence get() = idleCheck != null
 
         @Suppress("DEPRECATION") // The helper observes carrier call state independently of Wi-Fi routing.
@@ -918,7 +929,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (idleCheck == null) {
                 idleCheck = routeChecks.scheduleWithFixedDelay({
                     synchronized(this@CallAudioServer) {
-                        if (runCatching { telephony.callState == TelephonyManager.CALL_STATE_IDLE }.getOrDefault(false)) {
+                        if (runCatching { telephony.callState == TelephonyManager.CALL_STATE_IDLE }
+                                .getOrElse { audio?.mode == AudioManager.MODE_NORMAL && media == null }) {
                             resumeHandset()
                         }
                     }
@@ -937,7 +949,30 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         fun resumeHandset() {
             idleCheck?.cancel(false)
             idleCheck = null
+            restoreRetry?.cancel(false)
+            restoreRetry = null
             restore()
+            // Telecom can reject a restore while relinquishing its audio route.
+            if ((micMutedByRelay || mutedByRelay || savedVolume != null || ownsMode) && restoreAttempts < 4) {
+                restoreAttempts++
+                restoreRetry = routeChecks.schedule({
+                    synchronized(this@CallAudioServer) {
+                        if (restoreRetry != null && !holdingSilence) resumeHandset()
+                    }
+                }, 350, TimeUnit.MILLISECONDS)
+            }
+        }
+
+        private fun cancelRestore() {
+            restoreRetry?.cancel(false)
+            restoreRetry = null
+            restoreAttempts = 0
+        }
+
+        fun quietNormalCall() {
+            // Android 13 has no verified redirect. Limit playback to the voice stream.
+            cancelRestore()
+            lowerVolume()
         }
 
         fun pauseRelay() {
@@ -951,6 +986,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         fun activate(redirect: Boolean, deadline: Long): Int {
+            cancelRestore()
             val manager = checkNotNull(audio)
             if (redirect) {
                 ownsMode = true
@@ -965,6 +1001,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         fun silence(muteMic: Boolean) {
+            cancelRestore()
             val manager = checkNotNull(audio)
             mutePlayback()
             if (muteMic) {
@@ -981,7 +1018,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         fun isRedirected() = redirected
         fun microphoneMuted() = runCatching { audio?.isMicrophoneMute == true }.getOrDefault(false)
         fun playbackMuted() = runCatching {
-            audio?.let { it.isStreamMute(CALL_STREAM) || it.getStreamVolume(CALL_STREAM) == 0 } == true
+            audio?.let {
+                AudioBridge.quietCallPlayback(it.isStreamMute(CALL_STREAM), it.getStreamVolume(CALL_STREAM),
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.getStreamMinVolume(CALL_STREAM) else 0)
+            } == true
         }.getOrDefault(false)
 
         fun restore() {
@@ -1000,8 +1040,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
             runCatching {
                 // Leave the volume alone if the user changed it during the call.
-                if (manager.getStreamVolume(CALL_STREAM) == manager.getStreamMinVolume(CALL_STREAM)) {
-                    manager.setStreamVolume(CALL_STREAM, saved, 0)
+                AudioBridge.restoreCallVolume(saved, manager.getStreamVolume(CALL_STREAM),
+                    manager.getStreamMinVolume(CALL_STREAM))?.let {
+                    manager.setStreamVolume(CALL_STREAM, it, 0)
+                    check(manager.getStreamVolume(CALL_STREAM) == it)
                     log("Handset call volume restored to $saved")
                 }
                 savedVolume = null
@@ -1020,6 +1062,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             val manager = audio ?: return
             runCatching {
                 if (manager.isStreamMute(CALL_STREAM)) return
+                if (Build.MODEL.startsWith("SM-A055") || savedVolume != null) {
+                    lowerVolume()
+                    return
+                }
                 manager.adjustStreamVolume(CALL_STREAM, AudioManager.ADJUST_MUTE, 0)
                 if (manager.isStreamMute(CALL_STREAM)) {
                     mutedByRelay = true
@@ -1027,7 +1073,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                     return
                 }
             }.onFailure { log("Couldn't mute handset call playback: ${it.javaClass.simpleName}") }
-            if (savedVolume == null) lowerVolume()
+            lowerVolume()
         }
 
         private fun restoreMicrophone(manager: AudioManager) {
@@ -1048,7 +1094,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 val lowest = manager.getStreamMinVolume(CALL_STREAM)
                 if (current > lowest) {
                     manager.setStreamVolume(CALL_STREAM, lowest, 0)
-                    savedVolume = current
+                    if (savedVolume == null) savedVolume = current
                 }
                 log("Handset call volume lowered ($current -> $lowest)")
             }.onFailure { log("Couldn't lower handset call volume: ${it.javaClass.simpleName}") }
@@ -1113,6 +1159,8 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         const val PROCESS_NAME = "ezcall_audio"
         private const val CALL_STREAM = AudioManager.STREAM_VOICE_CALL
         private const val AUDIO_READY_POLL_MS = 25L
+        // Total wait for the stopped capture, uplink and monitor workers before release moves off this thread.
+        private const val CLOSE_JOIN_MS = 1_000L
         private const val CALL_AUDIO_OPEN_TIMEOUT_MS = 1_500L
         private const val CALL_AUDIO_RETRY_MS = 150L
         private const val REDIRECT_READY_TIMEOUT_MS = 400L

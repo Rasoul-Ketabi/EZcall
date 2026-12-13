@@ -8,7 +8,8 @@ const formatter = new Intl.NumberFormat(document.documentElement.lang);
 
 function normalize(text) {
   return text.toLowerCase().normalize("NFKC")
-    .replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/آ/g, "ا")
+    .replace(/[يىئ]/g, "ی").replace(/ك/g, "ک").replace(/[آأإٱ]/g, "ا")
+    .replace(/[ةۀ]/g, "ه").replace(/ؤ/g, "و")
     .replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
     .replace(/[\p{M}\p{Cf}ـ’']/gu, "")
     .replace(/[^\p{L}\p{N}]+/gu, " ").trim();

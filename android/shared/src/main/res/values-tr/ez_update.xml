@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ez_update_title">Uygulama güncellemeleri</string>
+    <string name="ez_update_check">Uygulama güncellemelerini denetle</string>
+    <string name="ez_update_detail">En son sürümü GitHub’da bulun.</string>
+    <string name="ez_update_checking">GitHub’da güncellemeler denetleniyor…</string>
+    <string name="ez_update_current">Bu uygulama güncel.</string>
+    <string name="ez_update_available">%1$s sürümü kullanılabilir. Güncelleme indirilip doğrulansın mı?</string>
+    <string name="ez_update_download">İndir</string>
+    <string name="ez_update_downloading">Güncelleme indiriliyor ve doğrulanıyor…</string>
+    <string name="ez_update_unavailable">GitHub bu uygulama için doğrulanabilir bir güncelleme sağlamadı. Daha sonra tekrar deneyin.</string>
+    <string name="ez_update_network">GitHub’a ulaşılamadı veya indirme tamamlanamadı. Bağlantınızı kontrol edip tekrar deneyin.</string>
+    <string name="ez_update_invalid">İndirilen dosya doğrulamadan geçemedi. Güncelleme yüklenmedi.</string>
+    <string name="ez_update_signature">APK, yüklü uygulamadan farklı bir anahtarla imzalanmış.</string>
+    <string name="ez_update_incompatible">Bu güncelleme bu Android sürümüyle veya bu cihazla uyumlu değil.</string>
+    <string name="ez_update_permission">Android ayarlarında bu uygulamadan yükleme yapılmasına izin verin. Güncellemeye devam etmek için buraya dönün.</string>
+    <string name="ez_update_settings">Android ayarlarını aç</string>
+    <string name="ez_update_install">Yükleyiciyi aç</string>
+    <string name="ez_update_ready">%1$s sürümü doğrulamadan geçti. İncelemek ve onaylamak için Android yükleyicisini açın.</string>
+    <string name="ez_update_install_failed">Android yükleyicisi veya ayarlar açılamadı.</string>
+</resources>

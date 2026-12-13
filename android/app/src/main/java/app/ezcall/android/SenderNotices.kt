@@ -11,6 +11,7 @@ internal fun Context.senderNotice(notice: String): String = when (notice) {
     "Could not save the secure pairing." -> getString(R.string.s_relay_save_failed)
     "Could not start relay. Check Bluetooth and Nearby devices permissions." -> getString(R.string.s_relay_failed)
     "Couldn’t remove the saved pairing. Try again." -> getString(R.string.s_relay_remove_failed)
+    "Couldn’t update the receiving device. Try again." -> getString(R.string.s_update_receiver_failed)
     "If the receiving phone still shows the old link, forget this phone there before scanning." -> getString(R.string.s_old_link)
     "Nearby devices permission is needed to pair." -> getString(R.string.s_nearby_pair)
     "Nearby devices permission is needed to resume the relay." -> getString(R.string.s_relay_nearby)

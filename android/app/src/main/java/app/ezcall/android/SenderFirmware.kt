@@ -3,6 +3,7 @@ package app.ezcall.android
 /** Sender workarounds scoped to the firmware on which each was investigated. */
 internal enum class SenderFirmware(
     private vararg val devices: Pair<String, String>,
+    val initialIphoneLinkDelayMs: Long = AdaptiveLinkTiming.DEFAULT_MS,
     val automaticNormalOnly: Boolean = false,
     val normalUplinkExtraFrames: Int = 0,
     val pauseDiscoveryForAudio: Boolean = true,
@@ -21,7 +22,8 @@ internal enum class SenderFirmware(
         normalUplinkExtraFrames = 3, keepNormalMic = true),
     // shortcut: validate call-start stability and CoC downlink cadence before extending these settings to another build.
     GALAXY_A17_CALL_DISCOVERY("SM-A175F" to "A175FXXU7DZJ7", "SM-A175F" to "A175FXXU7DZJ7_OXM7DZJ7",
-        pairCocDownlink = false),
+        // Start early on builds with observed losses 1–1.5 s after authentication.
+        initialIphoneLinkDelayMs = AdaptiveLinkTiming.FAST_MS, pairCocDownlink = false),
     // shortcut: reduce optional BLE activity on the reported panic build until Nothing validates a firmware fix.
     NOTHING_PHONE_2A_BLE("A142" to "2611121938", requestFasterPhy = false, deferOtherPeerSyncDuringAudio = true),
     GALAXY_S22_ULTRA_ROUND_TRIP("SM-S908E" to "S908EXXSEGZH4", retryDiagnosticPing = true),

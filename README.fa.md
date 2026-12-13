@@ -6,7 +6,7 @@
 
 &#x200F;[<img src="docs/assets/readme/fa-telegram.webp" width="780" alt="عضویت در کانال تلگرام ایزی‌کال برای خبر نسخه‌های جدید، راهنمای راه‌اندازی و پشتیبانی">](https://t.me/ezcallapp)
 
-&#x200F;[<img src="docs/assets/readme/fa-sender.png" width="151" alt="دانلود فرستندهٔ اندروید">][download-sender] [<img src="docs/assets/readme/fa-receiver.png" width="151" alt="دانلود گیرندهٔ اندروید">][download-receiver] [<img src="docs/assets/readme/fa-testflight.png" width="151" alt="آیفون در تست‌فلایت">][join-testflight]
+&#x200F;[<img src="docs/assets/readme/fa-sender.png" width="151" alt="دانلود فرستندهٔ اندروید">][download-sender] [<img src="docs/assets/readme/fa-receiver.png" width="151" alt="دانلود گیرندهٔ اندروید">][download-receiver] [App Store][app-store]
 
 &#x200F;[<img src="docs/assets/readme/fa-support.png" width="113" alt="حمایت مالی">](https://ehsatn.github.io/EZcall/#support) [<img src="docs/assets/readme/fa-star.png" width="172" alt="ستاره دادن به ایزی‌کال در گیت‌هاب">](https://github.com/ehsatn/EZcall#start-of-content)
 
@@ -16,17 +16,17 @@
 
 سرور ایزی‌کال آیفونِ جفت‌شده را هنگام تماس ورودی با PushKit اپل بیدار می‌کند و گزارش‌های فنی را با تأیید شما دریافت می‌کند. در هر سه برنامه می‌توانید نتیجهٔ آزمون اتصال را بفرستید. فرستندهٔ اندروید گزارش جداگانهٔ دستگاه هم دارد. صدای تماس، پیامک و مخاطبان مستقیم بین گوشی‌ها منتقل می‌شوند.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.72-0.1.49/ezcall-sender-0.1.72-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.72-0.1.49/ezcall-receiver-0.1.49-release.apk
-[join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-sender-0.1.74-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-receiver-0.1.51-release.apk
+[app-store]: https://apps.apple.com/app/id6839342016
 
 ## روی هر گوشی چه چیزی نصب کنم؟
 
 | دستگاه | فایل | پیش‌نیاز |
 | --- | --- | --- |
-| اندروید دارای سیم‌کارت | [فرستنده ۰٫۱٫۷۲ · APK][download-sender] | اندروید ۸ یا بالاتر، قابلیت تماس و پشتیبانی از اعلان حضور با بلوتوث کم‌مصرف (BLE). انتقال صدای تماس سیم‌کارت به اندروید ۱۳ یا بالاتر و سخت‌افزار سازگار نیاز دارد. |
-| گوشی اندرویدی دوم | [گیرنده ۰٫۱٫۴۹ · APK][download-receiver] | اندروید ۱۰ یا بالاتر و BLE |
-| آیفون | [پیوستن به EasyCall Relay در TestFlight][join-testflight] | iOS ۱۶ یا بالاتر و برنامهٔ TestFlight |
+| اندروید دارای سیم‌کارت | [فرستنده ۰٫۱٫۷۴ · APK][download-sender] | اندروید ۸ یا بالاتر، قابلیت تماس و پشتیبانی از اعلان حضور با بلوتوث کم‌مصرف (BLE). انتقال صدای تماس سیم‌کارت به اندروید ۱۳ یا بالاتر و سخت‌افزار سازگار نیاز دارد. |
+| گوشی اندرویدی دوم | [گیرنده ۰٫۱٫۵۱ · APK][download-receiver] | اندروید ۱۰ یا بالاتر و BLE |
+| آیفون | [دانلود ایزی‌کال از اپ استور][app-store] | iOS ۱۶ یا بالاتر |
 
 در اندروید، APK مربوط به نقش گوشی را روی همان دستگاه باز کنید و مراحل نصب را انجام دهید. در صفحهٔ هر انتشار فایل SHA-256 برای بررسی صحت دانلود موجود است. شمارهٔ نسخهٔ سه برنامه مستقل است. اگر از فرستندهٔ ۰٫۱٫۸ به نسخهٔ جدید می‌روید، اندروید آن را به‌عنوان برنامه‌ای جدا نصب می‌کند. جفت‌سازی گیرنده و در صورت استفاده، راه‌اندازی صدای تماس را تکرار کنید. [یادداشت انتشار و هش فایل‌ها](https://github.com/ehsatn/EZcall/releases/latest)
 

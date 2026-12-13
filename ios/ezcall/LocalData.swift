@@ -144,6 +144,7 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     let numbers: [String]
     var contactKey: String? = nil
     var revision: String? = nil
+    var photo: String? = nil
     var simulated: Bool? = nil
 
     var favoriteKey: String { contactKey ?? id }
@@ -781,6 +782,52 @@ enum LocalVault {
         clearPendingSMS()
     }
 
+    /// Reads only the pairing secrets, for verifying a VoIP push before the vault opens. A Keychain item left
+    /// by an earlier installation doesn't count until this installation has opened the vault once.
+    static func pairingSecrets() -> [Data] {
+        guard let marker = try? directory().appendingPathComponent("installed"), (try? exists(marker)) == true,
+              let raw = try? loadItem(query), let record = try? JSONDecoder().decode(PairingRecord.self, from: raw),
+              record.secret.count == 32 else { return [] }
+        return [record.secret, record.next].compactMap { $0 }.filter { $0.count == 32 }
+    }
+
+    private static var pushRevocationQuery: [String: Any] {
+        query.merging([kSecAttrAccount as String: "push-revocations"]) { _, new in new }
+    }
+
+    private static var voipTokenQuery: [String: Any] {
+        query.merging([kSecAttrAccount as String: "voip-token"]) { _, new in new }
+    }
+
+    /// Push routes (bearer secrets) and VoIP tokens still to revoke on the push server.
+    static func pendingPushRevocations() -> [String: [String]] {
+        guard let raw = try? loadItem(pushRevocationQuery),
+              let value = try? JSONDecoder().decode([String: [String]].self, from: raw) else { return [:] }
+        return value.filter { !$0.value.isEmpty }
+    }
+
+    static func savePendingPushRevocations(_ revocations: [String: [String]]) {
+        let pending = revocations.filter { !$0.value.isEmpty }
+        if pending.isEmpty {
+            _ = SecItemDelete(pushRevocationQuery as CFDictionary)
+        } else if let raw = try? JSONEncoder().encode(pending) {
+            try? saveItem(raw, query: pushRevocationQuery)
+        }
+    }
+
+    static func lastVoIPToken() -> String? {
+        guard let raw = try? loadItem(voipTokenQuery) else { return nil }
+        return String(data: raw, encoding: .utf8)
+    }
+
+    static func saveLastVoIPToken(_ token: String?) {
+        if let token {
+            try? saveItem(Data(token.utf8), query: voipTokenQuery)
+        } else {
+            _ = SecItemDelete(voipTokenQuery as CFDictionary)
+        }
+    }
+
     static func inboxKey() throws -> Data? {
         guard let key = try loadItem(inboxQuery) else { return nil }
         guard key.count == 32 else { throw Failure.corrupt }
@@ -871,6 +918,34 @@ enum LocalVault {
         try save(next, using: key, at: dataFile())
         generation = next.callJournalGeneration
         try? FileManager.default.removeItem(at: callJournalFile())
+    }
+
+    /// A snapshot encrypted off the main actor for a deferred save.
+    struct SealedData: Sendable {
+        let generation: UUID
+        fileprivate let encrypted: Data
+    }
+
+    /// Encodes and encrypts a snapshot. Safe to call on any thread.
+    static func sealData(_ data: RelayData, using key: Data, generation: UUID) throws -> SealedData {
+        guard key.count == 32 else { throw Failure.corrupt }
+        var next = data
+        next.callJournalGeneration = generation
+        let plain = try JSONEncoder().encode(next)
+        guard let encrypted = try AES.GCM.seal(plain, using: SymmetricKey(data: key)).combined else { throw Failure.corrupt }
+        return SealedData(generation: generation, encrypted: encrypted)
+    }
+
+    /// Writes a sealed snapshot. Run these writes on one serial queue and adopt the generation on the main
+    /// actor before queueing, so later live-call journal writes match the new file.
+    static func writeSealedData(_ sealed: SealedData) throws {
+        try sealed.encrypted.write(to: dataFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? FileManager.default.removeItem(at: callJournalFile())
+    }
+
+    @MainActor static var currentGeneration: UUID? {
+        get { generation }
+        set { generation = newValue }
     }
 
     @MainActor static func saveLiveCalls(_ data: RelayData, using key: Data) throws {

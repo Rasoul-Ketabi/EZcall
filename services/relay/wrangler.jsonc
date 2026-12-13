@@ -1,0 +1,40 @@
+{
+  "name": "ezcall-connect",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HUB",
+        "class_name": "Hub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "Hub"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "LIMITER",
+      "namespace_id": "7213",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "TURN_ENABLED": "no",
+    "POOL": "{\"hub\":\"team\",\"cutoff\":0.85,\"accounts\":{\"team\":{\"requests\":100000,\"objects\":100000,\"writes\":100000,\"seconds\":13000,\"turnMB\":1000000}},\"servers\":[{\"name\":\"ezcall-connect\",\"account\":\"team\",\"origin\":\"local\"}]}"
+  }
+}

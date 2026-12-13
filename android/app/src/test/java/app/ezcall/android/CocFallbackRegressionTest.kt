@@ -34,7 +34,31 @@ class CocFallbackRegressionTest {
             prepareWifi = true))
     }
 
-    @Test fun hybridCallUsesWifiAfterADropOrOnceProvenUntilItFails() {
+    @Test fun currentProbeOverridesWifiHistoryButDoesNotBlockRecovery() {
+        val select = RelayService.CoCGattRecovery.Companion
+        fun switch(dropped: String?, failed: String?) = select.switchesToWifi(
+            CallMediaPreference.HYBRID, "new", dropped, failed, proven = true, wifi = true, probing = true)
+        assertFalse(switch(null, null))
+        assertFalse(switch("previous", null))
+        assertTrue(switch("new", null))
+        assertFalse(switch("new", "new"))
+    }
+
+    @Test fun repeatedBluetoothTimeoutsResumeBoundAudioWithoutWaitingForLan() {
+        val select = RelayService.CoCGattRecovery.Companion
+        val hybrid = CallMediaPreference.HYBRID
+        for (history in listOf(false, true)) {
+            for (failed in listOf(null, "call")) {
+                assertFalse(select.switchesToWifi(hybrid, "call", "call", failed, history, true, bluetoothReady = true))
+            }
+        }
+        assertFalse(select.switchesToWifi(hybrid, "call", "call", "call", false, true, bluetoothReady = false))
+        assertTrue(select.switchesToWifi(hybrid, "call", "call", null, false, true, bluetoothReady = false))
+        assertEquals(CallMedia.COC, select.selectForAttempt(hybrid, null, true, 96, true, true))
+        assertEquals(CallMedia.GATT, select.selectForAttempt(hybrid, null, false, 96, true, true))
+    }
+
+    @Test fun hybridUsesWifiIfBluetoothIsUnavailableOrPreviouslyProvenBeforeDrop() {
         val select = RelayService.CoCGattRecovery.Companion
         val hybrid = CallMediaPreference.HYBRID
         assertTrue(select.switchesToWifi(hybrid, "call", "call", null, proven = false, wifi = true))
@@ -44,6 +68,21 @@ class CocFallbackRegressionTest {
         assertFalse(select.switchesToWifi(hybrid, "call", "call", null, proven = true, wifi = false))
         assertFalse(select.switchesToWifi(CallMediaPreference.GATT, "call", "call", null, proven = true, wifi = true))
         assertEquals(CallMedia.WIFI, select.selectForAttempt(hybrid, null, true, 96, true, true, CallMedia.WIFI))
+    }
+
+    @Test fun interruptedFallbackDoesNotPinTheReconnectedChannelToGatt() {
+        val peer = ReceiverLink("iphone")
+        val recovery = RelayService.CoCGattRecovery("call", peer, 2, 8_000L)
+        val pin = "call" to CallMedia.GATT
+        assertTrue(recovery.invalidatesFallback(peer, pin))
+        assertFalse(recovery.invalidatesFallback(ReceiverLink("iphone"), pin))
+        assertFalse(recovery.invalidatesFallback(peer, "other" to CallMedia.GATT))
+        assertFalse(recovery.invalidatesFallback(peer, "call" to CallMedia.WIFI))
+        val next = pin.takeUnless { recovery.invalidatesFallback(peer, it) }?.second
+        val select = RelayService.CoCGattRecovery.Companion
+        assertEquals(CallMedia.COC, select.selectForAttempt(CallMediaPreference.HYBRID, next, true, 96, true, true))
+        assertEquals(CallMedia.GATT, select.selectForAttempt(CallMediaPreference.HYBRID, next, false, 96, true, true))
+        assertEquals(CallMedia.GATT, select.selectForAttempt(CallMediaPreference.GATT, next, true, 96, true, true))
     }
 
     @Test fun failedCoCOfferDoesNotDelayNewLinkForTheSameReceiver() {

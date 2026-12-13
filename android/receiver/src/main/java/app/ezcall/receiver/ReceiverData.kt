@@ -4,6 +4,7 @@ import app.ezcall.android.CALL_HISTORY_LIMIT
 import app.ezcall.android.SmsCursor
 import android.content.Context
 import android.system.Os
+import android.system.OsConstants
 import android.telephony.PhoneNumberUtils
 import android.util.AtomicFile
 import org.json.JSONArray
@@ -26,7 +27,7 @@ internal data class ReceivedSms(val id: String, val address: String, val body: S
 }
 internal data class ReceivedContact(val id: String, val name: String, val numbers: List<String>,
                                     val contactKey: String? = null, val revision: String? = null,
-                                    val deviceFavorite: Boolean? = null) {
+                                    val deviceFavorite: Boolean? = null, val photo: String? = null) {
     val favoriteKey get() = contactKey ?: id
 }
 
@@ -55,17 +56,38 @@ internal fun receiverDialNumber(value: String): String? = normalizedNumber(value
 
 internal fun smsRecipient(address: String): String? = normalizedNumber(address)
     .filterNot { Character.isSpaceChar(it) || it in "-()." }.takeIf { smsNumber.matches(it) }
+    ?.let { iranianInternationalMobile(it) ?: it }
+
+private fun iranianInternationalMobile(number: String): String? {
+    val national = when {
+        number.startsWith("+98") -> number.drop(3)
+        number.startsWith("0098") -> number.drop(4)
+        else -> return null
+    }.removePrefix("0")
+    return if (national.length == 10 && national.startsWith('9')) "+98$national" else null
+}
+
+internal fun iranianThreadKey(number: String, country: String): String? {
+    if ((country.isEmpty() || country.equals("IR", ignoreCase = true)) &&
+        number.length == 11 && number.startsWith("09") && number.all { it in '0'..'9' }) {
+        return "+98" + number.drop(1)
+    }
+    return iranianInternationalMobile(number)
+}
 
 private val smsNumber = Regex("\\+?[0-9]{7,15}")
 internal fun conversationKey(address: String, country: String = ""): String {
     val number = smsRecipient(address) ?: return address.trim()
-    if (number.startsWith('+') || country.isEmpty()) return number
+    if (number.startsWith('+')) return number
+    iranianThreadKey(number, country)?.let { return it }
+    if (country.isEmpty()) return number
     return PhoneNumberUtils.formatNumberToE164(number, country) ?: number
 }
 
 internal data class SmsAttempt(val sms: ReceivedSms, val detail: String, val syncedID: String? = null)
 internal const val SMS_CHECKING = "Checking SMS status on the sending phone…"
 internal const val SMS_UNCONFIRMED = "No SMS confirmation received. Check the sending phone before retrying."
+internal const val SMS_NOT_SENT = "Not sent. Try again."
 
 internal fun reconcileAttempts(attempts: List<SmsAttempt>, before: List<ReceivedSms>, after: List<ReceivedSms>,
                               country: String = ""): List<SmsAttempt> {
@@ -280,17 +302,19 @@ internal data class ReceiverData(
             smsLocal = local.copy(starred = starred))
     }
 
-    private val contactNames by lazy {
+    private val contactsByNumber by lazy {
         buildMap {
             for (contact in directory) if (contact.name.isNotBlank()) {
-                for (number in contact.numbers) putIfAbsent(conversationKey(number, country), contact.name)
+                for (number in contact.numbers) putIfAbsent(conversationKey(number, country), contact)
             }
         }
     }
 
+    fun photo(number: String) = contactsByNumber[conversationKey(number, country)]?.photo
+
     fun name(number: String, unknown: String): String {
         if (number.isBlank()) return unknown
-        return contactNames[conversationKey(number, country)] ?: number
+        return contactsByNumber[conversationKey(number, country)]?.name ?: number
     }
 }
 
@@ -329,7 +353,8 @@ internal fun JSONObject.contact(): ReceivedContact? {
     val numbers = (0 until minOf(values.length(), 32)).mapNotNull {
         (values.opt(it) as? String)?.take(128)?.takeIf(String::isNotBlank)
     }
-    return ReceivedContact(id, optString("name").take(256), numbers, digest("contactKey"), digest("revision"))
+    return ReceivedContact(id, optString("name").take(256), numbers, digest("contactKey"), digest("revision"),
+        photo = (opt("photo") as? String)?.takeIf { it.length in 4..2048 })
 }
 
 private fun JSONObject.digest(field: String) = (opt(field) as? String)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
@@ -337,13 +362,72 @@ private fun JSONObject.digest(field: String) = (opt(field) as? String)?.takeIf {
 internal fun <T> JSONArray.read(limit: Int, parse: (JSONObject) -> T?): List<T> =
     (0 until minOf(limit, length())).mapNotNull { optJSONObject(it)?.let(parse) }
 
+/**
+ * Coalesces vault writes so that only the newest snapshot is written. A full save supersedes a queued
+ * call-journal update, and completion callbacks run only after a successful write.
+ */
+internal class ReceiverPersistQueue {
+    private var pending: ReceiverData? = null
+    private var full = false
+    private var scheduled = false
+    private val callbacks = mutableListOf<() -> Unit>()
+
+    /** Stores [data] as the next write. Returns true when the caller must schedule [drain]. */
+    @Synchronized
+    fun offer(data: ReceiverData, full: Boolean, afterSaved: (() -> Unit)? = null): Boolean {
+        pending = data
+        this.full = this.full || full
+        afterSaved?.let(callbacks::add)
+        if (scheduled) return false
+        scheduled = true
+        return true
+    }
+
+    fun drain(write: (ReceiverData, Boolean) -> Unit, failed: (Exception) -> Unit) {
+        while (true) {
+            val next: Triple<ReceiverData, Boolean, List<() -> Unit>> = synchronized(this) {
+                val data = pending
+                if (data == null) {
+                    scheduled = false
+                    return
+                }
+                pending = null
+                val wantsFull = full
+                full = false
+                val done = callbacks.toList()
+                callbacks.clear()
+                Triple(data, wantsFull, done)
+            }
+            try {
+                next.first.let { write(it, next.second) }
+                next.third.forEach { runCatching(it) }
+            } catch (error: Exception) {
+                failed(error)
+            }
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        pending = null
+        full = false
+        callbacks.clear()
+    }
+}
+
 internal class ReceiverVault(private val context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
     private val callJournal = AtomicFile(context.noBackupFilesDir.resolve("relay-live-calls.json"))
     private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
 
-    private var unreadable = false
-    private var generation: String? = null
+    @Volatile private var unreadable = false
+    @Volatile private var generation: String? = null
+
+    /** False when an existing vault could not be read; it must not be overwritten. */
+    val writable get() = !unreadable
+
+    /** Runs [action] while no other vault instance in this process reads or writes the files. */
+    fun <T> locked(action: () -> T): T = synchronized(LOCK, action)
 
     private fun JSONObject.storedFavoriteContacts(): Set<String> =
         optJSONArray("favoriteContacts")?.let { favorites ->
@@ -351,9 +435,15 @@ internal class ReceiverVault(private val context: Context) {
                 .mapNotNull { (favorites.opt(it) as? String)?.take(128) }.toSet()
         }.orEmpty()
 
-    fun load(): ReceiverData = try {
+    /**
+     * Reads the saved data. Only the service, which owns sync scratch files, should pass
+     * [removeScratch] so that a reader elsewhere cannot delete a sync in progress.
+     */
+    fun load(removeScratch: Boolean = true): ReceiverData = synchronized(LOCK) { loadLocked(removeScratch) }
+
+    private fun loadLocked(removeScratch: Boolean): ReceiverData = try {
         generation = null
-        runCatching { removePreparedSyncs() }
+        if (removeScratch) runCatching { removePreparedSyncs() }
         val value = JSONObject(file.readFully().toString(Charsets.UTF_8))
         generation = value.opt("generation") as? String
         val journal = generation?.let { current ->
@@ -370,7 +460,7 @@ internal class ReceiverVault(private val context: Context) {
             } },
             value.getJSONArray("contacts").read(5_000, JSONObject::contact), value.optString("country"),
             (value.opt("smsCursor") as? String)?.let(SmsCursor::decode), value.opt("contactsVersion") as? String,
-            value.optBoolean("smsWorkflow"), SmsLocal.decode(value.optJSONObject("smsLocal")),
+            value.optBoolean("smsWorkflow"), SmsLocal.decode(value.optJSONObject("smsLocal")).normalizedThreads(value.optString("country")),
             favorites, value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
             value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
         ).withDeviceContacts(deviceContacts).withoutRevokedData(revokedData())
@@ -388,7 +478,7 @@ internal class ReceiverVault(private val context: Context) {
             .put("state", "ended").put("kind", it.kind?.name).put("duration", it.duration)
     })
 
-    fun save(data: ReceiverData) {
+    fun save(data: ReceiverData): Unit = synchronized(LOCK) {
         check(!unreadable)
         val nextGeneration = UUID.randomUUID().toString()
         write(file, encode(data, nextGeneration))
@@ -421,10 +511,28 @@ internal class ReceiverVault(private val context: Context) {
         }
     }
 
-    fun commitSyncSave(prepared: PreparedSync) {
-        Os.rename(prepared.file.path, file.baseFile.path)
+    fun commitSyncSave(prepared: PreparedSync): Unit = synchronized(LOCK) {
+        val base = file.baseFile
+        Os.rename(prepared.file.path, base.path)
+        // AtomicFile would restore a stale backup over the renamed file on the next read.
+        for (stale in listOf(base.resolveSibling("${base.name}.bak"), base.resolveSibling("${base.name}.new"))) {
+            check(stale.delete() || !stale.exists())
+        }
+        syncDirectory(base.parentFile)
         generation = prepared.generation
         callJournal.delete()
+    }
+
+    private fun syncDirectory(directory: File?) {
+        directory ?: return
+        runCatching {
+            val descriptor = Os.open(directory.path, OsConstants.O_RDONLY, 0)
+            try {
+                Os.fsync(descriptor)
+            } finally {
+                Os.close(descriptor)
+            }
+        }
     }
 
     private fun removePreparedSyncs() {
@@ -452,12 +560,14 @@ internal class ReceiverVault(private val context: Context) {
             }))
             .put("contacts", JSONArray(data.contacts.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))
-                    .put("contactKey", it.contactKey).put("revision", it.revision)
+                    .put("contactKey", it.contactKey).put("revision", it.revision).put("photo", it.photo)
             }))
     fun saveLiveCalls(data: ReceiverData) {
-        check(!unreadable)
-        val current = generation ?: return save(data)
-        write(callJournal, JSONObject().put("generation", current).put("calls", storedCalls(data.calls)))
+        synchronized(LOCK) {
+            check(!unreadable)
+            val current = generation ?: return save(data)
+            write(callJournal, JSONObject().put("generation", current).put("calls", storedCalls(data.calls)))
+        }
     }
 
     private fun write(destination: AtomicFile, value: JSONObject) {
@@ -485,7 +595,7 @@ internal class ReceiverVault(private val context: Context) {
         check(requests.edit().putInt("revokedData", revoked).commit())
     }
 
-    fun clear() {
+    fun clear(): Unit = synchronized(LOCK) {
         val legacyFavorites = runCatching { JSONObject(file.readFully().toString(Charsets.UTF_8)).storedFavoriteContacts() }
             .getOrDefault(emptySet())
         if (legacyFavorites.any { it.startsWith(DEVICE_CONTACT_PREFIX) }) {
@@ -503,8 +613,18 @@ internal class ReceiverVault(private val context: Context) {
         saveRevokedData(0)
         unreadable = false
     }
+
+    private companion object {
+        val LOCK = Any()
+    }
 }
 
 internal const val REVOKE_SMS = 1
 internal const val REVOKE_CONTACTS = 2
 internal const val REVOKE_CALL_HISTORY = 4
+
+internal fun senderBatteryTier(level: Int) = when {
+    level <= 10 -> 2
+    level <= 20 -> 1
+    else -> 0
+}

@@ -153,4 +153,5 @@
     <string name="s_connection_report_send_failed">Bağlantı raporu gönderilemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="s_receiver_rings_first">Alıcı çaldığında göndericinin zilini sustur</string>
     <string name="s_receiver_rings_first_detail">Bağlı alıcı telefondaki EZcall gelen arama bildirimini onaylayana kadar gönderici çalmaya devam eder.</string>
+    <string name="s_connection_report_daily">24 saatte bir bağlantı raporu gönderebilirsiniz.</string>
 </resources>

@@ -184,19 +184,27 @@ enum WidgetConnection {
         defaults.set(build, forKey: key)
     }
 
+    /// Set when the history couldn't be written, usually because the iPhone was locked. Widgets rendered
+    /// then had no readable history, so the next successful publish reloads them even if nothing changed.
+    @MainActor private static var historyNeedsReload = false
+
+    /// Message previews stay under complete protection, so they're unreadable while the iPhone is locked.
+    /// The app publishes again when protected data becomes available.
     @MainActor
     static func publishHistory(_ newHistory: History?) {
         guard let historyFile else { return }
         do {
             if let newHistory {
-                guard history != newHistory else { return }
+                guard historyNeedsReload || history != newHistory else { return }
                 try JSONEncoder().encode(newHistory).write(to: historyFile, options: [.atomic, .completeFileProtection])
             } else {
                 guard FileManager.default.fileExists(atPath: historyFile.path) else { return }
                 try FileManager.default.removeItem(at: historyFile)
             }
+            historyNeedsReload = false
             WidgetCenter.shared.reloadTimelines(ofKind: kind)
         } catch {
+            historyNeedsReload = true
             NSLog("Could not update the shared widget history")
         }
     }

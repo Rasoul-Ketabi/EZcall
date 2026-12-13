@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_bt_audio_setup_timeout">La configuration de l’audio Bluetooth a expiré. Reconnexion…</string>
+    <string name="r_sync_latest">Synchronisation des dernières modifications…</string>
+    <string name="r_sharing_save_failed">Impossible d’enregistrer la modification du partage sur ce téléphone.</string>
+    <string name="r_sms_request_save_failed">Impossible d’enregistrer cette demande de SMS sur ce téléphone.</string>
+    <string name="r_sms_not_sent">Non envoyé – réessayez</string>
+    <string name="r_call_other_device">Cet appel est géré sur un autre appareil.</string>
+    <string name="r_call_unavailable_here">Cet appel n’est pas disponible sur le téléphone émetteur.</string>
+    <string name="r_call_end_on_sender">Terminez cet appel sur le téléphone émetteur.</string>
+    <string name="r_call_use_ussd">Utilisez Code opérateur (USSD) dans Outils du téléphone pour envoyer ce code.</string>
+    <string name="r_decline_sms_failed">Le téléphone émetteur n’a pas pu refuser l’appel avec un SMS.</string>
+    <string name="r_decline_sms_invalid">Le téléphone émetteur n’a pas pu identifier l’appelant ou sa carte SIM, ou le message est trop long.</string>
+    <string name="r_decline_sms_gone">L’appel n’est plus disponible pour être refusé avec un SMS.</string>
+    <string name="r_decline_sms_unconfirmed">Le téléphone émetteur n’a pas pu confirmer le refus de l’appel. Aucune réponse n’a été envoyée.</string>
+    <string name="r_audio_calibration_timeout">Le calibrage audio a expiré.</string>
+    <string name="r_audio_40ms_unsupported">L’audio 40 ms nécessite un téléphone récepteur et une liaison Bluetooth compatibles.</string>
+    <string name="r_audio_coc_unavailable">L’audio L2CAP n’est pas disponible. Choisissez une autre connexion pour l’audio de l’appel ou transférez l’audio de l’appel vers le téléphone émetteur.</string>
+    <string name="r_audio_wifi_unavailable">L’audio des appels via Wi-Fi n’est pas disponible. Vérifiez que les deux téléphones sont sur le même réseau ou choisissez une autre connexion pour l’audio de l’appel.</string>
+    <string name="r_sender_message">Téléphone émetteur : %1$s</string>
+    <string name="sms_bubble_sent">Envoyé, %1$s, %2$s</string>
+    <string name="sms_bubble_received">Reçu, %1$s, %2$s</string>
+    <string name="sms_bubble_selected">Sélectionné</string>
+    <string name="sms_bubble_not_selected">Non sélectionné</string>
+    <string name="r_sync_retry">Réessayer</string>
+    <string name="r_sync_last">Dernière synchronisation : %1$s</string>
+    <string name="r_sync_failed_short">Échec de la synchronisation.</string>
+    <string name="r_call_answered_elsewhere">Répondu sur un autre appareil</string>
+    <string name="r_call_screen_ended">Appel terminé</string>
+</resources>

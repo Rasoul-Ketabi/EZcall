@@ -12,6 +12,46 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReceiverDataTest {
+    @Test fun batteryAlertsOnlyEscalateAtTheTwoBoundaries() {
+        val levels = listOf(55, 21, 20, 20, 15, 11, 10, 4, 22, 18)
+        var last = 0
+        assertEquals(listOf(20, 10, 18), levels.filter { level ->
+            val tier = senderBatteryTier(level)
+            val notify = tier > last
+            last = tier
+            notify
+        })
+    }
+
+    @Test fun boundedPhotoIsOptionalAndDoesNotChangeFavoriteKey() {
+        val row = JSONObject().put("id", "3").put("numbers", org.json.JSONArray().put("123"))
+        val old = checkNotNull(row.contact())
+        val next = checkNotNull(row.put("photo", "abcd").contact())
+        assertEquals(old.favoriteKey, next.favoriteKey)
+        assertEquals("abcd", next.photo)
+        assertEquals(old, row.put("photo", "x".repeat(2049)).contact())
+        row.remove("photo")
+        assertEquals(old, row.contact())
+    }
+
+    @Test fun iranianMobileAliasesShareConversationAndSavedSettings() {
+        val key = "+989121234567"
+        val forms = listOf("09121234567", "+9809121234567", key, "00989121234567", "۰۰۹۸۰۹۱۲۱۲۳۴۵۶۷")
+        for (number in forms) {
+            assertEquals(key, conversationKey(number))
+            assertEquals(key, conversationKey(number, "IR"))
+        }
+        assertEquals(key, smsRecipient(forms[1]))
+        assertEquals(forms[0], smsRecipient(forms[0]))
+        assertEquals(null, iranianThreadKey(forms[0], "JP"))
+        assertEquals("+449121234567", conversationKey("+449121234567"))
+        assertEquals("0912123456", conversationKey("0912123456"))
+        val local = SmsLocal(muted = setOf(forms[0]), blocked = setOf(forms[1]), pinned = setOf(forms[3]),
+            archived = setOf(forms[0]), folders = mapOf(forms[0] to "old", key to "work")).normalizedThreads("IR")
+        assertTrue(listOf(local.muted, local.blocked, local.pinned, local.archived).all { it == setOf(key) })
+        assertEquals(mapOf(key to "work"), local.folders)
+    }
+
     @Test fun revokedDataIsFilteredWithoutRemovingLocalContactsOrOtherAllowedData() {
         val sender = ReceivedContact("sender", "Sender", listOf("1234567"))
         val local = ReceivedContact("local", "Local", listOf("7654321"))

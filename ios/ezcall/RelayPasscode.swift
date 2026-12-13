@@ -107,7 +107,9 @@ enum RelayPasscodeStore {
                 try FileManager.default.removeItem(at: file)
             } catch let error as CocoaError where error.code == .fileNoSuchFile {}
         } else {
-            try JSONEncoder().encode(entries).write(to: file, options: [.atomic, .completeFileProtection])
+            // Atomic replacement creates a new file even while locked. Once closed, the cache
+            // cannot be reopened until unlock. The protected-data callback also retries failed writes.
+            try JSONEncoder().encode(entries).write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
         }
     }
 

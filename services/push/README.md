@@ -1,10 +1,47 @@
-# EZcall connection reports
+# EZcall push service
 
-Deploy `server.cjs` and `reports.cjs` together in the existing Node.js push service. Keep `EZCALL_PUSH_DATABASE` pointed at the existing SQLite file on the persistent volume. The server creates the report table on startup. Generate a random 32-byte read token, format it as lowercase hex, and set `EZCALL_REPORT_READ_KEY_SHA256` to the lowercase SHA-256 hash of that 64-character string. Keep the token in the operator’s secret store. Report routes return HTTP 503 until the hash is configured.
+`server.cjs` wakes paired iPhones through APNs VoIP pushes and accepts technical reports (`reports.cjs`). It needs Node.js 22 or later for `node:sqlite`.
 
-**Sender → Connection → Send connection report** sends a schema 1 report after acknowledgment. Sender collects recent diagnostic observations from up to two connected Receivers that advertise support. The Receiver apps answer over the authenticated Bluetooth link. If a link is down, reconnect it and send the report from Sender again. The server also accepts standalone schema 2 connection tests from older versions and schema 3 iPhone support reports from **Settings → Support → Send Bug Report**. The server validates the diagnostic fields, caps report size and intake, and removes reports after 30 days.
+## Deployment
 
-Deploy the updated validator before releasing the updated clients. It accepts both the original and extended reports.
+The service speaks plain HTTP and listens on `HOST` (default `127.0.0.1`) and `PORT` (default `3000`). Always run it behind a reverse proxy that terminates TLS for `ezcall-push.chbkn.dev`, such as Caddy, nginx or a managed load balancer. Do not expose the Node.js port directly: clients send pair-derived bearer tokens and APNs device tokens, and those must only travel over HTTPS. Set `HOST=0.0.0.0` only when the proxy runs on another host of a private network, and firewall the port to that proxy.
+
+Per-client limits key on the client address, grouped by IPv4 address or IPv6 /64. The proxy must append the client address to `X-Forwarded-For`. When `TRUST_PROXY` is unset, the server trusts one `X-Forwarded-For` hop only from a proxy on the same host (a loopback peer) and otherwise uses the connecting address. When the proxy runs on another host, set `TRUST_PROXY` to the number of proxies you operate in front of the service (normally `1`); the server then uses the right-most `X-Forwarded-For` hop that a trusted proxy did not append. Set `TRUST_PROXY=0` to ignore the header. Without a correctly configured proxy header, every client shares one rate budget.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `APNS_TEAM`, `APNS_KEY_ID` | required | Apple developer team and APNs key ID. |
+| `APNS_KEY_FILE` | — | Path to the APNs `.p8` key. Preferred. Make the file readable only by the service user. |
+| `APNS_KEY_BASE64` | — | Base64 of the `.p8` file, used when `APNS_KEY_FILE` is unset. The server removes it from `process.env` after reading. |
+| `HOST`, `PORT` | `127.0.0.1`, `3000` | Listening address. |
+| `TRUST_PROXY` | one hop from loopback | Number of trusted reverse proxies that append `X-Forwarded-For`. |
+| `EZCALL_PUSH_DATABASE` | `push.sqlite` | SQLite file on a persistent volume. The server enables WAL mode. |
+| `EZCALL_REPORT_READ_KEY_SHA256` | — | Enables technical reports. See below. |
+| `EZCALL_MAX_ROUTES` | `10000` | Route table size. |
+| `EZCALL_ROUTES_PER_CLIENT` | `64` | Never-reached routes one client network may hold. |
+| `APNS_RATE_PER_SECOND`, `APNS_RATE_BURST` | `50`, `200` | Global outbound APNs request budget. |
+| `EZCALL_MAX_CONNECTIONS` | `1024` | Concurrent HTTP connections. |
+
+The server stops cleanly on `SIGTERM` and `SIGINT`: it stops accepting connections, finishes open requests, then closes the APNs connections and the database. `GET /health` returns 200 only while the database answers.
+
+## Routes and calls
+
+- `POST /v1/device` registers or revokes an iPhone route. The bearer is the route credential derived from the pair secret, and the body is `{"token": "<APNs token>", "revoke": false}`. An optional `"environment": "sandbox"` sends that route's pushes to the APNs sandbox, for debug builds signed with the development `aps-environment`. The default is `"production"`.
+- Each client network gets a burst of 20 registration requests, then one per minute, and may hold 64 routes that have not yet received a push. When the table is full, a new route replaces the oldest route that has never received a push and has gone at least 24 hours without renewal. If none qualify, new routes receive HTTP 503. A route that APNs has accepted a push for at least once is never replaced. A token that APNs rejected as `BadDeviceToken` or `Unregistered` cannot be registered again for 10 minutes. A new token can.
+- `POST /v1/ring` sends `{"call", "at", "proof"}` with the same bearer. A request whose `at` is more than 20 seconds behind or 10 seconds ahead of the server clock receives HTTP 400 with `{"error": "clock_skew", "server_time": <ms>}`. If an APNs request fails on the network or times out, the server retries it once on a new connection. A later request for the same call attempts delivery again. APNs rejections are final for that call. When the global APNs budget is spent the server answers 503 with `Retry-After: 1`.
+- Logs record the APNs status and reason or the error class. They never contain tokens, bearers, route IDs, client addresses or call contents.
+
+## Connection reports
+
+Deploy `server.cjs`, `limits.cjs` and `reports.cjs` together in the existing Node.js push service. Keep `EZCALL_PUSH_DATABASE` pointed at the existing SQLite file on the persistent volume. The server creates the report table on startup. Generate a random 32-byte read token, format it as lowercase hex, and set `EZCALL_REPORT_READ_KEY_SHA256` to the lowercase SHA-256 hash of that 64-character string. Keep the token in the operator’s secret store. Report routes return HTTP 503 until the hash is configured.
+
+**Sender → Connection → Send connection report** sends a schema 1 report after acknowledgment. Sender collects recent diagnostic observations from up to two connected Receivers that advertise support. The Receiver apps answer over the authenticated Bluetooth link. Reconnect any offline receivers before uploading if their observations are needed. The server also accepts standalone schema 2 connection tests from older versions and schema 3 iPhone support reports from **Settings → Support → Send Bug Report**. The server validates the diagnostic fields, caps report size at 16 KB, applies network token buckets (bursts of 6 per minute and 50 per day) and caps accepted reports at 60 per minute globally, keeps the newest 5,000 reports and removes reports after 30 days. The report rows contain no client IP or installation ID.
+
+Each installation can upload one successful report per rolling 24 hours. Local checks, calls and push routes are independent. Send a random UUIDv4 as `X-Ezcall-Report-ID`. The app stores it locally and the server keeps a keyed digest in a separate SQLite quota table. Older clients without the header share a fallback quota by network, role and model. The server returns 429 with `X-Ezcall-Limit: report-day` and `Retry-After` in seconds until the next upload. Failed writes and invalid bodies do not consume the daily upload. Network abuse limits still count attempts. IDs are resettable and do not authenticate a person. Keep both ID and authorization headers out of proxy logs.
+
+On a private container network, verify that the TLS proxy overwrites or appends the client hop before setting `TRUST_PROXY`. Configure `HOST=0.0.0.0` if the private ingress cannot reach loopback. Keep the original persistent database and its WAL files together. Confirm health and access controls before switching traffic.
+
+Deploy the updated validator before releasing the updated clients. It accepts both the original and extended reports. Device and build strings may contain up to 64 letters, digits, spaces and `_.,:/()+-`. SIM state, audio method, audio routes and guided test results accept only the values the apps send.
 
 - Sender reports include structured disconnect evidence and separate recent audio events. Times are offsets from the first retained journal entry. A Bluetooth stack event can report a status without identifying which device initiated the disconnect.
 - Sender reports can include the audio component's execution identity, effective audio permissions and telephony input/output availability. Up to eight completed audio attempts record the actual route, handset mute state, timing, received and voiced audio duration, queue losses and Android playback results as counts and fixed codes. The local attempt and trial numbers connect these summaries to transport, uplink check and guided listening events in the same journal. The counters measure delivery to Android's playback track. The guided listening result records what the other party heard.
@@ -14,5 +51,7 @@ Deploy the updated validator before releasing the updated clients. It accepts bo
 - An iPhone bug report can include `last_call_audio` from the same model and software build. It contains the call audio setup time, up to 50 audio events with millisecond offsets, and uplink packet counts and queue latency. Downlink summaries identify the actual GATT, L2CAP or Wi-Fi path. `audio_resumed` measures the time from the reported interruption to the first decoded downlink packet.
 
 Read the latest 50 reports with `GET /v1/reports` and the `Authorization: Bearer` header using the read token. Each result includes the uploading phone’s `model` and `role`. Use `?model=iPhone15%2C2&role=iphone_receiver` to read standalone reports from that model and role. Filter by `attempt_id` to retrieve a report containing either the connection attempt ID or the audio diagnostic ID, including observations attached to a Sender upload. Pass the response’s `next_before` as the `before` query parameter to read the next page with the same filters. Use HTTPS for both methods. Keep the token and response bodies out of logs and shared chats.
+
+## Tests
 
 Run the push and report tests with `node --test services/push/server.test.cjs` from the repository root.

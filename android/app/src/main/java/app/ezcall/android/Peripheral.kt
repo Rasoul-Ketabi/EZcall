@@ -31,8 +31,18 @@ import java.util.ArrayDeque
 import java.util.UUID
 import kotlin.concurrent.thread
 
-internal fun audioBeforeControl(controlIsSms: Boolean?, afterAudio: Boolean, queuedAudio: Int) =
-    controlIsSms == null || (controlIsSms && (!afterAudio || queuedAudio > 1))
+internal fun audioBeforeControl(controlIsSms: Boolean?, afterAudio: Boolean, queuedAudio: Int,
+                                snapshotInProgress: Boolean = false, urgentWaiting: Boolean = false): Boolean {
+    // When an urgent command is stuck behind an encrypted frame, alternate its
+    // remaining fragments with audio so a busy stream cannot starve the command.
+    if (snapshotInProgress) return !urgentWaiting || !afterAudio
+    return controlIsSms == null || (controlIsSms && (!afterAudio || queuedAudio > 1))
+}
+
+// Keep a sealed data frame short enough to yield to control messages on a slow link.
+// A single larger item is still sent intact, and LAN transfers retain their larger batches.
+internal fun snapshotBatchBytes(capacity: Int, wantsLan: Boolean): Int =
+    if (wantsLan) 12_000 else (capacity * 8).coerceIn(512, 1_440)
 
 internal fun initialLinkMtu(negotiated: Int?, saved: Int?, carried: Boolean) =
     negotiated ?: saved?.takeIf { carried } ?: 23
@@ -46,6 +56,18 @@ internal fun restartGattOnDiscoveryTimeout(serviceAdded: Boolean, hasPeers: Bool
 // A legacy scan response must also fit the 128-bit Service Data field and its two-byte marker.
 internal fun fitsAccessoryAdvertisementName(name: String?) =
     name != null && name.toByteArray(Charsets.UTF_8).size in 1..9
+
+// Most recent first. Rotating private addresses would otherwise grow the saved MTU list forever.
+internal fun recentLinkAddresses(recent: List<String>, address: String, limit: Int): List<String> =
+    (listOf(address) + recent.filter { it != address }).take(limit)
+
+// Links that have not authenticated share a few slots. A new one may replace the oldest that never subscribed;
+// authenticated links are never replaced.
+internal fun <T> pendingLinkToReplace(pending: List<T>, subscribed: (T) -> Boolean, limit: Int): T? =
+    if (pending.size < limit) null else pending.firstOrNull { !subscribed(it) }
+
+internal fun admitsPendingLink(pendingCount: Int, unsubscribedPending: Int, limit: Int) =
+    pendingCount < limit || unsubscribedPending > 0
 
 internal fun cccdSubscription(value: ByteArray, audio: Boolean, canEnable: Boolean): Boolean? = when {
     value.contentEquals(byteArrayOf(0, 0)) -> false
@@ -69,6 +91,7 @@ internal class Peripheral(
     context: Context,
     private val handler: Handler,
     private val selectKey: (ByteArray) -> ReceiverCredential?,
+    private val linkTiming: AdaptiveLinkTiming,
     private val onReady: (ReceiverCredential, ReceiverLink, ByteArray?, String?) -> Boolean,
     private val onAudioAvailabilityChanged: (ReceiverLink) -> Unit,
     private val onCoCLost: (ReceiverLink) -> Unit,
@@ -92,6 +115,8 @@ internal class Peripheral(
     private var serviceAdded = false
     private var advertisement: AccessoryAdvertisement? = null
     private var retriedAdvertisingTimeout = false
+    // The Bluetooth name identifies the owner nearby; it is only needed while a pairing code is shown.
+    private var pairingVisible = false
     private var clearingBulk = false
     private var openedAt = 0L
     private val peers = linkedMapOf<BluetoothDevice, Peer>()
@@ -209,9 +234,11 @@ internal class Peripheral(
         var lanAudio = false
         var lanAudioRefresh = false
         var lanAudioPrepare = false
+        var lanAudioDial = false
         var lanAudioKeep = false
         var lanPcm = false
         var linkClient: BluetoothGatt? = null
+        var timing: AdaptiveLinkTiming.Session? = null
         var callProgress = false
         var callControls = false
         var callOwnership = false
@@ -257,7 +284,7 @@ internal class Peripheral(
                     refreshAdvertisingSet()
                     if (device in peers || device in disconnecting) return@post
                     if (retireDisconnectedTransmission(device)) pumpAvailable(null)
-                    if (peers.size >= MAX_LINKS) {
+                    if (!canAdmit()) {
                         active.cancelConnection(device)
                         return@post
                     }
@@ -289,7 +316,9 @@ internal class Peripheral(
                     ConnectionCheck.signal(stage, if (stage == LinkStage.GATT) LinkIssue.GATT_FAILED else LinkIssue.LINK_LOST, status)
                     trace("Gatt closed by stack, status=$status")
                     connection.endReason = "Gatt closed by stack, status=$status"
-                    remove(connection)
+                    // A clean remote disconnect is not a radio timeout. Do not tune the
+                    // next iPhone connection from an intentional close.
+                    remove(connection, linkLost = status != BluetoothGatt.GATT_SUCCESS)
                     if (peers.isEmpty()) refreshAdvertisingSet()
                 }
             }
@@ -338,7 +367,7 @@ internal class Peripheral(
                 val characteristic = descriptor.characteristic?.uuid
                 val audio = characteristic == Wire.audioOut
                 val existing = peers[device]
-                val canAdopt = device !in disconnecting && peers.size < MAX_LINKS && serviceAdded
+                val canAdopt = device !in disconnecting && canAdmit() && serviceAdded
                 // Core Bluetooth can reset a cached CCCD before this server has adopted the link.
                 val enabled = if ((audio || characteristic == Wire.transmit) &&
                     !preparedWrite && offset == 0 && descriptor.uuid == Wire.cccd
@@ -498,7 +527,113 @@ internal class Peripheral(
         handler.postDelayed(discoveryDeadline, DISCOVERY_TIMEOUT_MS)
     }
 
+    private val internet = mutableMapOf<String, Remote>()
+    private var allowed = emptyList<ReceiverCredential>()
+    private var stoppedInternet = false
+    private val checkInternet = Runnable { checkRemote() }
+
+    fun internetCredentials(current: List<ReceiverCredential>) {
+        allowed = current
+        // Pair changes and unpair notifications complete on the relay handler first.
+        scheduleInternet()
+    }
+
+    private val retries = mutableMapOf<String, Pair<Long, Long>>()
+
+    private fun scheduleInternet() {
+        if (stoppedInternet) return
+        handler.removeCallbacks(checkInternet)
+        handler.postDelayed(checkInternet, 6000)
+    }
+
+    fun internetRestored() {
+        if (stoppedInternet) return
+        retries.clear()
+        handler.removeCallbacks(checkInternet)
+        internet.values.toList().forEach { it.rtc.networkRestored() }
+        checkRemote()
+    }
+
+    private fun checkRemote() {
+        if (stoppedInternet) return
+        internet.values.toList().forEach { old ->
+            if (allowed.none { it.id == old.id && it.key.contentEquals(old.key) } || readyPeer(old.id) != null)
+                old.close()
+        }
+        for (c in allowed) if (!c.legacy && readyPeer(c.id) == null && c.id !in internet) {
+            if ((retries[c.id]?.first ?: 0L) > SystemClock.elapsedRealtime()) {
+                scheduleInternet()
+                continue
+            }
+            val remote = Remote(c.id,c.key.copyOf())
+            internet[c.id] = remote
+            remote.rtc.start()
+        }
+    }
+
+    private inner class Remote(val id: String, val key: ByteArray) {
+        var link: ReceiverLink? = null
+        var session: Wire.Session? = null
+        private val deadline = Runnable { if (link == null) close() }
+        val rtc = InternetLink(appContext, handler, listOf(key), true,
+            { handler.postDelayed(deadline,10000) }, ::receive,
+            { if (link != null && id == audioReceiver && audioActive) onAudio(it,SystemClock.elapsedRealtime()) },
+            ::close)
+
+        fun close() {
+            if (internet[id] !== this) return
+            internet.remove(id)
+            if (link == null && !stoppedInternet && readyPeer(id) == null) {
+                val delay = ((retries[id]?.second ?: 3000L) * 2).coerceAtMost(180000L)
+                retries[id] = (SystemClock.elapsedRealtime() + delay + kotlin.random.Random.nextLong(1500)) to delay
+            }
+            handler.removeCallbacks(deadline)
+            rtc.close()
+            key.fill(0)
+            link?.let { if (audioReceiver == id) setAudioActive(false); onDisconnect(it) }
+            scheduleInternet()
+        }
+
+        private fun receive(body: ByteArray) {
+            val secure = session
+            if (secure == null) {
+                require(Wire.matchesReceiverHello(key,body))
+                val (response,derived) = Wire.makeHello(key,body.copyOf(66))
+                session = derived
+                check(rtc.send(response))
+                return
+            }
+            val message = JSONObject(Wire.decode(secure.open(body)))
+            link?.let { onRequest(it,message); return }
+            require(message.optString("type") == "ready" && readyPeer(id) == null)
+            val role = message.getString("diagnostics")
+            require(role in setOf("iphone_receiver","android_receiver"))
+            val newLink = ReceiverLink(id,supportsPingReply=true,supportsSmsTombstones=true,
+                supportsEndReceipt=message.optString("call_end_ack") == "1",diagnosticRole=role,persistentCall=true)
+            require(onReady(ReceiverCredential(id,key,false),newLink,null,null))
+            handler.removeCallbacks(deadline)
+            retries.remove(id)
+            trace("WebRTC secure link authenticated")
+            link = newLink
+            check(send(JSONObject().put("type","ready")))
+        }
+
+        fun send(message: JSONObject): Boolean {
+            val secure = session ?: return false
+            if (link == null) return false
+            return rtc.send(secure.seal(message.toString().toByteArray()))
+        }
+    }
+
+    private fun remote(id: String?) = internet[id]?.takeIf { it.link != null }
+    fun internetAudio() = remoteAudio() != null
+    fun needsRemoteWake(link: ReceiverLink) = link.diagnosticRole == "iphone_receiver" && remote(link.id) != null
+    private fun remoteAudio() = remote(audioReceiver)
+
     fun stop() {
+        stoppedInternet = true
+        handler.removeCallbacks(checkInternet)
+        internet.values.toList().forEach { it.close() }
         stopAdvertising()
         setAudioActive(false, resumeDiscovery = false)
         val old = peers.keys.toList()
@@ -531,11 +666,12 @@ internal class Peripheral(
         val connection = peers[device]
         if (connection != null) {
             connection.endReason = "Bluetooth link lost"
-            remove(connection)
+            remove(connection, linkLost = true)
         } else if (released) pumpAvailable(null)
     }
 
-    fun links(): List<ReceiverLink> = peers.values.mapNotNull { it.link?.takeIf { _ -> it.ready && !it.closing } }
+    fun links(): List<ReceiverLink> = peers.values.mapNotNull { it.link?.takeIf { _ -> it.ready && !it.closing } } +
+        internet.values.mapNotNull { it.link }
 
     fun isCurrent(link: ReceiverLink) = link in links()
 
@@ -554,14 +690,14 @@ internal class Peripheral(
         audioPeer = readyPeer(id)
     }
 
-    fun audioReady() = audioPeer?.let { it.ready && !it.closing && it.audioAvailable } == true
-    fun audioReady(id: String, preference: CallMediaPreference) = readyPeer(id)?.let {
+    fun audioReady() = remoteAudio() != null || audioPeer?.let { it.ready && !it.closing && it.audioAvailable } == true
+    fun audioReady(id: String, preference: CallMediaPreference) = remote(id) != null || readyPeer(id)?.let {
         preference.select(it.cocReady, it.audioAvailable, it.supportsPinnedMedia && it.audioRouteV2 && it.lanAudio) != null
     } == true
 
     fun coCReady() = audioPeer?.let { it.ready && !it.closing && it.cocReady } == true
 
-    fun audioLink() = audioPeer?.takeIf { it.ready && !it.closing }?.link
+    fun audioLink() = remoteAudio()?.link ?: audioPeer?.takeIf { it.ready && !it.closing }?.link
 
     fun supportsPinnedMedia() = audioPeer?.supportsPinnedMedia == true
 
@@ -598,10 +734,10 @@ internal class Peripheral(
     }
     fun supportsAudioPairs() = audioPeer?.audioPairs == true
     fun supportsLibOpusDownlink() = audioPeer?.libOpusDownlink == true
-    fun supportsAudioRouteV2() = audioPeer?.audioRouteV2 == true
+    fun supportsAudioRouteV2() = remoteAudio() != null || audioPeer?.audioRouteV2 == true
     fun supportsLanAudio() = audioPeer?.lanAudio == true
-    fun supportsLanAudioPrepare(id: String) = readyPeer(id)?.let {
-        it.lanAudioPrepare && it.lanAudio && it.audioRouteV2 && it.supportsPinnedMedia
+    fun supportsLanAudioPrepare(id: String, outgoing: Boolean = false) = readyPeer(id)?.let {
+        it.lanAudioPrepare && (!outgoing || it.lanAudioDial) && it.lanAudio && it.audioRouteV2 && it.supportsPinnedMedia
     } == true
 
     fun supportsLanAudioKeep(id: String) = readyPeer(id)?.let {
@@ -610,18 +746,20 @@ internal class Peripheral(
 
     fun supportsLanAudioRefresh(id: String? = audioReceiver) = id?.let(::readyPeer)?.lanAudioRefresh == true
     fun supportsLanPcm() = audioPeer?.lanPcm == true
-    fun supportsCallProgress(id: String) = readyPeer(id)?.callProgress == true
-    fun supportsCallOwnership(id: String) = readyPeer(id)?.callOwnership == true
+    fun supportsCallProgress(id: String) = remote(id) != null || readyPeer(id)?.callProgress == true
+    fun supportsCallOwnership(id: String) = remote(id) != null || readyPeer(id)?.callOwnership == true
 
-    fun audioPayloadLimit() = audioPeer?.let { (it.gattPayload - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
+    fun audioPayloadLimit() = if (remoteAudio() != null) 480 else audioPeer?.let { (it.gattPayload - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) } ?: 0
 
-    fun supportsCallControls(id: String) = readyPeer(id)?.callControls == true
+    fun supportsCallControls(id: String) = remote(id) != null || readyPeer(id)?.callControls == true
 
     fun disconnectReceiver(id: String) {
+        internet[id]?.close()
         peers.values.filter { (it.link?.id ?: it.credential?.id) == id }.forEach { disconnect(it, "Receiver disconnected") }
     }
 
     fun sendForget(id: String, message: JSONObject): Boolean {
+        remote(id)?.let { return it.send(message) }
         val connection = readyPeer(id)?.takeIf { it.canForget } ?: return false
         connection.closing = true
         // Finish the sealed frame already in progress, then send unpair ahead of any other data.
@@ -635,7 +773,15 @@ internal class Peripheral(
         return peers[connection.device] === connection
     }
 
-    fun snapshotPaused(id: String) = audioActive && readyPeer(id) === audioPeer && audioPeer != null
+    fun snapshotPaused(id: String): Boolean {
+        remote(id)?.let { return audioActive || it.rtc.queued() > 32768 }
+        val peer = readyPeer(id) ?: return false
+        return !firmware.allowsBulkSync(audioActive, peer === audioPeer)
+    }
+
+    fun snapshotCapacity(id: String) = if (remote(id) != null) 1440 else readyPeer(id)?.capacity ?: 20
+
+    fun gattLosses(): Int = audioDelivery?.let { it.stale + it.evicted + it.failed } ?: 0
 
     fun callAudioActive() = audioActive
 
@@ -665,6 +811,12 @@ internal class Peripheral(
     fun sendAudio(packet: ByteArray, expires: Long = SystemClock.elapsedRealtime() + AudioBridge.LIVE_QUEUE_MS,
                   readyAt: Long = SystemClock.elapsedRealtime()): Boolean {
         if (!audioActive) return false
+        remoteAudio()?.let {
+            if (expires < SystemClock.elapsedRealtime()) return false
+            val sent = it.rtc.send(packet,true)
+            if (sent) onAudioSent(CallMedia.GATT)
+            return sent
+        }
         val connection = audioPeer?.takeIf { it.ready && !it.closing } ?: return false
         if (audioMedia == CallMedia.COC) {
             val channel = connection.coc?.takeIf { coCReady() } ?: return false
@@ -737,6 +889,11 @@ internal class Peripheral(
 
     fun enqueue(id: String?, messages: List<JSONObject>, highPriority: Boolean = false,
                 stillNeeded: (() -> Boolean)? = null): Boolean {
+        remote(id)?.let { target ->
+            if (stillNeeded?.invoke() == false) return true
+            if (!highPriority && target.rtc.queued() > 65536) return false
+            return messages.all { target.send(it) }
+        }
         val encoded = messages.map { message ->
             val type = message.optString("type")
             ControlFrame(message.toString().toByteArray(), type == "sms",
@@ -783,6 +940,7 @@ internal class Peripheral(
             connection.audioRouteV2 = readyFlag("audio_route_v2")
             connection.lanAudio = readyFlag("lan_audio")
             connection.lanAudioRefresh = message.optString(LanAudio.REFRESH_CAPABILITY) == "1"
+            connection.lanAudioDial = message.optString(LanAudio.DIAL_PREPARE_CAPABILITY) == "1"
             connection.lanAudioPrepare = message.optString(LanAudio.PREPARE_CAPABILITY) == "1"
             connection.lanAudioKeep = message.optString(LanAudio.KEEP_CAPABILITY) == "1"
             connection.lanPcm = readyFlag(LanPcm.CAPABILITY)
@@ -797,6 +955,9 @@ internal class Peripheral(
                 ?: bluetoothPeerLabel(runCatching { connection.device.name }.getOrNull())
             val credential = checkNotNull(connection.credential)
             require(readyPeer(credential.id) == null)
+            // Do not tear down an active remote call when Bluetooth briefly returns.
+            require(remote(credential.id) == null || audioReceiver != credential.id || !audioActive)
+            internet[credential.id]?.close()
             val link = ReceiverLink(credential.id, supportsPingReply = readyFlag("ping_reply"),
                 supportsSmsTombstones = readyFlag("sms_tombstones"),
                 supportsSmsLan = readyFlag(LanSmsSync.CAPABILITY),
@@ -827,7 +988,12 @@ internal class Peripheral(
                 }
             }
             check(sendTo(credential.id, JSONObject().put("type", "ready")))
-            if (link.diagnosticRole == "iphone_receiver") handler.postDelayed({ requestLongerLinkTimeout(connection) }, LINK_TIMEOUT_DELAY_MS)
+            if (link.diagnosticRole == "iphone_receiver") {
+                val timing = linkTiming.connected(link.id, firmware.initialIphoneLinkDelayMs, SystemClock.elapsedRealtime())
+                connection.timing = timing
+                trace("BLE priority scheduled after ${timing.delayMs}ms")
+                handler.postDelayed({ requestLongerLinkTimeout(connection) }, timing.delayMs)
+            }
             if (UplinkHealth.mediaPreference(appContext, link.id).usesCoC) offerCoC(connection)
             return
         }
@@ -918,7 +1084,16 @@ internal class Peripheral(
         connection.link?.cocRetryAfter = SystemClock.elapsedRealtime() + 60_000L
     }
 
+    private fun canAdmit(): Boolean {
+        val pending = peers.values.filter { !it.ready }
+        return peers.size < MAX_LINKS &&
+            admitsPendingLink(pending.size, pending.count { !it.controlStarted }, MAX_PENDING_LINKS)
+    }
+
     private fun adopt(device: BluetoothDevice, how: String): Peer {
+        pendingLinkToReplace(peers.values.filter { !it.ready }, { it.controlStarted }, MAX_PENDING_LINKS)?.let {
+            disconnect(it, "Unauthenticated link replaced by a new connection")
+        }
         ConnectionCheck.signal(LinkStage.GATT)
         val connection = Peer(device, initialLinkMtu(linkMtu[device], savedMtu(device), device in carriedLinks))
         peers[device] = connection
@@ -927,14 +1102,23 @@ internal class Peripheral(
         connection.setupDeadline = Runnable {
             if (peers[device] === connection && !connection.ready) handshakeTimedOut(connection)
         }
-        handler.postDelayed(connection.setupDeadline, HANDSHAKE_TIMEOUT_MS)
+        // A link must subscribe soon; the full handshake window starts once it does.
+        handler.postDelayed(connection.setupDeadline, if (connection.controlStarted) HANDSHAKE_TIMEOUT_MS else SUBSCRIBE_TIMEOUT_MS)
         return connection
     }
 
     private fun rememberMtu(connection: Peer) {
         // Only save negotiated MTUs from authenticated devices, for a link that survives the relay process.
         val mtu = linkMtu[connection.device] ?: return
-        if (savedMtu(connection.device) != mtu) mtuStore.edit().putInt(connection.device.address, mtu).apply()
+        val address = connection.device.address
+        val recent = mtuStore.getString(RECENT_MTU_KEY, null)?.split(',')?.filter(String::isNotEmpty).orEmpty()
+        if (savedMtu(connection.device) == mtu && recent.firstOrNull() == address) return
+        val keep = recentLinkAddresses(recent, address, MTU_HISTORY)
+        mtuStore.edit().apply {
+            mtuStore.all.keys.filter { it != RECENT_MTU_KEY && it !in keep }.forEach(::remove)
+            putInt(address, mtu)
+            putString(RECENT_MTU_KEY, keep.joinToString(","))
+        }.apply()
     }
 
     private fun savedMtu(device: BluetoothDevice) = mtuStore.getInt(device.address, 0).takeIf { it in 23..517 }
@@ -993,7 +1177,13 @@ internal class Peripheral(
         else handler.postDelayed(retryAdvertising, 1_000)
     }
 
-    private fun advertise(includeName: Boolean = fitsAccessoryAdvertisementName(
+    fun setPairingVisible(visible: Boolean) {
+        if (pairingVisible == visible) return
+        pairingVisible = visible
+        if (advertisement != null) recreateAdvertisement()
+    }
+
+    private fun advertise(includeName: Boolean = pairingVisible && fitsAccessoryAdvertisementName(
         runCatching { manager.adapter?.name }.getOrNull()
     )) {
         if (advertisement != null || !canAdvertise()) return
@@ -1074,23 +1264,45 @@ internal class Peripheral(
     // A GATT client on the same link lets Android ask for a 5 s timeout, which iOS accepts. The DCK priority asks for no
     // peripheral latency: with balanced latency 5 the A17 skipped link updates and dropped with HCI 0x28 (Instant Passed).
     // The client stays open until the link ends: closing it earlier makes Android drop the link (HCI 0x13).
-    private fun requestLongerLinkTimeout(connection: Peer) {
+    private fun requestLongerLinkTimeout(connection: Peer, retry: Boolean = false) {
         if (peers[connection.device] !== connection || !connection.ready || connection.closing || connection.linkClient != null) return
         connection.linkClient = runCatching {
             connection.device.connectGatt(appContext, false, object : BluetoothGattCallback() {
                 override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                    if (connection.linkClient !== gatt || peers[connection.device] !== connection) return
                     if (status == BluetoothGatt.GATT_SUCCESS && newState == BluetoothProfile.STATE_CONNECTED) {
-                        trace("Longer BLE link timeout requested: ${runCatching {
-                            gatt.requestConnectionPriority(
-                                if (Build.VERSION.SDK_INT >= 33) BluetoothGatt.CONNECTION_PRIORITY_DCK
-                                else BluetoothGatt.CONNECTION_PRIORITY_BALANCED) }.getOrDefault(false)}")
+                        requestLinkPriority(connection, gatt, retry)
+                    } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                        connection.linkClient = null
+                        gatt.close()
+                        if (!retry) retryLinkTimeout(connection)
                     }
                 }
             }, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, handler)
         }.onFailure { trace("Longer BLE link timeout unavailable: ${it.javaClass.simpleName}") }.getOrNull()
+        if (!retry && connection.linkClient == null) retryLinkTimeout(connection)
     }
 
-    private fun remove(connection: Peer) {
+    private fun retryLinkTimeout(connection: Peer) {
+        handler.postDelayed({ requestLongerLinkTimeout(connection, retry = true) }, 6_000L)
+    }
+
+    private fun requestLinkPriority(connection: Peer, gatt: BluetoothGatt, retry: Boolean) {
+        if (peers[connection.device] !== connection || connection.linkClient !== gatt || connection.closing) return
+        val requested = runCatching {
+            gatt.requestConnectionPriority(if (Build.VERSION.SDK_INT >= 33) BluetoothGatt.CONNECTION_PRIORITY_DCK
+                else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+        }.getOrDefault(false)
+        connection.timing?.requested(SystemClock.elapsedRealtime(), requested)
+        trace("Longer BLE link timeout requested: $requested, retry=$retry")
+        if (!requested && !retry) {
+            // Keep the live client attached. Closing it can tear down the shared physical link.
+            handler.postDelayed({ requestLinkPriority(connection, gatt, retry = true) }, 6_000L)
+        }
+    }
+
+    private fun remove(connection: Peer, linkLost: Boolean = false) {
+        if (linkLost && !connection.closing) connection.timing?.lost(SystemClock.elapsedRealtime())
         connection.linkClient?.close()
         connection.outputPongId?.let { ConnectionCheck.pongInterrupted(it) }
         connection.urgent.forEach { it.pongId?.let { id -> ConnectionCheck.pongInterrupted(id) } }
@@ -1108,6 +1320,7 @@ internal class Peripheral(
         }
         clearAudio(connection)
         connection.link?.let(onDisconnect)
+        scheduleInternet()
         pumpAvailable(null)
         advertise()
     }
@@ -1127,6 +1340,13 @@ internal class Peripheral(
             pump(only, afterAudio = afterAudio && only === last)
             return
         }
+        // The outstanding GATT slot is shared across receivers. Drain a backlog before
+        // another receiver starts a long indication, retaining round robin at normal load.
+        val speaker = audioPeer
+        if (speaker != null && speaker.audio.size > 1 && !(afterAudio && speaker === last)) {
+            pump(speaker)
+            if (transmitSlot.pending != null) return
+        }
         val order = peers.values.toList()
         val start = order.indexOf(last) + 1
         for (connection in order.drop(start) + order.take(start)) {
@@ -1138,8 +1358,11 @@ internal class Peripheral(
     private fun pump(connection: Peer, retryAudio: Boolean = true, afterAudio: Boolean = false) {
         if (clearingBulk || peers[connection.device] !== connection || transmitSlot.pending != null || connection.retryingSend) return
         val controlIsSms = if (connection.output != null) connection.outputIsSms else connection.urgent.peekFirst()?.isSms
-        // Audio uses a separate characteristic and can go between SMS fragments.
-        if (connection.audioSubscribed && audioBeforeControl(controlIsSms, afterAudio, connection.audio.size)) {
+        // Only audio can interleave with a partially sent encrypted snapshot. Resume
+        // at the acknowledged offset when the audio queue drains, never reseal it.
+        val snapshotInProgress = connection.output != null && connection.outputIsSnapshot
+        if (connection.audioSubscribed && audioBeforeControl(controlIsSms, afterAudio, connection.audio.size,
+                snapshotInProgress, connection.urgent.isNotEmpty())) {
             while (true) {
                 val audio = connection.audio.pollFirst() ?: break
                 if (SystemClock.elapsedRealtime() >= audio.expires) {
@@ -1289,13 +1512,17 @@ internal class Peripheral(
     }
 
     private companion object {
-        const val MAX_LINKS = PairedReceivers.LIMIT + 2
+        const val MAX_PENDING_LINKS = 3
+        // Every paired receiver, one joining with a pairing code, and the unauthenticated slots.
+        const val MAX_LINKS = PairedReceivers.LIMIT + 1 + MAX_PENDING_LINKS
+        const val SUBSCRIBE_TIMEOUT_MS = 8_000L
+        const val MTU_HISTORY = 32
+        const val RECENT_MTU_KEY = "@recent"
         const val MAX_QUEUE = 5 * 1024 * 1024
         const val DISCOVERY_TIMEOUT_MS = 10_000L
         const val HANDSHAKE_TIMEOUT_MS = 20_000L
         const val GATT_TIMEOUT_MS = 5_000L
         // After iOS's own post-discovery update (1-4 s after connecting), which would replace an earlier request.
-        const val LINK_TIMEOUT_DELAY_MS = 6_000L
         const val CARRIED_LINK_MS = 1_000L
     }
 }

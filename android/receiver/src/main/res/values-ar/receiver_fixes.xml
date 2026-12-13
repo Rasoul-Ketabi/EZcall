@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_bt_audio_setup_timeout">انتهت مهلة إعداد صوت البلوتوث. جارٍ إعادة الاتصال…</string>
+    <string name="r_sync_latest">جارٍ مزامنة أحدث التغييرات…</string>
+    <string name="r_sharing_save_failed">تعذّر حفظ تغيير المشاركة على هذا الهاتف.</string>
+    <string name="r_sms_request_save_failed">تعذّر حفظ طلب الرسالة القصيرة هذا على هذا الهاتف.</string>
+    <string name="r_sms_not_sent">لم تُرسَل – حاول مرة أخرى</string>
+    <string name="r_call_other_device">تتم معالجة هذه المكالمة على جهاز آخر.</string>
+    <string name="r_call_unavailable_here">هذه المكالمة غير متاحة على الهاتف المُرسِل.</string>
+    <string name="r_call_end_on_sender">أنهِ هذه المكالمة على الهاتف المُرسِل.</string>
+    <string name="r_call_use_ussd">استخدم رمز شركة الاتصالات (USSD) في أدوات الهاتف لإرسال هذا الرمز.</string>
+    <string name="r_decline_sms_failed">تعذّر على الهاتف المُرسِل رفض المكالمة برسالة قصيرة.</string>
+    <string name="r_decline_sms_invalid">تعذّر على الهاتف المُرسِل تحديد المتصل أو شريحته، أو أن الرسالة طويلة جدًا.</string>
+    <string name="r_decline_sms_gone">لم تعد المكالمة متاحة لرفضها برسالة قصيرة.</string>
+    <string name="r_decline_sms_unconfirmed">تعذّر على الهاتف المُرسِل تأكيد رفض المكالمة. لم يُرسَل أي رد.</string>
+    <string name="r_audio_calibration_timeout">انتهت مهلة معايرة الصوت.</string>
+    <string name="r_audio_40ms_unsupported">يتطلب صوت 40 مللي ثانية هاتفًا مستقبِلًا واتصال بلوتوث متوافقين.</string>
+    <string name="r_audio_coc_unavailable">صوت L2CAP غير متاح. اختر اتصالًا آخر لصوت المكالمة أو انقل صوت المكالمة إلى الهاتف المُرسِل.</string>
+    <string name="r_audio_wifi_unavailable">صوت المكالمات عبر واي فاي غير متاح. تأكد من اتصال الهاتفين بالشبكة نفسها أو اختر اتصالًا آخر لصوت المكالمة.</string>
+    <string name="r_sender_message">الهاتف المُرسِل: %1$s</string>
+    <string name="sms_bubble_sent">مُرسَلة، %1$s، %2$s</string>
+    <string name="sms_bubble_received">مُستلَمة، %1$s، %2$s</string>
+    <string name="sms_bubble_selected">محددة</string>
+    <string name="sms_bubble_not_selected">غير محددة</string>
+    <string name="r_sync_retry">إعادة المحاولة</string>
+    <string name="r_sync_last">آخر مزامنة %1$s</string>
+    <string name="r_sync_failed_short">فشلت المزامنة.</string>
+    <string name="r_call_answered_elsewhere">تم الرد على جهاز آخر</string>
+    <string name="r_call_screen_ended">انتهت المكالمة</string>
+</resources>

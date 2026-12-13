@@ -15,6 +15,16 @@ class WireTest {
     private val server = hex("047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1")
     private val ready = """{"type":"ready"}""".toByteArray()
 
+    @Test fun internetSignalRequiresThePairSessionAndSendingRole() {
+        assertEquals("1d8d58fbe229bd2f4e1b37854bf8c640af008b62075023a7a69a1d6995babdf7", InternetSignal.room(psk))
+        val encrypted = InternetSignal.encrypt(psk, "session", "s", ready)
+        assertArrayEquals(ready, InternetSignal.decrypt(psk, "session", "s", encrypted))
+        assertThrows(AEADBadTagException::class.java) { InternetSignal.decrypt(psk, "session", "r", encrypted) }
+        assertThrows(AEADBadTagException::class.java) { InternetSignal.decrypt(psk, "old", "s", encrypted) }
+        encrypted[12] = (encrypted[12].toInt() xor 1).toByte()
+        assertThrows(AEADBadTagException::class.java) { InternetSignal.decrypt(psk, "session", "s", encrypted) }
+    }
+
     @Test fun wifiProofMatchesIPhoneAndRejectsTamperingAndReplay() {
         val key = hex("404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f")
         val receiver = LanAudioProof(key, sender = false)

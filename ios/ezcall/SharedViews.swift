@@ -140,6 +140,7 @@ enum RelayDates {
 struct Avatar: View {
     let name: String?
     var size: CGFloat = 40
+    var photo: String? = nil
 
     @ViewBuilder var body: some View {
         let blue = Color(uiColor: .systemBlue)
@@ -158,7 +159,10 @@ struct Avatar: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
 
-        if #available(iOS 26, *) {
+        if let photo, let image = contactPicture(photo) {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: size, height: size)
+                .clipShape(Circle()).accessibilityHidden(true)
+        } else if #available(iOS 26, *) {
             label.glassEffect(.regular.tint(blue.opacity(0.20)), in: Circle())
         } else {
             label.background(blue.opacity(0.13), in: Circle())
@@ -203,7 +207,7 @@ struct ContactCard: View {
         List {
             Section {
                 VStack(spacing: 10) {
-                    Avatar(name: name, size: 176)
+                    Avatar(name: name, size: 176, photo: numbers.first.flatMap { relay.photo(for: $0) })
                         .overlay {
                             Circle().strokeBorder(.white.opacity(0.25), lineWidth: 1)
                         }

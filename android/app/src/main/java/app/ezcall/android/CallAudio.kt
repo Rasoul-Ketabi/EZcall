@@ -74,7 +74,7 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     private class Stream(val callId: String, val attempt: Int, val downlink: DownlinkPackets, val lanPcm: Boolean,
-                         val directOpus: Boolean) {
+                         val directOpus: Boolean, val preparedWifiReady: () -> Boolean) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
         val uplink = BleAudioReception()
@@ -96,7 +96,8 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun begin(callId: String, attempt: Int, payloadLimit: Int, media: CallMedia, supportsPairs: Boolean, normal: Boolean,
               lanPcm: Boolean, calibration: Boolean = false,
-              isolateHandset: Boolean = false, directOpus: Boolean = false) = post {
+              isolateHandset: Boolean = false, directOpus: Boolean = false,
+              preparedWifiReady: () -> Boolean = { false }) = post {
         endStream(null)
         val current = ensureLink(launch = true)
         if (current == null) {
@@ -104,7 +105,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             return@post
         }
         val fastCapture = lanPcm
-        stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs, media), fastCapture, directOpus)
+        stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs, media), fastCapture, directOpus, preparedWifiReady)
         try {
             val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
             val payload = AudioBridge.CallStart(mode, fastCapture, isolateHandset).encode()
@@ -242,7 +243,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         val injectionOpened = active and AudioBridge.UPLINK != 0
         val directOpus = synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
-                val direct = if (current.directOpus && NativeCallOpus.available) {
+                val direct = if (current.directOpus && !current.preparedWifiReady() && NativeCallOpus.available) {
                     runCatching { NativeCallOpus(current.downlink.frameLimit) }.getOrNull()
                 } else null
                 current.encoder = direct ?: runCatching { Opus.Encoder(current.downlink.frameLimit) }.getOrNull()
