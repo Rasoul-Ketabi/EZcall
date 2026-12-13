@@ -52,6 +52,14 @@ internal class SenderInCallService : InCallService() {
         super.onCallRemoved(call)
     }
 
+    @Deprecated("Deprecated in Android framework")
+    @Suppress("DEPRECATION")
+    override fun onCallAudioStateChanged(audioState: android.telecom.CallAudioState?) {
+        super.onCallAudioStateChanged(audioState)
+        // The call screen shows mute and speaker as toggles; keep them in step with Telecom.
+        audioListeners.toList().forEach { it() }
+    }
+
     override fun onBringToForeground(showDialpad: Boolean) {
         startActivity(callScreen().putExtra(SHOW_DIALPAD, showDialpad))
     }
@@ -114,12 +122,21 @@ internal class SenderInCallService : InCallService() {
             setSound(null, null)
         })
         val open = PendingIntent.getActivity(this, 0, callScreen(), PendingIntent.FLAG_IMMUTABLE)
-        val notice = Notification.Builder(this, channel)
+        val status = getString(if (ringing != null) R.string.s_native_incoming else R.string.s_native_ongoing)
+        // A secure lock screen shows this version, without the caller's name or number.
+        val lockScreen = Notification.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_call)
             .setContentTitle(getString(R.string.s_native_calls))
-            .setContentText(getString(if (ringing != null) R.string.s_native_incoming else R.string.s_native_ongoing))
+            .setContentText(status)
+            .setCategory(Notification.CATEGORY_CALL)
+            .build()
+        val notice = Notification.Builder(this, channel)
+            .setSmallIcon(R.drawable.ic_call)
+            .setContentTitle(callerName(this, call))
+            .setContentText(status)
             .setCategory(Notification.CATEGORY_CALL)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(lockScreen)
             .setContentIntent(open)
             .setOngoing(true)
             .apply { if (fullScreen) setFullScreenIntent(open, true) }
@@ -130,7 +147,7 @@ internal class SenderInCallService : InCallService() {
         val activeId = if (ringing != null) INCOMING_NOTICE else ONGOING_NOTICE
         notifications.cancel(if (ringing != null) ONGOING_NOTICE else INCOMING_NOTICE)
         if (Build.VERSION.SDK_INT >= 31 && (fullScreen || ringing == null)) {
-            val caller = Person.Builder().setName(getString(R.string.s_native_calls)).build()
+            val caller = Person.Builder().setName(callerName(this, call)).setImportant(true).build()
             notice.setStyle(if (ringing != null) Notification.CallStyle.forIncomingCall(caller, action("decline"), action("answer"))
                 else Notification.CallStyle.forOngoingCall(caller, action("end")))
             if (runCatching { notifications.notify(activeId, notice.build()) }.isSuccess) return
@@ -176,9 +193,24 @@ internal class SenderInCallService : InCallService() {
             private set
         private val live = linkedMapOf<Call, String>()
         val listeners = mutableSetOf<() -> Unit>()
+        val audioListeners = mutableSetOf<() -> Unit>()
         fun calls(): Map<Call, String> = live.filterKeys { call ->
             call.details.handle?.schemeSpecificPart?.let(UssdMenu::resemblesCode) != true
         }
+        // The contact name Telecom resolved, then the network's caller name, then the formatted number.
+        fun callerName(context: Context, call: Call): String {
+            val details = call.details
+            val contact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) details.contactDisplayName else null
+            contact?.takeIf(String::isNotBlank)?.let { return it }
+            details.callerDisplayName?.takeIf(String::isNotBlank)?.let { return it }
+            val number = details.handle?.schemeSpecificPart?.takeIf(String::isNotBlank)
+                ?: return context.getString(R.string.s_native_unknown)
+            val country = runCatching {
+                context.getSystemService(TelephonyManager::class.java)?.networkCountryIso?.takeIf(String::isNotBlank)
+            }.getOrNull() ?: context.resources.configuration.locales[0].country
+            return PhoneNumberUtils.formatNumber(number, country.uppercase(java.util.Locale.ROOT)) ?: number
+        }
+
         fun roleHeld(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_DIALER) == true
 

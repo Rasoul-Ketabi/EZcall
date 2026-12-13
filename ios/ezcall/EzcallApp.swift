@@ -674,12 +674,16 @@ struct EzcallApp: App {
     @available(iOS 26, *)
     private var liquidGlassHomeTabs: some View {
         let messagesRole: TabRole
+        #if compiler(>=6.4)
         if #available(iOS 27, *) {
             messagesRole = .prominent
         } else {
             // iOS 26 uses the search role for the detached tab position.
             messagesRole = .search
         }
+        #else
+        messagesRole = .search
+        #endif
         return TabView(selection: $tab) {
             ForEach(HomeTab.allCases.filter { $0 != .messages }, id: \.self) { item in
                 Tab(LocalizedStringKey(item.rawValue), systemImage: item.icon, value: item) {
@@ -1003,7 +1007,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let request = notification.request
         if request.identifier == SMSAlertTone.previewID { return [.sound] }
-        if request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("call-") {
+        if request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("call-") || request.identifier.hasPrefix("health-") {
             return [.banner, .list, .sound]
         }
         return []
@@ -1392,7 +1396,7 @@ private struct RecentsView: View {
         return HStack(spacing: 10) {
             Button { showDetail(group) } label: {
                 HStack(spacing: 12) {
-                    Avatar(name: contactName, size: 46)
+                    Avatar(name: contactName, size: 46, photo: relay.photo(for: call.address))
                     VStack(alignment: .leading, spacing: 1) {
                         Text(relay.name(for: call.address) + count)
                             .font(.body.weight(.semibold))
@@ -2274,7 +2278,7 @@ private struct ContactsView: View {
             selectedContact = ContactRoute(id: contact.id)
         } label: {
             HStack(spacing: 14) {
-                Avatar(name: contact.name, size: 46)
+                Avatar(name: contact.name, size: 46, photo: contact.photo)
                 Text(contact.name.isEmpty ? ezText("No Name") : contact.name)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if isFavorite(contact) {
@@ -2397,7 +2401,9 @@ private struct RelaySettings: View {
                             } else {
                                 sent = false
                             }
-                            bugReportStatus = sent ? "Bug report sent." : "Could not send the bug report. Please try again."
+                            if sent { bugReportStatus = "Bug report sent." }
+                            else if relay.reportCoolingDown { bugReportStatus = "You can send one report every 24 hours." }
+                            else { bugReportStatus = "Could not send the bug report. Please try again." }
                             sendingBugReport = false
                         }
                     }

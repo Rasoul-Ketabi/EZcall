@@ -92,7 +92,7 @@
           <details id="compatibility" data-keywords="Android iOS 8 10 11 12 13 16 17 حداقل سازگاری گوشی قدیمی نصب ios">
             <summary>What Android or iOS version do I need?</summary>
             <div class="faq-answer">
-              <p>The current build targets start at <strong>Android 8</strong> for Sender, <strong>Android 10</strong> for Receiver and <strong>iOS/iPadOS 16</strong> for the Apple app. The Sender needs Bluetooth Low Energy (BLE) peripheral advertising. Relayed SIM call audio additionally needs <strong>Android 13 or later</strong> and compatible hardware. If TestFlight specifies a higher requirement for the distributed build, use that requirement.</p>
+              <p>The current build targets start at <strong>Android 8</strong> for Sender, <strong>Android 10</strong> for Receiver and <strong>iOS/iPadOS 16</strong> for the Apple app. The Sender needs Bluetooth Low Energy (BLE) peripheral advertising. Relayed SIM call audio additionally needs <strong>Android 13 or later</strong> and compatible hardware. If App Store specifies a higher requirement for the distributed build, use that requirement.</p>
               <a class="faq-link" href="#compatibility">Link to this answer</a>
             </div>
           </details>
@@ -106,7 +106,7 @@
           <details id="receiver-sim" data-keywords="SIM eSIM سیمکارت بدون رجیستری اپل آیدی اینترنت رایگان اکانت">
             <summary>Does the receiver need a SIM or an EZcall account?</summary>
             <div class="faq-answer">
-              <p>The receiver needs no SIM or EZcall account for local pairing. Calls and texts use the Sender’s active line and its carrier charges may apply. TestFlight installation has Apple’s account requirements.</p>
+              <p>The receiver needs no SIM or EZcall account for local pairing. Calls and texts use the Sender’s active line and its carrier charges may apply. App Store installation has Apple’s account requirements.</p>
               <a class="faq-link" href="#receiver-sim">Link to this answer</a>
             </div>
           </details>
@@ -127,14 +127,14 @@
           <details id="testflight" data-keywords="TestFlight تست فلایت تست‌فلایت اپ استور IPA beta iphone update">
             <summary>How do I install or update EZcall on iPhone?</summary>
             <div class="faq-answer">
-              <p>Get TestFlight from the App Store, open the <a href="https://testflight.apple.com/join/gRnJCZ5E">EasyCall invitation</a> on that iPhone, and tap <strong>Install</strong> or <strong>Update</strong> in TestFlight. The iOS and Android apps have separate version numbers. The GitHub IPA requires signing and Apple provisioning.</p>
+              <p>Install EZcall directly from the <a href="https://apps.apple.com/app/id6839342016">App Store</a> without deleting the beta first. TestFlight is no longer required.</p>
               <a class="faq-link" href="#testflight">Link to this answer</a>
             </div>
           </details>
           <details id="testflight-expired" data-keywords="expired full not accepting required update تست فلایت ظرفیت آپدیت اجباری بیلد منقضی">
             <summary>What if TestFlight says the build expired or the beta is full?</summary>
             <div class="faq-answer">
-              <p>A TestFlight build is available for testing for up to 90 days. Open TestFlight and look for a newer build. If the beta is full or no build is available to you, check for release announcements in the <a href="https://t.me/ezcallapp">EZcall channel</a>. <a href="https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/">Apple’s TestFlight guide</a></p>
+              <p>Install EZcall directly from the <a href="https://apps.apple.com/app/id6839342016">App Store</a> without deleting the beta first. TestFlight is no longer required.</p>
               <a class="faq-link" href="#testflight-expired">Link to this answer</a>
             </div>
           </details>
@@ -190,7 +190,7 @@
           <details id="internet-required" data-keywords="offline no internet wifi vpn آفلاین بدون نت فیلترشکن">
             <summary>Do pairing and relay need internet, Wi-Fi or a VPN?</summary>
             <div class="faq-answer">
-              <p>Pairing, call controls and local sync work over Bluetooth. Wi-Fi can be used for some <a href="#audio-setup">audio setup methods</a> and the optional local audio path. Downloads, updates and <a href="#server-use">the two EZcall server features</a> need internet. SIM calls and texts still depend on the Sender’s carrier service.</p>
+              <p>Pairing, call controls and local sync work over Bluetooth. Wi-Fi can be used for some <a href="#audio-setup">audio setup methods</a> and the optional local audio path. Downloads, updates and <a href="#server-use">EZcall’s server features</a> need internet. SIM calls and texts still depend on the Sender’s carrier service.</p>
               <a class="faq-link" href="#internet-required">Link to this answer</a>
             </div>
           </details>
@@ -595,8 +595,9 @@
             <summary>What does EZcall use a server for?</summary>
             <div class="faq-answer">
               <ol>
+                <li>Help paired phones establish an encrypted internet connection when Bluetooth is unavailable. Some networks block direct connections.</li>
                 <li>Wake a paired iPhone for an incoming call via Apple PushKit when the Bluetooth link is down.</li>
-                <li>Receive a connection test report after you confirm sending it from any of the three apps. Android Sender also offers a separate device report. Reports contain technical details such as the phone model, OS version and connection status.</li>
+                <li>Receive a technical report when you choose to send one. New versions allow one successful upload per installation every 24 hours. Local tests are unaffected. Reports contain technical details such as the phone model, OS version and connection status.</li>
               </ol>
               <p>Call audio, message contents and contacts travel directly between paired phones.</p>
               <a class="faq-link" href="#server-use">Link to this answer</a>

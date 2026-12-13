@@ -7,6 +7,7 @@ struct ContactWriteRequest: Encodable {
     let revision: String?
     let name: String
     let numbers: [String]
+    var photo: String? = nil
 }
 
 struct ContactWriteResult: Decodable {

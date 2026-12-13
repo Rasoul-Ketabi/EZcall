@@ -1,0 +1,21 @@
+<resources>
+    <string name="contact_photo_choose">Scegli foto</string>
+    <string name="contact_photo_remove">Rimuovi foto</string>
+    <string name="contact_photo_error">Impossibile leggere la foto. Provane un’altra.</string>
+    <string name="health_channel">Avvisi del mittente</string>
+    <string name="health_low">Batteria del mittente al %1$d%%.</string>
+    <string name="health_lost">Mittente disconnesso da due minuti. Controlla il Bluetooth e la distanza tra i telefoni.</string>
+    <string name="guide_device">%1$s · Android %2$s</string>
+    <string name="guide_notifications">Consenti le notifiche per vedere lo stato della connessione a schermo bloccato.</string>
+    <string name="guide_calls">Per le chiamate, attiva gli avvisi e i controlli qui sopra. Salta questo passaggio se usi solo i messaggi.</string>
+    <string name="guide_ready">Autorizzazioni per le chiamate e impostazioni in background pronte.</string>
+    <string name="guide_samsung">Su Samsung, apri Batteria nelle informazioni dell’app. Se possibile scegli Senza restrizioni ed escludi EZcall dalle app in sospensione.</string>
+    <string name="guide_huawei">In Batteria controlla Avvio app. Consenti l’avvio automatico e l’attività in background per EZcall.</string>
+    <string name="guide_background">Controlla il consumo della batteria e, se possibile, consenti attività in background e avvio automatico.</string>
+    <string name="contact_photo_sharing">Include foto piccole dei contatti. Per modificarle, abilita la modifica dei contatti.</string>
+    <string name="guide_normal">Lascia l’audio su Automatico. Questa versione usa il percorso normale. Prova entrambe le direzioni con una chiamata reale.</string>
+    <string name="guide_live_check">Questo telefono verifica l’audio durante la chiamata. Completa la configurazione e fai una chiamata di prova prima di valutare il risultato.</string>
+    <string name="guide_two_way">Mantieni la chiamata durante il controllo in entrambe le direzioni. Se non ti sentono, attendi la fine del prossimo test audio.</string>
+    <string name="guide_a17">Tieni vicino il ricevitore per la prima prova. Dopo la connessione chiama con lo schermo del mittente spento per verificare la stabilità del Bluetooth.</string>
+    <string name="guide_sync">Questa versione può sospendere la sincronizzazione durante la chiamata. Verifica che riprenda dopo la prova.</string>
+</resources>

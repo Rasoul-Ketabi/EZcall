@@ -8,6 +8,12 @@ internal data class RemoteCallControl(val owner: String, val hold: Boolean, val 
 internal fun ReceivedCall.acceptsAudio() = state in setOf("active", "dialing") &&
     controlOffered != false && control?.owned != false
 
+internal fun ReceivedCall?.canPrepareWifi(pendingDial: Boolean): Boolean = when {
+    this == null -> pendingDial
+    state == "ringing" -> controlOffered != false && control?.owner != "other"
+    else -> acceptsAudio()
+}
+
 internal fun ReceivedCall.canRecoverControl() = acceptsAudio() || state == "held" && control?.owned == true
 
 internal fun ReceivedCall.waitsForAnswerAudio(action: String?) = action == "call_answer" && state == "ringing" &&

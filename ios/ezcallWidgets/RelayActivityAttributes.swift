@@ -13,7 +13,7 @@ struct RelayLiveState: Codable, Hashable, Sendable {
     }
 
     enum CallTransport: String, Codable, Hashable, Sendable {
-        case wifi, bluetooth
+        case wifi, bluetooth, internet
 
         func canReplaceWiFi(after elapsed: Duration?) -> Bool {
             self == .wifi || elapsed.map { $0 >= .milliseconds(350) } != false

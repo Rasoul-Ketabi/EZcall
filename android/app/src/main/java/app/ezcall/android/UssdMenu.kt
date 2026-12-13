@@ -19,8 +19,21 @@ internal data class UssdMenu(
         private val reply = Regex("[0-9*#]{1,32}")
         private val bounds = Regex("\\[(\\d{1,5}),(\\d{1,5})]\\[(\\d{1,5}),(\\d{1,5})]")
         private val localCodes = setOf("*#06#", "*#07#")
+        // *31# and #31# show or hide caller ID for this one call only.
+        private val oneCallCallerId = Regex("[*#]31#[+]?[0-9]{1,32}")
 
         fun resemblesCode(value: String) = value.endsWith('#') && (value.startsWith('*') || value.startsWith('#'))
+
+        // Pause (,) and wait (;) only add DTMF after the call connects, so judge the part the network dials.
+        // Supplementary service codes followed by a number (for example **21*target#123) still change settings.
+        fun dialsCode(number: String): Boolean {
+            val network = networkPortion(number)
+            if (oneCallCallerId.matches(network)) return false
+            return resemblesCode(network) || (network.startsWith('*') || network.startsWith('#')) && '#' in network
+        }
+
+        // Matches PhoneNumberUtils.extractNetworkPortion for numbers already reduced to +0-9*#,;.
+        fun networkPortion(number: String) = number.takeWhile { it != ',' && it != ';' }
 
         fun validCode(value: String) = code.matches(value) && value !in localCodes &&
             !value.startsWith("**04") && !value.startsWith("**05") && !value.startsWith("*#*#") &&

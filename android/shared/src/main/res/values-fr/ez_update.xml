@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ez_update_title">Mises à jour de l’application</string>
+    <string name="ez_update_check">Rechercher des mises à jour</string>
+    <string name="ez_update_detail">Trouvez la dernière version sur GitHub.</string>
+    <string name="ez_update_checking">Recherche de mises à jour sur GitHub…</string>
+    <string name="ez_update_current">Cette application est à jour.</string>
+    <string name="ez_update_available">La version %1$s est disponible. Télécharger et vérifier la mise à jour ?</string>
+    <string name="ez_update_download">Télécharger</string>
+    <string name="ez_update_downloading">Téléchargement et vérification de la mise à jour…</string>
+    <string name="ez_update_unavailable">GitHub n’a fourni aucune mise à jour vérifiable pour cette application. Réessayez plus tard.</string>
+    <string name="ez_update_network">Impossible de joindre GitHub ou de terminer le téléchargement. Vérifiez votre connexion et réessayez.</string>
+    <string name="ez_update_invalid">Le téléchargement n’a pas passé la vérification. Aucune mise à jour n’a été installée.</string>
+    <string name="ez_update_signature">L’APK a été signé avec une clé différente de celle de l’application installée.</string>
+    <string name="ez_update_incompatible">Cette mise à jour n’est pas compatible avec cette version d’Android ou cet appareil.</string>
+    <string name="ez_update_permission">Autorisez les installations depuis cette application dans les paramètres Android. Revenez ici pour poursuivre la mise à jour.</string>
+    <string name="ez_update_settings">Ouvrir les paramètres Android</string>
+    <string name="ez_update_install">Ouvrir le programme d’installation</string>
+    <string name="ez_update_ready">La version %1$s a passé la vérification. Ouvrez le programme d’installation Android pour l’examiner et la confirmer.</string>
+    <string name="ez_update_install_failed">Impossible d’ouvrir le programme d’installation Android ou les paramètres.</string>
+</resources>

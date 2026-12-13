@@ -3836,6 +3836,7 @@
     "Send test report": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "ارسال گزارش آزمایش"}}}},
     "Send the phone model, app and system versions, Bluetooth and power settings, and test results to EZcall to improve connection reliability? The report contains no contacts, numbers, messages, Bluetooth addresses or pairing secrets.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "مدل گوشی، نسخهٔ برنامه و سیستم‌عامل، وضعیت بلوتوث و باتری و نتیجهٔ آزمایش برای بهبود اتصال به ایزی‌کال ارسال شوند؟ گزارش شامل مخاطبان، شماره‌ها، پیام‌ها، نشانی بلوتوث یا کلید جفت‌سازی نیست."}}}},
     "Send Bug Report": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "ارسال گزارش اشکال"}}}},
+    "You can send one report every 24 hours.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "هر ۲۴ ساعت می‌توانید یک گزارش بفرستید."}}}},
     "Bug report sent.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "گزارش اشکال ارسال شد."}}}},
     "Could not send the bug report. Please try again.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "گزارش اشکال ارسال نشد. دوباره تلاش کنید."}}}},
     "Send your phone model, software versions, recent connection events and, when available, audio diagnostics from your last call to EasyCall?": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "مدل گوشی، نسخه‌های نرم‌افزار، رویدادهای اخیر اتصال و در صورت وجود آمار فنی صدای آخرین تماس به EasyCall ارسال شوند؟"}}}},

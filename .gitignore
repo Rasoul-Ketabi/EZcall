@@ -15,3 +15,7 @@ docs/reference-app.md
 *.apk
 *.p12
 *.mobileprovision
+
+/ios/Vendor/WebRTC.xcframework/
+/ios/xtool/
+/ios/.bsp/

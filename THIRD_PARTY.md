@@ -6,6 +6,8 @@ The MIT license covers original ezcall code. Dependencies retain their upstream 
 | --- | --- | --- |
 | Vazirmatn | Persian typeface on Android and the website | [Bundled SIL Open Font License and copyright](docs/assets/Vazirmatn-OFL.txt) |
 | DM Sans | Latin typeface on the website | [Bundled SIL Open Font License and copyright](docs/assets/DM-Sans-OFL.txt) |
+| WebRTC SDK 150.7871.10 | Encrypted Android and iOS data channels | [WebRTC BSD license](https://webrtc.googlesource.com/src/+/main/LICENSE) · [Android](https://github.com/webrtc-sdk/android) · [Apple](https://github.com/webrtc-sdk/Specs) |
+| OkHttp and Okio | Android signaling | [OkHttp Apache 2.0](https://github.com/square/okhttp/blob/master/LICENSE.txt) · [Okio Apache 2.0](https://github.com/square/okio/blob/master/LICENSE.txt) |
 | Gradle Wrapper | Android builds | [Gradle license](https://github.com/gradle/gradle/blob/master/LICENSE) |
 | Material Components for Android | Android user interface | [Material Components](https://github.com/material-components/material-components-android/blob/master/LICENSE) |
 | AndroidX CameraX | Receiver camera preview and live QR scanning | [AndroidX license](https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/LICENSE.txt) |

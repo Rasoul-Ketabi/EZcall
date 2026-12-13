@@ -1,3 +1,4 @@
+import AVFoundation
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -11,11 +12,22 @@ struct ScannerSheet: View {
     @State private var problem = false
     @State private var invalidCode = false
     @State private var pairingImage: PhotosPickerItem?
+    @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
     let scanned: (String) -> Void
+
+    /// Only a refusal can be changed in Settings. Before the first request, iOS asks in place.
+    private var cameraRefused: Bool { camera == .denied || camera == .restricted }
 
     var body: some View {
         NavigationStack {
-            if DataScannerViewController.isSupported && DataScannerViewController.isAvailable && !problem {
+            if DataScannerViewController.isSupported && camera == .notDetermined {
+                // The scanner reports itself unavailable until the person answers the camera prompt.
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .navigationTitle("Scan QR Code")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { cancel }
+            } else if DataScannerViewController.isSupported && DataScannerViewController.isAvailable && !problem {
                 QRScanner(
                     scanned: { code in
                         if RelayWire.pairingSecret(code) != nil {
@@ -41,7 +53,7 @@ struct ScannerSheet: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         EzcallEmptyState("Camera Unavailable", systemImage: "camera",
-                                         description: Text(DataScannerViewController.isSupported
+                                         description: Text(DataScannerViewController.isSupported && cameraRefused
                                              ? LocalizedStringKey("Allow camera access to scan the pairing code.")
                                              : LocalizedStringKey("Choose an image of the pairing QR code.")))
                         PhotosPicker(selection: $pairingImage, matching: .images) {
@@ -53,7 +65,7 @@ struct ScannerSheet: View {
                                 .foregroundStyle(.secondary)
                                 .padding()
                         }
-                        if DataScannerViewController.isSupported {
+                        if DataScannerViewController.isSupported && cameraRefused {
                             Button("Open Settings") {
                                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                                 dismiss()
@@ -71,6 +83,15 @@ struct ScannerSheet: View {
             }
         }
         .task(id: pairingImage) { if let pairingImage { await importPairingImage(pairingImage) } }
+        .task { await requestCameraIfNeeded() }
+    }
+
+    private func requestCameraIfNeeded() async {
+        camera = AVCaptureDevice.authorizationStatus(for: .video)
+        guard DataScannerViewController.isSupported, camera == .notDetermined else { return }
+        _ = await AVCaptureDevice.requestAccess(for: .video)
+        guard !Task.isCancelled else { return }
+        camera = AVCaptureDevice.authorizationStatus(for: .video)
     }
 
     private func importPairingImage(_ item: PhotosPickerItem) async {

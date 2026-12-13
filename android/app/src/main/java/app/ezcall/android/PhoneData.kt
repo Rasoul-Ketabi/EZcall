@@ -37,9 +37,11 @@ internal enum class Feature(val title: Int, val permissions: Array<String>) {
 
 internal fun Context.hasPermission(name: String): Boolean = checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED
 
-internal fun enqueueSnapshotFrames(frames: List<JSONObject>, start: Int, enqueue: (List<JSONObject>) -> Boolean): Int {
+internal fun <T> enqueueSnapshotFrames(frames: List<T>, start: Int, maxBatches: Int = Int.MAX_VALUE,
+                                       enqueue: (List<T>) -> Boolean): Int {
     var next = start
-    while (next < frames.size) {
+    var remaining = maxBatches
+    while (next < frames.size && remaining-- > 0) {
         val end = (next + 4).coerceAtMost(frames.size)
         if (!enqueue(frames.subList(next, end))) break
         next = end
@@ -47,11 +49,11 @@ internal fun enqueueSnapshotFrames(frames: List<JSONObject>, start: Int, enqueue
     return next
 }
 
-internal class PhoneData(private val context: Context) {
+internal class PhoneData(private val context: Context, private val batchBytes: Int = 12_000) {
     fun snapshot(id: String, since: SmsCursor?, contactsVersion: String?, smsWorkflow: Boolean,
                  sharing: Pair<Boolean, Boolean>, callHistory: Boolean = false,
                  callHistoryVersion: String? = null, callHistoryLimit: Int = LEGACY_CALL_HISTORY_LIMIT,
-                 smsTombstones: Boolean = false): List<JSONObject> {
+                 smsTombstones: Boolean = false, photos: Boolean = false): List<JSONObject> {
         val begin = packet("sync_begin", id)
         val end = packet("sync_end", id)
         val country = context.getSystemService(TelephonyManager::class.java)?.simCountryIso
@@ -90,14 +92,19 @@ internal class PhoneData(private val context: Context) {
         }
         if (sharing.second) {
             check(Feature.CONTACTS.active(context))
-            val contacts = SenderContacts(context).snapshot()
-            if (since == null) {
+            val directory = SenderContacts(context)
+            val contacts = directory.snapshot(photos)
+            fun sendContacts() {
+                if (photos) directory.attachPhotos(contacts)
                 batch("contacts_batch", id, contacts, result)
+            }
+            if (since == null) {
+                sendContacts()
             } else {
                 val version = versionOf(contacts)
                 if (version != contactsVersion) {
                     end.put("contactsVersion", version)
-                    batch("contacts_batch", id, contacts, result)
+                    sendContacts()
                 }
             }
         }
@@ -146,7 +153,7 @@ internal class PhoneData(private val context: Context) {
         var size = 0
         for (item in items) {
             val bytes = item.toString().toByteArray().size + 1
-            if (values.length() > 0 && size + bytes > 12_000) {
+            if (values.length() > 0 && size + bytes > batchBytes) {
                 result.add(packet(type, id).put("items", values))
                 values = JSONArray()
                 size = 0

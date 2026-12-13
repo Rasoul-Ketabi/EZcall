@@ -128,7 +128,8 @@ internal class SenderSmsOutbox(private val context: Context) {
             if (item.optString("state") == "sending" && item.getLong("deadline") <= now) finish(item, "unconfirmed")
         }
         for ((id, item) in upcoming(outbox).filter { it.second.getLong("at") <= now }) {
-            if (item.optString("receiver") !in paired || now - item.getLong("at") > LATE || !Feature.SEND_SMS.active(context)) {
+            if (item.optString("receiver") !in paired || !sendsLate(now - item.getLong("at"), exactAlarms()) ||
+                !Feature.SEND_SMS.active(context)) {
                 finish(item, "failed")
                 continue
             }
@@ -203,15 +204,25 @@ internal class SenderSmsOutbox(private val context: Context) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val wake = pending(Intent(context, SenderSmsAlarm::class.java).setAction(ALARM), repeat = true)
         if (at == null) alarms.cancel(wake)
-        else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, wake)
+        else if (!exactAlarms() || runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, wake) }.isFailure) {
+            // Without exact alarm access Android may batch this wake, so dispatch() accepts a later delivery.
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, wake)
+        }
     }
+
+    private fun exactAlarms() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
     companion object {
         const val ALARM = "app.ezcall.android.SCHEDULE_WAKE"
         const val SENT = "app.ezcall.android.SCHEDULE_SENT"
         private const val SEND_TIMEOUT = 60_000L
         private const val LATE = 60 * 60 * 1_000L
+        private const val INEXACT_LATE = 6 * LATE
         fun validScheduleTime(at: Long, now: Long) = at in (now + 5_000)..(now + 30 * 24 * LATE)
+
+        // An inexact alarm can arrive hours late in Doze; send it then rather than failing it silently.
+        fun sendsLate(lateMs: Long, exact: Boolean) = lateMs <= if (exact) LATE else INEXACT_LATE
     }
 }
 
@@ -225,6 +236,9 @@ internal fun trimSmsScheduleHistory(outbox: JSONObject) {
     }
 }
 
+// AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED, available from Android 12.
+private const val EXACT_ALARM_PERMISSION_CHANGED = "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
+
 internal class SenderSmsAlarm : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val queue = SenderSmsOutbox(context)
@@ -235,7 +249,8 @@ internal class SenderSmsAlarm : BroadcastReceiver() {
                     val (id, index) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
                     queue.sent(id, index.toIntOrNull() ?: return, resultCode == Activity.RESULT_OK)
                 }
-                Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED -> queue.arm()
+                Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
+                EXACT_ALARM_PERMISSION_CHANGED -> queue.arm()
             }
         }
     }

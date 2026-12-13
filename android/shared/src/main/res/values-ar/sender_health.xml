@@ -1,0 +1,21 @@
+<resources>
+    <string name="contact_photo_choose">اختيار صورة</string>
+    <string name="contact_photo_remove">إزالة الصورة</string>
+    <string name="contact_photo_error">تعذّرت قراءة الصورة. جرّب صورة أخرى.</string>
+    <string name="health_channel">تنبيهات المرسل</string>
+    <string name="health_low">بطارية المرسل عند %1$d%%.</string>
+    <string name="health_lost">انقطع اتصال المرسل منذ دقيقتين. تحقّق من البلوتوث والمسافة بين الهاتفين.</string>
+    <string name="guide_device">%1$s · Android %2$s</string>
+    <string name="guide_notifications">اسمح بالإشعارات لرؤية حالة الاتصال عند قفل الشاشة.</string>
+    <string name="guide_calls">للمكالمات، فعّل التنبيهات والتحكم بالمكالمات أعلاه. تخطّ ذلك للرسائل فقط.</string>
+    <string name="guide_ready">أذونات المكالمات وإعدادات الخلفية جاهزة.</string>
+    <string name="guide_samsung">على Samsung، افتح البطارية في معلومات التطبيق واختر غير مقيّد إن أمكن واستبعد EZcall من التطبيقات في وضع السكون.</string>
+    <string name="guide_huawei">افتح تشغيل التطبيقات في إعدادات البطارية واسمح بالتشغيل التلقائي والعمل في الخلفية لتطبيق EZcall.</string>
+    <string name="guide_background">تحقّق من استخدام البطارية واسمح بالعمل في الخلفية والتشغيل التلقائي إن أمكن.</string>
+    <string name="contact_photo_sharing">يشمل صورًا صغيرة لجهات الاتصال. لتعديلها فعّل تعديل جهات الاتصال.</string>
+    <string name="guide_normal">اترك الصوت على تلقائي. يستخدم هذا الإصدار مسار المكالمات العادي. اختبر الاتجاهين في مكالمة حقيقية.</string>
+    <string name="guide_live_check">يفحص الهاتف الصوت أثناء المكالمة. أكمل الإعداد وأجرِ مكالمة اختبارية قبل تقييم النتيجة.</string>
+    <string name="guide_two_way">أبقِ المكالمة مفتوحة أثناء فحص الاتجاهين. إذا لم يسمعك الطرف الآخر فانتظر اكتمال الاختبار التالي.</string>
+    <string name="guide_a17">قرّب المستقبل في الاختبار الأول. بعد الاتصال أجرِ مكالمة وشاشة المرسل مطفأة للتحقّق من استقرار البلوتوث.</string>
+    <string name="guide_sync">قد تتوقف المزامنة مؤقتًا أثناء المكالمة في هذا الإصدار. تأكد من استئنافها بعد الاختبار.</string>
+</resources>

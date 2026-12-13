@@ -1,0 +1,21 @@
+<resources>
+    <string name="contact_photo_choose">Fotoğraf seç</string>
+    <string name="contact_photo_remove">Fotoğrafı kaldır</string>
+    <string name="contact_photo_error">Fotoğraf okunamadı. Başka bir fotoğraf deneyin.</string>
+    <string name="health_channel">Gönderici uyarıları</string>
+    <string name="health_low">Gönderici pil düzeyi %1$d%%.</string>
+    <string name="health_lost">Gönderici iki dakikadır bağlı değil. Bluetooth’u ve telefonlar arasındaki mesafeyi kontrol edin.</string>
+    <string name="guide_device">%1$s · Android %2$s</string>
+    <string name="guide_notifications">Kilit ekranında bağlantı durumunu görmek için bildirimlere izin verin.</string>
+    <string name="guide_calls">Aramalar için yukarıdaki arama uyarılarını ve kontrollerini açın. Yalnızca mesajlar için bu adımı atlayabilirsiniz.</string>
+    <string name="guide_ready">Arama izinleri ve arka plan ayarları hazır.</string>
+    <string name="guide_samsung">Samsung’da uygulama bilgilerinden Pil’i açın. Varsa Kısıtlanmamış seçeneğini seçin ve EZcall’u uyuyan uygulamalardan çıkarın.</string>
+    <string name="guide_huawei">Pil ayarlarında uygulama başlatmayı kontrol edin. EZcall için otomatik başlatmaya ve arka planda çalışmaya izin verin.</string>
+    <string name="guide_background">Pil kullanımını kontrol edin. Mümkünse arka planda çalışmaya ve otomatik başlatmaya izin verin.</string>
+    <string name="contact_photo_sharing">Küçük kişi fotoğraflarını içerir. Fotoğrafları düzenlemek için kişi düzenlemeyi açın.</string>
+    <string name="guide_normal">Sesi Otomatik ayarında tutun. Bu sürüm normal arama yolunu kullanır. Gerçek bir aramada iki yönü de deneyin.</string>
+    <string name="guide_live_check">Bu telefon sesi arama sırasında kontrol eder. Sonucu değerlendirmeden önce kurulumu bitirin ve deneme araması yapın.</string>
+    <string name="guide_two_way">İki yön de kontrol edilirken aramayı sürdürün. Karşı taraf sizi duymuyorsa bir sonraki ses testinin bitmesini bekleyin.</string>
+    <string name="guide_a17">İlk testte alıcıyı yakında tutun. Bağlandıktan sonra Bluetooth kararlılığını kontrol etmek için gönderici ekranı kapalıyken arama yapın.</string>
+    <string name="guide_sync">Bu sürümde eşitleme arama sırasında duraklayabilir. Testten sonra devam ettiğini doğrulayın.</string>
+</resources>

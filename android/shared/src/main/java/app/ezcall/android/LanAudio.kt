@@ -47,6 +47,7 @@ internal class LanAudio private constructor(
     @Volatile private var route: Route? = null
     @Volatile var offer = initialOffer ?: LanAudioOffer(0, emptyList())
         private set
+    @Volatile private var receivedProof = false
     private val challenges = LinkedHashMap<Peer, Challenge>()
     private var echo = 0L
     private var firstProbe = 0L
@@ -60,6 +61,14 @@ internal class LanAudio private constructor(
         if (!offer.acceptsRefresh(next)) return
         offer = next
         runCatching { selector.wakeup() }
+    }
+
+    fun probePhase() = when {
+        closed -> "closed"
+        ready() -> "ready"
+        activeRoute(SystemClock.elapsedRealtime()) != null -> "stabilizing"
+        receivedProof -> "no_current_round_trip"
+        else -> "no_authenticated_probe"
     }
 
     fun ready(): Boolean = !closed && mediaRoute(SystemClock.elapsedRealtime()) != null
@@ -220,6 +229,7 @@ internal class LanAudio private constructor(
         if (bytes.firstOrNull() == LanAudioProof.TYPE) {
             if (activeRoute(now)?.let { it.peer != peer } == true) return
             val ping = proof.read(bytes) ?: return
+            receivedProof = true
             if (sender) {
                 val previous = challenges.remove(peer)?.takeIf { LanAudioProof.fresh(it.last, now) }
                 if (previous != null && ping.echo in previous.first..previous.last && LanAudioProof.fresh(ping.echo, now)) {
@@ -303,6 +313,7 @@ internal class LanAudio private constructor(
     }
 
     companion object {
+        const val DIAL_PREPARE_CAPABILITY = "lan_audio_dial"
         const val PREPARE_CAPABILITY = "lan_audio_prepare"
         const val PREPARE_MESSAGE = "audio_prepare"
         const val PREPARED_FIELD = "lan_prepared"

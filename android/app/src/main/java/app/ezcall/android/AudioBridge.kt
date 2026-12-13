@@ -14,7 +14,7 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 49
+    const val VERSION = 50
     const val HANDSET_ISOLATION_FAILED = "Android couldn't keep audio off the sending phone."
     const val TELEPHONY_AUDIO_UNAVAILABLE = "Android doesn't expose the call audio route on this phone."
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
@@ -69,6 +69,12 @@ internal object AudioBridge {
     private const val CLIENT_LABEL = "xcall-audio/v1/client"
     private const val MAX_PAYLOAD = 8_192
     private const val DTMF_TONE_SAMPLES = FRAME_SAMPLES * 8
+
+    fun quietCallPlayback(muted: Boolean, volume: Int, minimum: Int) =
+        muted || volume == 0 || (minimum >= 0 && volume == minimum)
+
+    fun restoreCallVolume(saved: Int, current: Int, minimum: Int) =
+        saved.takeIf { current == minimum && saved > minimum }
 
     fun stopRestoresHandset(payload: ByteArray): Boolean {
         val restore = payload.singleOrNull() == RESTORE_HANDSET

@@ -203,6 +203,34 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var featureStatus: TextView
     private lateinit var adapter: Rows
     private val pairing by lazy { ViewModelProvider(this)[Pairing::class.java] }
+    private var photoResult: ((String?) -> Unit)? = null
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val callback = photoResult
+        photoResult = null
+        if (uri != null && callback != null) {
+            Thread {
+                val encoded = runCatching {
+                    val source = android.graphics.ImageDecoder.createSource(contentResolver, uri)
+                    val bitmap = android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        val size = info.size
+                        require(size.width > 0 && size.height > 0)
+                        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                        decoder.setTargetSampleSize((maxOf(size.width, size.height) / 512).coerceAtLeast(1))
+                    }
+                    app.ezcall.android.ContactPhoto.jpeg(bitmap)?.let {
+                        android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)
+                    }
+                }.getOrNull()
+                runOnUiThread { if (!isDestroyed) callback(encoded) }
+            }.start()
+        }
+    }
+
+    internal fun choosePhoto(result: (String?) -> Unit) {
+        photoResult = result
+        photoPicker.launch("image/*")
+    }
+
     private val scanner = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         when (result.resultCode) {
             RESULT_OK -> receiveQr(result.data?.getByteArrayExtra(PairingScannerActivity.CREDENTIAL))
@@ -244,6 +272,20 @@ open class ReceiverActivity : AppCompatActivity() {
     private var renderedTab: Destination? = null
     private var callPanelContents: List<Any?>? = null
     private lateinit var callScreen: LinearLayout
+    private lateinit var syncStatus: LinearLayout
+    private lateinit var syncStatusText: TextView
+    private lateinit var syncRetry: MaterialButton
+    /** The call this incoming-call screen last showed, kept to explain why it closes. */
+    private var shownIncomingCall: ReceivedCall? = null
+    private var callEndShown = false
+    private val closeEndedCall = Runnable { if (!isFinishing) finishAndRemoveTask() }
+    private var keyguardRegistered = false
+    private val keyguardChanges = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            // Unlocking or locking changes what the incoming-call screen may show.
+            render()
+        }
+    }
     private val floatDashboardAction get() = resources.configuration.fontScale < 1.3f
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -519,6 +561,22 @@ open class ReceiverActivity : AppCompatActivity() {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         header.addView(featureStatus, fullWidth(bottom = 8))
+        syncStatusText = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        syncRetry = MaterialButton(this@ReceiverActivity, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            setText(R.string.r_sync_retry)
+            isAllCaps = false
+            minimumHeight = dp(48)
+            setOnClickListener { ReceiverService.current?.sync() }
+        }
+        syncStatus = row().apply {
+            minimumHeight = dp(48)
+            addView(syncStatusText, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(syncRetry, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            visibility = View.GONE
+        }
+        header.addView(syncStatus, fullWidth(bottom = 8))
         contactTools = directoryTools(R.string.r_contact_search, contactQuery, { contactQuery = it }) {
             contactAll = directoryChip(R.string.r_contact_all) { favoriteContactsOnly = false; updateDirectoryFilters() }
             contactFavorites = directoryChip(R.string.r_contact_favorites) { favoriteContactsOnly = true; updateDirectoryFilters() }
@@ -749,12 +807,26 @@ open class ReceiverActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         state.listeners.add(::render)
+        if (this is IncomingCallActivity && !keyguardRegistered) {
+            val filter = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+            }
+            keyguardRegistered = runCatching {
+                androidx.core.content.ContextCompat.registerReceiver(this, keyguardChanges, filter,
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+            }.isSuccess
+        }
         render()
     }
 
     override fun onResume() {
         super.onResume()
-        if (this is IncomingCallActivity) return
+        if (this is IncomingCallActivity) {
+            render()
+            return
+        }
         if (pairing.hasPending) {
             beginPairing()
         } else if (pairKey.exists() && ReceiverService.current == null && ReceiverBluetooth.canScan(this)) {
@@ -783,6 +855,10 @@ open class ReceiverActivity : AppCompatActivity() {
 
     override fun onStop() {
         state.listeners.remove(::render)
+        if (keyguardRegistered) {
+            runCatching { unregisterReceiver(keyguardChanges) }
+            keyguardRegistered = false
+        }
         super.onStop()
     }
 
@@ -858,8 +934,17 @@ open class ReceiverActivity : AppCompatActivity() {
             val id = intent.identifier
             val call = state.call(id)
             if (state.paired && id != null && (call != null || ReceiverService.current?.isDialing(id) == true)) {
+                if (callEndShown) {
+                    callEndShown = false
+                    callScreen.removeCallbacks(closeEndedCall)
+                    callPanelContents = null
+                }
+                if (call != null) shownIncomingCall = call
                 renderCall()
-            } else finishAndRemoveTask()
+            } else {
+                val last = shownIncomingCall
+                if (state.paired && last != null && last.id == id) showCallEnded(last) else finishAndRemoveTask()
+            }
             return
         }
         val paired = state.paired || pairKey.exists()
@@ -955,6 +1040,7 @@ open class ReceiverActivity : AppCompatActivity() {
         updateListPadding()
         featureStatus.isVisible = createAction.isVisible && reason != 0
         if (featureStatus.isVisible) featureStatus.updateText(getString(reason))
+        renderSyncStatus()
         emptyDetail.updateText(getString(when {
             activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly) ->
                 R.string.r_contact_no_matches_detail
@@ -968,6 +1054,23 @@ open class ReceiverActivity : AppCompatActivity() {
         listAttempts = state.attempts
         renderedTab = activeTab
         renderRows()
+    }
+
+    private fun renderSyncStatus() {
+        val directory = activeTab == Destination.MESSAGES || activeTab == Destination.CONTACTS
+        val failed = state.syncFailed && state.connected && !state.syncing
+        val last = state.lastSyncedAt
+        val text = when {
+            failed -> getString(R.string.r_sync_failed_short)
+            last != null && !state.syncing -> getString(R.string.r_sync_last, DateUtils.getRelativeTimeSpanString(last,
+                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE))
+            else -> ""
+        }
+        syncStatus.visibility = visible(directory && text.isNotEmpty())
+        syncStatusText.updateText(text)
+        syncStatusText.setTextColor(color(if (failed) androidx.appcompat.R.attr.colorError else MaterialR.attr.colorOnSurfaceVariant))
+        syncRetry.visibility = visible(failed)
+        syncRetry.isEnabled = failed && ReceiverService.current != null
     }
 
     private fun renderPairing() {
@@ -1186,6 +1289,44 @@ open class ReceiverActivity : AppCompatActivity() {
         })
     }
 
+    /** Briefly explains why the incoming-call screen is closing instead of letting it vanish. */
+    private fun showCallEnded(last: ReceivedCall) {
+        if (callEndShown) return
+        callEndShown = true
+        val handledElsewhere = state.callError?.let { it.first == last.id && it.second == "This call is being handled on another device." } == true
+        val answeredElsewhere = handledElsewhere || last.state == "ringing" && (last.controlOffered == false ||
+            state.data.calls.firstOrNull { it.id == last.id }?.kind == CallKind.INCOMING)
+        val title = getString(if (answeredElsewhere) R.string.r_call_answered_elsewhere else R.string.r_call_screen_ended)
+        callPanelContents = null
+        callFooter.visibility = View.GONE
+        toolbar.visibility = View.GONE
+        callScreen.setBackgroundColor(getColor(R.color.receiver_call_surface))
+        callPanel.setCardBackgroundColor(getColor(R.color.receiver_call_surface))
+        callPanel.visibility = View.VISIBLE
+        callPanel.removeAllViews()
+        ViewCompat.setAccessibilityPaneTitle(callScreen, title)
+        val name = intent.getStringExtra("name") ?: state.data.name(last.address, getString(R.string.r_unknown))
+        callPanel.addView(column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPaddingRelative(dp(24), dp(96), dp(24), dp(24))
+            addView(badge(if (answeredElsewhere) R.drawable.ic_call else R.drawable.receiver_end,
+                MaterialR.attr.colorSurfaceContainerHigh, MaterialR.attr.colorOnSurface),
+                LinearLayout.LayoutParams(dp(64), dp(64)))
+            addView(heading(title, R.style.TextAppearance_ezcall_HeadlineSmall).apply {
+                gravity = Gravity.CENTER
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, fullWidth(top = 16))
+            if (last.address.isNotBlank() || name.isNotBlank()) {
+                addView(label(if (name == last.address) receiverNumberDisplay(name) else name,
+                    R.style.TextAppearance_ezcall_BodyLarge, MaterialR.attr.colorOnSurfaceVariant).apply {
+                    gravity = Gravity.CENTER
+                }, fullWidth(top = 8))
+            }
+        })
+        callScreen.removeCallbacks(closeEndedCall)
+        callScreen.postDelayed(closeEndedCall, 1_500)
+    }
+
     private fun canOperate(call: ReceivedCall) = call.control?.owned != false || call.state == "ringing"
 
     private fun callStatus(call: ReceivedCall) = when {
@@ -1289,7 +1430,15 @@ open class ReceiverActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPaddingRelative(dp(20), dp(20), dp(20), dp(20))
             val known = name.isNotBlank() && name != call.address && call.address.isNotBlank()
-            val avatar = if (known) {
+            val photo = app.ezcall.android.ContactPhoto.decode(state.data.photo(call.address))
+            val avatar = if (photo != null) {
+                android.widget.ImageView(this@ReceiverActivity).apply {
+                    background = rounded(color(MaterialR.attr.colorSurface), 32)
+                    clipToOutline = true
+                    setImageBitmap(photo)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+            } else if (known) {
                 label(initials(name).take(1), R.style.TextAppearance_ezcall_HeadlineMedium, ink).apply {
                     gravity = Gravity.CENTER
                     background = rounded(color(MaterialR.attr.colorSurface), 28)
@@ -1586,7 +1735,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 val letter = contact.name.trim().firstOrNull()?.takeIf(Char::isLetter)?.toString()?.uppercase(locale) ?: "#"
                 Row(contactTitle(contact), contact.numbers.firstOrNull()?.let(::receiverNumberDisplay).orEmpty(), "",
                     R.drawable.ic_contacts, day = if (favorite) getString(R.string.r_contact_favorites) else letter,
-                    avatar = contact.name) { contactActions(contact) }
+                    avatar = contact.name, photo = contact.photo) { contactActions(contact) }
             }.toList()
     }
 
@@ -1639,6 +1788,7 @@ open class ReceiverActivity : AppCompatActivity() {
             setPaddingRelative(dp(24), dp(8), dp(24), dp(24))
             addView(heading(getString(R.string.ez_settings), R.style.TextAppearance_ezcall_HeadlineLarge), fullWidth(bottom = 12))
             addView(column().apply {
+                addView(settingsHeading(R.string.ez_section_connection), fullWidth(bottom = 6))
                 settingsConnectionCard = card(16).apply {
                     setCardBackgroundColor(color(MaterialR.attr.colorPrimaryContainer))
                     addView(column().apply {
@@ -1663,19 +1813,15 @@ open class ReceiverActivity : AppCompatActivity() {
                     })
                 }
                 addView(settingsConnectionCard, fullWidth(bottom = 14))
-                addView(settingsHeading(R.string.r_settings_connection), fullWidth())
-                addView(settingsGroup {
-                    syncSetting = SettingRow(R.drawable.receiver_sync, getString(R.string.r_sync), opensPage = true) {
-                        ReceiverService.current?.sync()
-                    }.apply { updateDetail(getString(R.string.r_sync_detail)) }
-                    addView(syncSetting)
-                    testSetting = SettingRow(R.drawable.receiver_check, getString(R.string.r_test)) { testConnection() }
-                    addView(testSetting)
-                }, fullWidth(top = 6, bottom = 18))
             })
 
             pairedSettings = column().apply {
-                addView(settingsHeading(R.string.r_sender_phone), fullWidth())
+                addView(settingsHeading(R.string.ez_section_notifications), fullWidth())
+                addView(settingsGroup {
+                    addView(SettingRow(R.drawable.ic_notifications, getString(R.string.r_calls_and_alerts),
+                        opensPage = true, click = ::showAlerts).apply { updateDetail(getString(R.string.r_calls_and_alerts_detail)) })
+                }, fullWidth(top = 6, bottom = 18))
+                addView(settingsHeading(R.string.ez_tools_title), fullWidth())
                 addView(settingsGroup {
                     senderBattery = SettingRow(R.drawable.ic_battery, getString(R.string.r_sender_battery), click = null)
                     addView(senderBattery)
@@ -1721,15 +1867,13 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
                 addView(networkNote, fullWidth(top = 8))
 
-                addView(settingsHeading(R.string.r_calling_settings), fullWidth(top = 18))
-                addView(settingsGroup {
-                    addView(SettingRow(R.drawable.ic_notifications, getString(R.string.r_calls_and_alerts),
-                        opensPage = true, click = ::showAlerts).apply { updateDetail(getString(R.string.r_calls_and_alerts_detail)) })
-                }, fullWidth(top = 6, bottom = 18))
             }
-            addView(pairedSettings)
-            addView(settingsHeading(R.string.r_permissions), fullWidth())
+            addView(settingsHeading(R.string.ez_section_sharing), fullWidth())
             addView(settingsGroup {
+                syncSetting = SettingRow(R.drawable.receiver_sync, getString(R.string.r_sync), opensPage = true) {
+                    ReceiverService.current?.sync()
+                }.apply { updateDetail(getString(R.string.r_sync_detail)) }
+                addView(syncSetting)
                 addView(SettingRow(R.drawable.ic_contacts, getString(R.string.r_import_device_contacts),
                     opensPage = true, click = ::importDeviceContacts))
                 addView(SettingRow(R.drawable.ic_sms, getString(R.string.r_sms_autofill),
@@ -1737,7 +1881,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     updateDetail(getString(R.string.r_sms_autofill_detail))
                 })
             }, fullWidth(top = 6, bottom = 18))
-            addView(settingsHeading(R.string.r_app_settings), fullWidth())
+            addView(pairedSettings, fullWidth(bottom = 18))
+            addView(settingsHeading(R.string.ez_section_advanced), fullWidth())
             addView(settingsGroup {
                 addView(SettingRow(R.drawable.ic_language, getString(R.string.ez_language), opensPage = true) {
                     showEzcallLanguage(getString(R.string.ez_language))
@@ -1750,13 +1895,21 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
+            }, fullWidth(top = 6, bottom = 18))
+            addView(settingsHeading(R.string.ez_section_troubleshooting), fullWidth())
+            addView(settingsGroup {
+                testSetting = SettingRow(R.drawable.receiver_check, getString(R.string.r_test)) { testConnection() }
+                addView(testSetting)
+                addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
+                    opensPage = true, click = ::shareCallAudioReport))
+            }, fullWidth(top = 6, bottom = 18))
+            addView(settingsHeading(R.string.ez_section_about), fullWidth())
+            addView(settingsGroup {
                 if (!BuildConfig.PLAY_DISTRIBUTION) {
                     addView(SettingRow(R.drawable.receiver_sync, getString(R.string.ez_update_check), opensPage = true) {
                         appUpdates.check()
                     }.apply { updateDetail(getString(R.string.ez_update_detail)) })
                 }
-                addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
-                    opensPage = true, click = ::shareCallAudioReport))
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,
                     click = ::openSupport).apply { updateDetail(getString(R.string.ez_support_optional)) })
             }, fullWidth(top = 6))
@@ -2249,7 +2402,13 @@ open class ReceiverActivity : AppCompatActivity() {
             addView(FrameLayout(this@ReceiverActivity).apply {
                 background = rounded(color(MaterialR.attr.colorPrimaryContainer), 48)
                 val letters = initials(contact.name)
-                if (letters.isEmpty()) addView(smallIcon(R.drawable.ic_contacts, color(MaterialR.attr.colorOnPrimaryContainer)),
+                val picture = app.ezcall.android.ContactPhoto.decode(contact.photo)
+                clipToOutline = true
+                if (picture != null) addView(android.widget.ImageView(context).apply {
+                    setImageBitmap(picture)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(-1, -1))
+                else if (letters.isEmpty()) addView(smallIcon(R.drawable.ic_contacts, color(MaterialR.attr.colorOnPrimaryContainer)),
                     FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
                 else addView(label(letters, R.style.TextAppearance_ezcall_HeadlineMedium, MaterialR.attr.colorOnPrimaryContainer)
                     .apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
@@ -2868,7 +3027,7 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private data class Row(val title: String, val subtitle: String, val time: String, val image: Int,
-        val day: String? = null, val avatar: String? = null, val unread: Boolean = false,
+        val day: String? = null, val avatar: String? = null, val photo: String? = null, val unread: Boolean = false,
         val pinned: Boolean = false, val selected: Boolean = false,
         val longPress: (() -> Unit)? = null, val open: () -> Unit)
 
@@ -2894,8 +3053,13 @@ open class ReceiverActivity : AppCompatActivity() {
         private val accent = MaterialR.attr.colorOnPrimaryContainer
         private val symbol = smallIcon(R.drawable.ic_call, color(accent))
         private val monogram = label("", R.style.TextAppearance_ezcall_LabelLarge, accent).apply { gravity = Gravity.CENTER }
+        private val picture = android.widget.ImageView(this@ReceiverActivity).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        }
         private val portrait = FrameLayout(this@ReceiverActivity).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            clipToOutline = true
+            addView(picture, FrameLayout.LayoutParams(-1, -1))
             addView(symbol, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             addView(monogram, FrameLayout.LayoutParams(-1, -1))
         }
@@ -2954,8 +3118,11 @@ open class ReceiverActivity : AppCompatActivity() {
                 else MaterialR.attr.colorSecondaryContainer
             portrait.background = rounded(color(if (directory) avatarColor else MaterialR.attr.colorPrimaryContainer), 24)
             symbol.setImageResource(if (entry.selected) R.drawable.receiver_check else entry.image)
-            symbol.isVisible = letters.isEmpty() || entry.selected
-            monogram.isVisible = !symbol.isVisible
+            val photo = if (entry.selected) null else app.ezcall.android.ContactPhoto.decode(entry.photo)
+            picture.setImageBitmap(photo)
+            picture.isVisible = photo != null
+            symbol.isVisible = photo == null && (letters.isEmpty() || entry.selected)
+            monogram.isVisible = photo == null && !symbol.isVisible
             monogram.text = letters
             dateTitle.isVisible = first && entry.day != null
             dateTitle.text = entry.day.orEmpty()

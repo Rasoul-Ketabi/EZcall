@@ -102,9 +102,29 @@ private fun Context.canFill(otp: RelayOtp, target: OtpTarget): Boolean {
     return state?.hostToStateMap?.get(domain) == DomainVerificationUserState.DOMAIN_STATE_VERIFIED
 }
 
-private fun Context.relayInbox(): ReceiverData? {
-    if (!PairKey(this).exists()) return null
-    return if (ReceiverService.current == null) ReceiverVault(this).load() else ReceiverState.data
+/** The live inbox while the service runs; otherwise null and the caller reads the vault in the background. */
+private fun Context.liveInbox(): ReceiverData? =
+    if (ReceiverService.current != null && PairKey(this).exists()) ReceiverState.data else null
+
+/**
+ * Suggestions offered by the latest fill request, kept in memory so the authentication activity can
+ * resolve the chosen code without reading the vault on the main thread.
+ */
+internal object RecentOtpIndex {
+    @Volatile private var entries: List<OtpSuggestion> = emptyList()
+
+    fun remember(suggestions: List<OtpSuggestion>) {
+        entries = suggestions
+    }
+
+    fun find(source: String?, now: Long): RelayOtp? = entries.asSequence()
+        .filter { it.source == source }
+        .mapNotNull { relayOtp(it.message, now) }
+        .firstOrNull()
+
+    fun clear() {
+        entries = emptyList()
+    }
 }
 
 internal data class OtpSuggestion(val message: ReceivedSms, val otp: RelayOtp, val source: String)
@@ -126,6 +146,10 @@ private const val OTP_FOCUSED_ID = "app.ezcall.receiver.OTP_FOCUSED_ID"
 
 class ReceiverAutofillService : AutofillService() {
     private val handler = Handler(Looper.getMainLooper())
+    /** Data read from disk for the current request while the service is stopped. */
+    private var offlineInbox: ReceiverData? = null
+
+    private fun relayInbox(): ReceiverData? = liveInbox() ?: offlineInbox
     private var waiting: (() -> Unit)? = null
     private val endWait = Runnable { clearWait() }
 
@@ -138,9 +162,29 @@ class ReceiverAutofillService : AutofillService() {
             callback.onSuccess(null)
             return
         }
+        if (ReceiverService.current != null) {
+            offlineInbox = null
+            respond(request, signal, callback, target, focusedId)
+            return
+        }
+        // Read the vault off the main thread; the callback still answers this request exactly once.
+        ReceiverDiskIo.load(this) { data ->
+            if (signal.isCanceled) {
+                runCatching { callback.onSuccess(null) }
+                return@load
+            }
+            offlineInbox = data
+            runCatching { respond(request, signal, callback, target, focusedId) }
+                .onFailure { runCatching { callback.onSuccess(null) } }
+        }
+    }
+
+    private fun respond(request: FillRequest, signal: CancellationSignal, callback: FillCallback,
+                        target: OtpTarget, focusedId: AutofillId?) {
         val sender = if (Build.VERSION.SDK_INT >= 33) request.delayedFillIntentSender else null
         fun suggestions() = relayInbox()?.recentOtpSuggestions(System.currentTimeMillis())
             ?.filter { canFill(it.otp, target) }?.take(3)?.toList().orEmpty()
+                .also(RecentOtpIndex::remember)
         val matches = suggestions()
         if (sender == null) {
             callback.onSuccess(response(request, target, focusedId, matches, delayFill = false))
@@ -227,8 +271,16 @@ class ReceiverOtpFillActivity : Activity() {
         val structure = intent.getParcelableExtra<AssistStructure>(AutofillManager.EXTRA_ASSIST_STRUCTURE)
         val target = structure?.otpTarget(intent.getParcelableExtra<AutofillId>(OTP_FOCUSED_ID))
         val source = intent.getStringExtra(OTP_SOURCE)
-        val otp = relayInbox()?.recentOtpSuggestions(System.currentTimeMillis())
-            ?.firstOrNull { it.source == source }?.otp
+        val now = System.currentTimeMillis()
+        // Theme.NoDisplay must finish before onResume, so resolve from memory: the live inbox while the
+        // service runs, otherwise the suggestions the fill request just offered.
+        val otp = liveInbox()?.recentOtpSuggestions(now)?.firstOrNull { it.source == source }?.otp
+            ?: RecentOtpIndex.find(source, now).takeIf { ReceiverService.current == null }
+            // Only if the process restarted since the fill request: read the vault once as a last resort.
+            ?: if (ReceiverService.current == null && PairKey(this).exists()) {
+                runCatching { ReceiverVault(this).load(removeScratch = false) }.getOrNull()
+                    ?.recentOtpSuggestions(now)?.firstOrNull { it.source == source }?.otp
+            } else null
         if (target != null && otp != null && target.packageName == intent.getStringExtra(OTP_TARGET_APP) &&
             canFill(otp, target)) {
             val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {

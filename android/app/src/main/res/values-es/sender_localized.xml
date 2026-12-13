@@ -153,4 +153,5 @@
     <string name="s_connection_report_send_failed">No se pudo enviar el informe de conexión. Comprueba tu conexión a internet e inténtalo de nuevo.</string>
     <string name="s_receiver_rings_first">Silenciar el emisor cuando suene el receptor</string>
     <string name="s_receiver_rings_first_detail">El emisor sigue sonando hasta que EZcall confirma el aviso de llamada entrante en un teléfono receptor vinculado.</string>
+    <string name="s_connection_report_daily">Puedes enviar un informe de conexión cada 24 horas.</string>
 </resources>

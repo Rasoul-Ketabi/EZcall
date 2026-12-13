@@ -8,6 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BleSubscriptionTest {
+    @Test fun onlyValidatedA17FirmwareStartsWithEarlyIphoneLinkProtection() {
+        assertEquals(400L, SenderFirmware.profile("SM-A175F", "A175FXXU7DZJ7").initialIphoneLinkDelayMs)
+        assertEquals(6_000L, SenderFirmware.profile("SM-A175F", "other").initialIphoneLinkDelayMs)
+        assertEquals(6_000L, SenderFirmware.STANDARD.initialIphoneLinkDelayMs)
+    }
+
     @Test fun anOldSendCannotCompleteOrTimeOutTheNewLinksSend() {
         val slot = BleTransmitSlot<String>()
         val retired = slot.reserve("receiver")

@@ -1,0 +1,12 @@
+<resources>
+    <string name="ez_section_connection">Connessione</string>
+    <string name="ez_section_sharing">Condivisione</string>
+    <string name="ez_section_notifications">Notifiche</string>
+    <string name="ez_section_advanced">Avanzate</string>
+    <string name="ez_section_troubleshooting">Risoluzione dei problemi</string>
+    <string name="ez_section_about">Informazioni</string>
+    <string name="ez_section_recommended">Consigliato</string>
+    <string name="ez_section_alternatives">Altri metodi</string>
+    <string name="ez_section_tools">Rete e modalità silenziosa</string>
+    <string name="ez_section_test_audio">Prova audio chiamata</string>
+</resources>

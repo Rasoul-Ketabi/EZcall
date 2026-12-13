@@ -27,6 +27,13 @@ final class CallBridge: NSObject {
     private var takeoverActions = Set<UUID>()
 
     override init() {
+        provider = CXProvider(configuration: Self.makeConfiguration())
+        super.init()
+        provider.setDelegate(self, queue: nil)
+        controller.callObserver.setDelegate(self, queue: nil)
+    }
+
+    static func makeConfiguration() -> CXProviderConfiguration {
         let configuration = CXProviderConfiguration()
         configuration.supportsVideo = false
         configuration.maximumCallGroups = 2
@@ -34,10 +41,7 @@ final class CallBridge: NSObject {
         configuration.supportedHandleTypes = [.phoneNumber, .generic]
         configuration.includesCallsInRecents = true
         configuration.iconTemplateImageData = UIImage(named: "CallProviderIcon")?.pngData()
-        provider = CXProvider(configuration: configuration)
-        super.init()
-        provider.setDelegate(self, queue: nil)
-        controller.callObserver.setDelegate(self, queue: nil)
+        return configuration
     }
 
     var hasOngoingCall: Bool {
@@ -91,17 +95,18 @@ final class CallBridge: NSObject {
         }
     }
 
-    func reportPush(_ id: UUID, valid: Bool, completion: @escaping () -> Void) {
+    /// Presents an authenticated call wake-up until Android reports the call over Bluetooth.
+    func reportPush(_ id: UUID, completion: @escaping () -> Void) {
         let label = ezText("Incoming call on Android")
         let details = CXCallUpdate()
         details.remoteHandle = CXHandle(type: .generic, value: label)
         details.localizedCallerName = label
+        details.hasVideo = false
         let wasReported = entries[id] != nil
-        if valid, !wasReported { entries[id] = Entry(outgoing: false) }
+        if !wasReported { entries[id] = Entry(outgoing: false) }
         provider.reportNewIncomingCall(with: id, update: details) { [weak self] error in
             Task { @MainActor in
-                if !valid, error == nil { self?.provider.reportCall(with: id, endedAt: nil, reason: .failed) }
-                if valid, !wasReported {
+                if !wasReported {
                     if error == nil {
                         self?.entries[id]?.incomingPresented = true
                         self?.relay?.ringPresented(id)
@@ -109,6 +114,22 @@ final class CallBridge: NSObject {
                 }
                 completion()
             }
+        }
+    }
+
+    /// End mandatory reports immediately. CallKit controls any brief UI and Recents entry.
+    func reportEndedPush(_ id: UUID, reason: CXCallEndedReason, completion: @escaping () -> Void) {
+        let details = CXCallUpdate()
+        details.localizedCallerName = ezText("Incoming call on Android")
+        details.hasVideo = false
+        details.supportsHolding = false
+        details.supportsGrouping = false
+        details.supportsUngrouping = false
+        details.supportsDTMF = false
+        let provider = self.provider
+        provider.reportNewIncomingCall(with: id, update: details) { error in
+            if error == nil { provider.reportCall(with: id, endedAt: nil, reason: reason) }
+            Task { @MainActor in completion() }
         }
     }
 
@@ -302,7 +323,15 @@ extension CallBridge: @preconcurrency CXProviderDelegate {
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
         let id = action.callUUID
         if relay?.canEndRelayCall(id) == false {
-            action.fail()
+            // Android doesn't let this iPhone end calls, but a failed end action leaves a ringing call that can't
+            // be declined on the Lock Screen. Only the iPhone presentation ends; the call continues on Android.
+            if let entry = entries.removeValue(forKey: id) {
+                finishHold(id, with: nil)
+                finishAnswer(id)
+                relay?.endPresentationOnly(id, ringing: !entry.outgoing && !entry.answered && !entry.connected)
+                relay?.phoneCallEnded(id)
+            }
+            action.fulfill()
             return
         }
         if let entry = entries.removeValue(forKey: id) {

@@ -49,6 +49,23 @@ internal class MicrophoneInterruption {
     }
 }
 
+internal class AudioDeviceLost(message: String) : IllegalStateException(message)
+
+// A route switch may invalidate just one Android audio handle. Reopen it without replacing the call session.
+internal fun runAudioDevice(active: () -> Boolean, wait: () -> Unit, run: () -> Unit) {
+    var retries = 0
+    while (active()) {
+        try {
+            run()
+            return
+        } catch (error: AudioDeviceLost) {
+            if (!active()) return
+            if (retries++ >= 2) throw error
+            wait()
+        }
+    }
+}
+
 @SuppressLint("MissingPermission") // The service enables microphone capture only after a visible, granted request.
 internal class ReceiverAudio(
     private val routing: Future<*>,
@@ -67,15 +84,21 @@ internal class ReceiverAudio(
     val microphoneMute = MicrophoneMute()
 
     init {
-        thread(name = "ezcall-playback") { runCatching { play() }.onFailure { if (running) onError(it) } }
+        thread(name = "ezcall-playback") {
+            runCatching { runAudioDevice({ running }, { Thread.sleep(100) }, ::play) }
+                .onFailure { if (running) onError(it) }
+        }
     }
 
     fun startMicrophone(payloadLimit: Int, sendRaw: ((ByteArray, Long, MicrophoneMute.State) -> Boolean)?,
                         send: (ByteArray, Long, MicrophoneMute.State) -> Unit, onRecording: () -> Unit,
                         onInterrupted: () -> Unit, onError: (Throwable) -> Unit) {
         thread(name = "ezcall-microphone") {
-            runCatching { record(payloadLimit, sendRaw, send, onRecording, onInterrupted) }
-                .onFailure { if (running) onError(it) }
+            runCatching {
+                runAudioDevice({ running }, { Thread.sleep(100) }) {
+                    record(payloadLimit, sendRaw, send, onRecording, onInterrupted)
+                }
+            }.onFailure { if (running) onError(it) }
         }
     }
 
@@ -210,9 +233,10 @@ internal class ReceiverAudio(
                 val writeDeadline = SystemClock.elapsedRealtime() + PcmCaptureClock.MAX_DELAY_MS
                 while (running && offset < pcm.size) {
                     val count = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
+                    if (count == AudioTrack.ERROR_DEAD_OBJECT) throw AudioDeviceLost("Playback route disconnected")
                     check(count >= 0) { "Call playback write failed ($count)" }
                     if (count == 0) {
-                        check(SystemClock.elapsedRealtime() < writeDeadline) { "Call playback stopped accepting audio" }
+                        if (SystemClock.elapsedRealtime() >= writeDeadline) throw AudioDeviceLost("Playback route stalled")
                         Thread.sleep(3)
                     }
                     offset += count
@@ -291,6 +315,7 @@ internal class ReceiverAudio(
                     }
                     val length = source.read(buffer, filled, buffer.size - filled, AudioRecord.READ_BLOCKING)
                     if (length <= 0) onTestDetail?.invoke("AudioRecord read failed: code=$length")
+                    if (length == AudioRecord.ERROR_DEAD_OBJECT) throw AudioDeviceLost("Microphone route disconnected")
                     check(length > 0) { "Microphone read failed ($length)" }
                     filled += length
                     if (!running || filled != buffer.size) continue

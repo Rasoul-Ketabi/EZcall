@@ -53,8 +53,8 @@ internal class PairedReceivers(context: Context) {
         }.sortedBy { it.id }
     }
 
-    fun credentials(): List<Pair<Record, ByteArray>> =
-        records().filterNot { it.paused }.mapNotNull { record ->
+    fun credentials(snapshot: List<Record>): List<Pair<Record, ByteArray>> =
+        snapshot.filterNot { it.paused }.mapNotNull { record ->
             runCatching { keys.decrypt(record.encrypted) }.getOrNull()?.let { record to it }
         }
 

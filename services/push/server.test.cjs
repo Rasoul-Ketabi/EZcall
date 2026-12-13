@@ -1,33 +1,46 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const {createHash, randomBytes, randomUUID} = require('node:crypto');
+const {createHash, generateKeyPairSync, randomBytes, randomUUID} = require('node:crypto');
 const {once} = require('node:events');
+const http = require('node:http');
+const http2 = require('node:http2');
 const {DatabaseSync} = require('node:sqlite');
 const {test} = require('node:test');
-const {pushServer} = require('./server.cjs');
+const {apnsSender, pushServer} = require('./server.cjs');
+const {networkKey} = require('./limits.cjs');
 
-async function fixture(t, deliver, database = new DatabaseSync(':memory:'), auth = randomBytes(32).toString('hex'), reportReadToken) {
+const hex = () => randomBytes(32).toString('hex');
+
+async function fixture(t, deliver, database = new DatabaseSync(':memory:'), auth = hex(), reportReadToken, options = {}) {
     const now = 1_800_000_000_000;
     let time = now;
     const readKeyHash = reportReadToken && createHash('sha256').update(reportReadToken).digest('hex');
-    const server = pushServer(database, deliver, () => time, readKeyHash);
+    const server = pushServer(database, deliver, () => time, readKeyHash,
+        {...options, reports: {perMinute: 1000, perDay: 1000, ...options.reports}});
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     t.after(async () => {
+        server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
         database.close();
     });
-    const request = (path, options) => fetch(`http://127.0.0.1:${server.address().port}${path}`, options);
-    const post = async (path, body, bearer = auth) => (await request(path, {
-        method: 'POST', headers: {authorization: `Bearer ${bearer}`}, body: JSON.stringify(body),
-    })).status;
+    const port = server.address().port;
+    const request = (path, options) => fetch(`http://127.0.0.1:${port}${path}`, options);
+    const from = address => (address ? {'x-forwarded-for': address} : {});
+    const send = (path, body, bearer = auth, address) => request(path, {
+        method: 'POST', headers: {authorization: `Bearer ${bearer}`, ...from(address)}, body: JSON.stringify(body),
+    });
+    const post = async (...args) => (await send(...args)).status;
     return {
-        register: (token, revoke = false, bearer) => post('/v1/device', {token, revoke}, bearer),
-        ring: (call = randomUUID()) => post('/v1/ring', {call, at: now, proof: 'a'.repeat(64)}),
+        register: (token, revoke = false, bearer, address, environment) =>
+            post('/v1/device', {token, revoke, ...(environment ? {environment} : {})}, bearer, address),
+        ring: (call = randomUUID(), bearer, at = time) => post('/v1/ring', {call, at, proof: 'a'.repeat(64)}, bearer),
+        send,
         request,
+        port,
         advance: ms => { time += ms; },
-        token: randomBytes(32).toString('hex'),
+        token: hex(),
         now,
     };
 }
@@ -97,7 +110,7 @@ test('stores both observations of a connection attempt and bounded audio and dis
     const token = randomBytes(32).toString('hex');
     const client = await fixture(t, () => assert.fail('Unexpected call delivery'), undefined, undefined, token);
     const send = async report => (await client.request('/v1/reports', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(report),
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ezcall-Report-ID': randomUUID()}, body: JSON.stringify(report),
     })).status;
     const attemptId = randomUUID();
     const initiator = {schema: 2, test: {role: 'sender', model: 'Sender', os: '17', firmware: 'test-build', app_build: '66'},
@@ -160,7 +173,7 @@ test('one Sender upload links Pong delivery and directional audio evidence to bo
     const audio = randomUUID();
     const receiverOnly = randomUUID();
     const send = async report => (await client.request('/v1/reports', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(report),
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ezcall-Report-ID': randomUUID()}, body: JSON.stringify(report),
     })).status;
     const attempt = {attempt_id: ping, observation: 'initiator', stage: 'round_trip', elapsed_ms: 6000,
         error: 'timeout', milestones: ['round_trip'], timeline: [{step: 'ping_sent', elapsed_ms: 0}]};
@@ -195,7 +208,7 @@ test('iPhone bug reports contain only bounded technical events and read back by 
     const token = randomBytes(32).toString('hex');
     const client = await fixture(t, () => assert.fail('Unexpected call delivery'), undefined, undefined, token);
     const send = async report => (await client.request('/v1/reports', {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(report),
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ezcall-Report-ID': randomUUID()}, body: JSON.stringify(report),
     })).status;
     const read = query => client.request(`/v1/reports?${query}`, {headers: {Authorization: `Bearer ${token}`}});
     const drop = {code: 'ble_disconnected', at_ms: client.now, status: 6, during_call: true, system_reconnecting: true};
@@ -279,15 +292,326 @@ test('concurrent rings are deduplicated and a late APNs rejection preserves fres
     assert.equal(await client.ring(), 404);
 });
 
-test('pre-migration call rows never imply delivery', async t => {
+test('pre-migration call rows never imply delivery and are attempted again', async t => {
     const db = new DatabaseSync(':memory:');
     db.exec(`CREATE TABLE routes (id TEXT PRIMARY KEY, token TEXT NOT NULL, expires INTEGER NOT NULL);
         CREATE TABLE calls (route TEXT NOT NULL, id TEXT NOT NULL, sent INTEGER NOT NULL, PRIMARY KEY (route, id));`);
-    const auth = randomBytes(32).toString('hex');
+    const auth = hex();
     const route = createHash('sha256').update(auth).digest('hex');
-    const client = await fixture(t, () => assert.fail('Unexpected call delivery'), db, auth);
+    let sends = 0;
+    const client = await fixture(t, async () => { sends++; return {status: 500}; }, db, auth);
     const id = randomUUID();
     db.prepare('INSERT INTO calls (route, id, sent) VALUES (?, ?, ?)').run(route, id, client.now);
     assert.equal(await client.register(client.token), 204);
     assert.equal(await client.ring(id), 502);
+    assert.equal(sends, 1);
+    const columns = db.prepare('PRAGMA table_info(routes)').all().map(column => column.name);
+    for (const column of ['generation', 'delivered_at', 'environment', 'origin']) assert.ok(columns.includes(column));
+});
+
+
+test('a full route table evicts the oldest never-reached route and keeps reached routes', async t => {
+    const sends = [];
+    const client = await fixture(t, async token => { sends.push(token); return {status: 200}; }, undefined, undefined,
+        undefined, {maxRoutes: 3, trustProxy: 1});
+    const [reached, oldest, newer, latest] = [hex(), hex(), hex(), hex()];
+    const tokens = [hex(), hex(), hex(), hex()];
+    assert.equal(await client.register(tokens[0], false, reached, '198.51.100.1'), 204);
+    assert.equal(await client.ring(randomUUID(), reached), 204);
+    client.advance(1000);
+    assert.equal(await client.register(tokens[1], false, oldest, '198.51.100.2'), 204);
+    client.advance(1000);
+    assert.equal(await client.register(tokens[2], false, newer, '198.51.100.3'), 204);
+    client.advance(1000);
+    // A new registration must not displace a fresh route.
+    assert.equal(await client.register(tokens[3], false, latest, '198.51.100.4'), 503);
+    client.advance(86_400_000);
+    // The reached route is older than every other route but stays.
+    assert.equal(await client.register(tokens[3], false, latest, '198.51.100.4'), 204);
+    assert.equal(await client.ring(randomUUID(), oldest), 404);
+    for (const bearer of [reached, newer, latest]) assert.equal(await client.ring(randomUUID(), bearer), 204);
+    // Renewing an existing route never needs a free slot.
+    assert.equal(await client.register(tokens[0], false, reached, '198.51.100.1'), 204);
+});
+
+test('registrations are limited per client network and route count', async t => {
+    const client = await fixture(t, async () => ({status: 200}), undefined, undefined, undefined,
+        {trustProxy: 1, registrationBurst: 4, registrationsPerMinute: 1, routesPerClient: 3});
+    // Only the hop appended by the trusted proxy counts; a client-supplied X-Forwarded-For entry is ignored.
+    const spoofed = address => `203.0.113.${Math.floor(Math.random() * 250)}, ${address}`;
+    for (let index = 0; index < 3; index++) {
+        assert.equal(await client.register(hex(), false, hex(), spoofed('192.0.2.10')), 204);
+    }
+    assert.equal(await client.register(hex(), false, hex(), spoofed('192.0.2.10')), 429, 'route cap per network');
+    assert.equal(await client.register(hex(), false, hex(), spoofed('192.0.2.10')), 429, 'registration rate');
+    assert.equal(await client.register(hex(), false, hex(), '192.0.2.11'), 204);
+    // Addresses in one IPv6 /64 share a budget.
+    for (let index = 0; index < 3; index++) {
+        assert.equal(await client.register(hex(), false, hex(), `2001:db8:1:2::${index + 1}`), 204);
+    }
+    assert.equal(await client.register(hex(), false, hex(), '2001:db8:1:2:ffff::9'), 429);
+    assert.equal(await client.register(hex(), false, hex(), '2001:db8:1:3::1'), 204);
+    client.advance(60_000);
+    // The rate budget refilled, but the network still holds three never-reached routes.
+    assert.equal(await client.register(hex(), false, hex(), '192.0.2.10'), 429);
+    assert.equal(networkKey('::ffff:192.0.2.10'), '192.0.2.10');
+    assert.equal(networkKey('2001:db8:1:2:abcd::1'), '2001:0db8:0001:0002::/64');
+});
+
+test('a rejected APNs token cannot be registered again for ten minutes', async t => {
+    let reply = {status: 400, reason: 'BadDeviceToken'};
+    let sends = 0;
+    const client = await fixture(t, async () => { sends++; return reply; });
+    assert.equal(await client.register(client.token), 204);
+    assert.equal(await client.ring(), 502);
+    assert.equal(await client.ring(), 404);
+    assert.equal(await client.register(client.token), 429);
+    assert.equal(await client.register(client.token, false, hex()), 429, 'same token on another route');
+    assert.equal(await client.register(hex()), 204, 'a new token registers');
+    client.advance(10 * 60_000);
+    assert.equal(await client.register(client.token), 204);
+    reply = {status: 200};
+    assert.equal(await client.ring(), 204);
+    assert.equal(sends, 2);
+});
+
+test('outbound APNs requests share a global rate budget', async t => {
+    let sends = 0;
+    const client = await fixture(t, async () => { sends++; return {status: 200}; }, undefined, undefined, undefined,
+        {apnsBurst: 2, apnsPerSecond: 1});
+    assert.equal(await client.register(client.token), 204);
+    assert.equal(await client.ring(), 204);
+    assert.equal(await client.ring(), 204);
+    const limited = randomUUID();
+    assert.equal(await client.ring(limited), 503);
+    client.advance(1000);
+    assert.equal(await client.ring(limited), 204);
+    assert.equal(sends, 3);
+});
+
+test('a ring whose APNs outcome is unknown is attempted again on retry', async t => {
+    let sends = 0;
+    const client = await fixture(t, async () => {
+        if (++sends === 1) throw Object.assign(new Error('socket hang up'), {code: 'ECONNRESET'});
+        return {status: 200};
+    });
+    assert.equal(await client.register(client.token), 204);
+    const id = randomUUID();
+    assert.equal(await client.ring(id), 502);
+    assert.equal(await client.ring(id), 204);
+    assert.equal(await client.ring(id), 204);
+    assert.equal(sends, 2);
+});
+
+test('a ring outside the clock window reports the server time', async t => {
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'));
+    assert.equal(await client.register(client.token), 204);
+    for (const at of [client.now - 20_001, client.now + 10_001]) {
+        const response = await client.send('/v1/ring', {call: randomUUID(), at, proof: 'a'.repeat(64)});
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), {error: 'clock_skew', server_time: client.now});
+    }
+    const malformed = await client.send('/v1/ring', {call: 'not-a-call', at: client.now, proof: 'a'.repeat(64)});
+    assert.equal(malformed.status, 400);
+    assert.equal(await malformed.text(), '');
+});
+
+test('an oversized body receives 413 and the client can continue', async t => {
+    const client = await fixture(t, async () => ({status: 200}));
+    const agent = new http.Agent({keepAlive: true, maxSockets: 1});
+    t.after(() => agent.destroy());
+    const call = (path, body) => new Promise((resolve, reject) => {
+        const request = http.request({host: '127.0.0.1', port: client.port, path, method: 'POST', agent,
+            headers: {authorization: `Bearer ${hex()}`, 'content-type': 'application/json'}}, response => {
+            response.resume();
+            response.on('end', () => resolve(response));
+        });
+        request.on('error', reject);
+        request.end(body);
+    });
+    const oversized = await call('/v1/ring', JSON.stringify({padding: 'x'.repeat(4096)}));
+    assert.equal(oversized.statusCode, 413);
+    assert.equal(oversized.headers.connection, 'close');
+    const next = await call('/v1/device', JSON.stringify({token: hex()}));
+    assert.equal(next.statusCode, 204);
+    const kept = await call('/v1/device', JSON.stringify({token: hex()}));
+    assert.equal(kept.statusCode, 204);
+    assert.notEqual(kept.headers.connection, 'close');
+});
+
+test('sandbox routes deliver through the APNs sandbox', async t => {
+    const deliveries = [];
+    const client = await fixture(t, async (token, call, environment) => {
+        deliveries.push(environment);
+        return {status: 200};
+    });
+    const sandbox = hex();
+    assert.equal(await client.register(client.token), 204);
+    assert.equal(await client.register(hex(), false, sandbox, undefined, 'sandbox'), 204);
+    assert.equal(await client.register(hex(), false, hex(), undefined, 'development'), 400);
+    assert.equal(await client.ring(), 204);
+    assert.equal(await client.ring(randomUUID(), sandbox), 204);
+    assert.deepEqual(deliveries, ['production', 'sandbox']);
+});
+
+async function fakeApns(t, handle) {
+    const server = http2.createServer();
+    const requests = [];
+    const sessions = new Set();
+    server.on('session', session => sessions.add(session));
+    server.on('stream', (stream, headers) => {
+        requests.push(headers);
+        stream.resume();
+        stream.on('end', () => handle(stream, requests.length));
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => {
+        for (const session of sessions) session.destroy();
+        server.close(resolve);
+    }));
+    return {url: `http://127.0.0.1:${server.address().port}`, requests, sessions};
+}
+
+test('the APNs sender selects the host per route and retries network failures once on a new connection', async t => {
+    const {privateKey} = generateKeyPairSync('ec', {namedCurve: 'P-256'});
+    const reply = (stream, status, body = '') => {
+        stream.respond({':status': status});
+        stream.end(body);
+    };
+    const production = await fakeApns(t, stream => reply(stream, 200));
+    const sandbox = await fakeApns(t, (stream, count) => {
+        if (count === 1) return stream.session.destroy();
+        if (count === 3) return reply(stream, 400, JSON.stringify({reason: 'BadDeviceToken'}));
+        reply(stream, 200);
+    });
+    const deliver = apnsSender('TEAM', 'KEY', privateKey, {hosts: {production: production.url, sandbox: sandbox.url}});
+    t.after(() => deliver.close());
+    const token = 'ab'.repeat(32);
+    const call = {call: randomUUID(), at: Date.now(), proof: 'a'.repeat(64)};
+
+    assert.equal((await deliver(token, call)).status, 200);
+    assert.equal(production.requests.length, 1);
+    assert.equal(production.requests[0][':path'], `/3/device/${token}`);
+    assert.equal(production.requests[0]['apns-push-type'], 'voip');
+    assert.equal(sandbox.requests.length, 0);
+
+    assert.equal((await deliver(token, call, 'sandbox')).status, 200);
+    assert.equal(sandbox.requests.length, 2, 'one retry after the connection dropped');
+    assert.equal(sandbox.sessions.size, 2, 'the retry used a new connection');
+
+    assert.deepEqual(await deliver(token, call, 'sandbox'), {status: 400, reason: 'BadDeviceToken', timestamp: undefined});
+    assert.equal(sandbox.requests.length, 3, 'APNs rejections are not retried');
+    assert.equal(production.requests.length, 1);
+});
+
+test('reports are limited per client network and the oldest are evicted when storage is full', async t => {
+    const token = hex();
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'), undefined, undefined, token,
+        {trustProxy: 1, reports: {perMinute: 2, perDay: 3, maxStored: 2}});
+    const report = model => ({schema: 1, profile: {device: {model, sdk: 36}, telephony: {sim_state: 'other_6'},
+        call_audio: {method: 'SHIZUKU', remembered_route: 'normal', next_route: 'redirect',
+            guided_tests: {REDIRECT: 'RECEIVER_ONLY', NORMAL: null}}}, journal: {}, recent_events: []});
+    const send = (body, address) => client.request('/v1/reports', {method: 'POST',
+        headers: {'Content-Type': 'application/json', 'x-forwarded-for': address}, body: JSON.stringify(body)});
+    const read = async () => (await (await client.request('/v1/reports',
+        {headers: {Authorization: `Bearer ${token}`}})).json()).reports.map(row => row.report.profile.device.model);
+
+    const invalid = [
+        {...report('A'), profile: {...report('A').profile, telephony: {sim_state: 'raw carrier name'}}},
+        {...report('A'), profile: {...report('A').profile, call_audio: {method: 'something else'}}},
+        {...report('A'), profile: {...report('A').profile, call_audio: {guided_tests: {NORMAL: 'heard it'}}}},
+        report('<script>'),
+    ];
+    for (const [index, body] of invalid.entries()) assert.equal((await send(body, `192.0.2.${50 + index}`)).status, 400);
+    assert.equal((await send(report('moto g(7) plus'), '192.0.2.1')).status, 204);
+    assert.equal((await send(report('Phone 2'), '192.0.2.1')).status, 204);
+    const limited = await send(report('Phone 3'), '192.0.2.1');
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('retry-after'), '60');
+    assert.equal((await send(report('Other network'), '192.0.2.2')).status, 204);
+    assert.deepEqual(await read(), ['Other network', 'Phone 2']);
+    client.advance(60_000);
+    assert.equal((await send(report('Phone 4'), '192.0.2.1')).status, 204);
+    client.advance(60_000);
+    const daily = await send(report('Phone 5'), '192.0.2.1');
+    assert.equal(daily.status, 429);
+    assert.equal(daily.headers.get('retry-after'), '3600');
+    assert.deepEqual(await read(), ['Phone 4', 'Other network']);
+});
+
+test('health checks the database', async t => {
+    const database = new DatabaseSync(':memory:');
+    const server = pushServer(database, () => assert.fail('Unexpected call delivery'), Date.now);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const health = () => fetch(`http://127.0.0.1:${server.address().port}/health`);
+    assert.equal((await health()).status, 200);
+    database.close();
+    assert.equal((await health()).status, 503);
+});
+
+test('by default only a reverse proxy on the same host may name the client address', async t => {
+    const client = await fixture(t, async () => ({status: 200}), undefined, undefined, undefined, {registrationBurst: 1});
+    assert.equal(await client.register(hex(), false, hex(), '192.0.2.20'), 204);
+    assert.equal(await client.register(hex(), false, hex(), '192.0.2.20'), 429);
+    assert.equal(await client.register(hex(), false, hex(), '192.0.2.21'), 204);
+    const {clientAddress} = require('./limits.cjs');
+    const remote = {socket: {remoteAddress: '198.51.100.9'}, headers: {'x-forwarded-for': '192.0.2.20'}};
+    assert.equal(clientAddress(remote), '198.51.100.9');
+    assert.equal(clientAddress(remote, 0), '198.51.100.9');
+    assert.equal(clientAddress({...remote, headers: {'x-forwarded-for': '10.0.0.1, 192.0.2.20, 198.51.100.8'}}, 2), '192.0.2.20');
+});
+
+test('report cooldown follows an installation across networks, counts only accepted uploads and expires at 24h', async t => {
+    const db = new DatabaseSync(':memory:');
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'), db, undefined, hex(),
+        {reports: {maxStored: 1}});
+    const report = {schema: 1, profile: {device: {model: 'Test Phone', sdk: 36}}, journal: {}, recent_events: []};
+    const send = (id, address = '192.0.2.1', body = report) => client.request('/v1/reports', {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Forwarded-For': address,
+            ...(id ? {'X-Ezcall-Report-ID': id} : {})}, body: JSON.stringify(body)});
+    const id = randomUUID();
+    assert.equal((await send('invalid')).status, 400);
+    assert.equal((await send(id, undefined, {})).status, 400);
+    const results = await Promise.all([send(id), send(id)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [204, 429]);
+    assert.equal(results.find(r => r.status === 429).headers.get('retry-after'), '86400');
+    assert.equal((await send(randomUUID())).status, 204);
+    assert.equal((await send()).status, 204);
+    assert.equal((await send()).status, 429);
+    client.advance(86_399_999);
+    const last = await send(id, '192.0.2.2');
+    assert.equal(last.status, 429);
+    assert.equal(last.headers.get('retry-after'), '1');
+    assert.equal(last.headers.get('x-ezcall-limit'), 'report-day');
+    client.advance(1);
+    assert.equal((await send(id)).status, 204);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM report_quota WHERE digest=?').get(id).n, 0);
+});
+
+test('report quota survives handler restart and a failed database write does not consume it', async t => {
+    const db = new DatabaseSync(':memory:');
+    const key = hex();
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'), db, undefined, key);
+    const id = randomUUID();
+    const body = JSON.stringify({schema: 1, profile: {device: {model: 'Test Phone', sdk: 36}},
+        journal: {}, recent_events: []});
+    const options = {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ezcall-Report-ID': id}, body};
+    db.exec("CREATE TRIGGER broken BEFORE INSERT ON connection_reports BEGIN SELECT RAISE(FAIL, 'test'); END");
+    assert.ok((await client.request('/v1/reports', options)).status >= 500);
+    db.exec('DROP TRIGGER broken');
+    assert.equal((await client.request('/v1/reports', options)).status, 204);
+    const restarted = pushServer(db, () => assert.fail('Unexpected call delivery'), () => client.now,
+        createHash('sha256').update(key).digest('hex'));
+    restarted.listen(0, '127.0.0.1');
+    await once(restarted, 'listening');
+    try {
+        const response = await fetch(`http://127.0.0.1:${restarted.address().port}/v1/reports`, options);
+        assert.equal(response.status, 429);
+        assert.equal(response.headers.get('retry-after'), '86400');
+    } finally {
+        await new Promise(resolve => restarted.close(resolve));
+    }
 });

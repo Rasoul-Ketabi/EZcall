@@ -1,6 +1,6 @@
 # ezcall Bluetooth protocol v1
 
-Android advertises a connectable BLE GATT service. The receiving phone (iPhone or Android) is the central and enables TX indications before writing to RX. These UUIDs are public and carry no personal data.
+Android advertises a connectable BLE GATT service. The receiving phone (iPhone or Android) is the central and enables TX indications before writing to RX. These UUIDs are public and the same on every Sender. They contain no personal data, but the fixed service UUID, which iOS needs for background reconnection, lets a nearby scanner recognize an advertising EZcall Sender. The Sender includes its device name in advertisements only while a pairing window is open. See [Bluetooth advertising](security.md#bluetooth-advertising).
 
 | Attribute | UUID | Operation |
 | --- | --- | --- |
@@ -21,6 +21,7 @@ Each direction is a byte stream. A frame starts with a four-byte big-endian leng
 4. Each encrypted body is `03 || counter || ciphertext || tag`. The unsigned counter is eight-byte big-endian and starts at zero independently for each direction on each connection. The AES-256-GCM nonce is four zero bytes followed by the counter. The first nine body bytes form the associated data and the tag is 16 bytes. Reject an unexpected counter, malformed frame, or failed authentication and terminate the session.
 5. The first encrypted JSON object from the receiver is `{"type":"ready"}`. Android proves the reverse direction with its own `{"type":"ready"}`. Sensitive data can only flow after both sides authenticate and Android has granted the corresponding sharing permission.
 6. Key rotation keeps a copied QR from working after enrollment. Both sides derive `next` with the same HKDF input and salt and the info label `xcall/v1/next`. A receiver that has stored `next` adds `"rekey":"1"` to its `ready`. Android then saves `next` in place of its secret and uses it for the next handshake. The receiver keeps the key that verified this handshake along with `next`, and accepts Android's proof under either key. Whichever key verifies becomes current, so a lost `ready` never locks the receiver out. New pairings require `rekey`. The untagged hello remains available for the one migrated legacy pairing, or for initial pairing by a legacy receiver when that slot is free. An updated receiver connecting to an older Sender uses the original untagged hello.
+7. A migrated pairing that has never rotated its secret can still accept the original secret. Remove the old pairing and pair again after both phones have been updated. Accepting an untagged hello for setup does not bypass the requirement to rotate the key on new pairings.
 
 ## Events
 
@@ -68,6 +69,8 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Receiver | `unpair_ack` | Matching `id`, sent after removing the saved pairing and clearing its synced data. |
 
 An SMS object has string `id`, `address`, `body`, numeric `date` and `direction` (`in` or `out`). A contact object has string `id`, `name` and string-array `numbers`. Call states are `ringing`, `active` and `ended` with one ID per observed call. An empty call address means the number was unavailable.
+
+Receivers request thumbnails with `contact_photo: true` on sync. Under contact sharing the Sender can return an optional `photo` (base64 JPEG, up to 2,048 characters) per row. The directory version accounts for changes to the photo. A replacement snapshot without a photo clears the thumbnail. With both `contact_photo` and `contact_write` advertised by the Sender, a contact write can include a square JPEG (base64, up to 16,384 characters). Omission preserves the original and an empty string removes it. Changes use the same revision and provider transaction as the other fields.
 
 Send a contact write only when authenticated `capabilities` includes `contacts: true` and `contact_write: true`. Missing optional fields preserve read-only sync with older peers. The Sender advertises writes only after the owner separately enables them and Android grants Contacts read and write access. Contacts may include a stable opaque `contactKey` and an opaque `revision`, both lowercase 64-digit hexadecimal strings. Use the exact contact `id` and `revision` from the last snapshot for edits. Older Receivers can ignore both properties. Adds omit both edit fields. Names are up to 160 UTF-16 code units and 1–24 numbers up to 80 units each. The Sender reports `saved`, `duplicate`, `denied`, `invalid`, `stale`, `read_only`, `busy`, or `failed`. Receivers refresh after confirmed writes and never replay an unconfirmed request after reconnecting.
 

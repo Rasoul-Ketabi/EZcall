@@ -175,8 +175,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func show(_ message: String, on controller: CPInterfaceController) {
-        let dismiss = CPAlertAction(title: ezText("OK"), style: .default) { _ in }
+        let dismiss = CPAlertAction(title: ezText("OK"), style: .default) { [weak controller] _ in
+            guard let controller, controller.presentedTemplate != nil else { return }
+            controller.dismissTemplate(animated: true, completion: nil)
+        }
         let alert = CPAlertTemplate(titleVariants: [ezText(message)], actions: [dismiss])
-        controller.presentTemplate(alert, animated: true, completion: nil)
+        // CarPlay presents one modal template at a time. Replace an older alert instead of failing silently.
+        if controller.presentedTemplate != nil {
+            controller.dismissTemplate(animated: false) { [weak controller] _, _ in
+                Task { @MainActor in controller?.presentTemplate(alert, animated: true, completion: nil) }
+            }
+        } else {
+            controller.presentTemplate(alert, animated: true, completion: nil)
+        }
     }
 }

@@ -51,12 +51,33 @@ class SenderStabilityTest {
             }
             try {
                 device.wait(Until.findObject(label(R.string.s_ui_skip_setup)), 3_000)?.click()
-                reportControl(R.string.s_connection_report).click()
+                val badge = By.desc(instrumentation.targetContext.getString(R.string.s_connection_report))
+                for (tab in listOf("sender_nav_sharing", "sender_nav_audio", "sender_nav_connection")) {
+                    val item = By.res(instrumentation.targetContext.packageName, tab)
+                    requireNotNull(device.wait(Until.findObject(item), 5_000)).click()
+                    assertTrue(device.wait(Until.hasObject(badge), 5_000))
+                    if (tab == "sender_nav_sharing") {
+                        val scroll = UiScrollable(UiSelector().className(ScrollView::class.java).scrollable(true))
+                        for (title in listOf(R.string.s_sender_network_allow, R.string.s_tools_allow, R.string.s_radios_allow)) {
+                            val prefix = instrumentation.targetContext.getString(title) + "."
+                            if (!device.hasObject(By.descStartsWith(prefix))) {
+                                scroll.scrollIntoView(UiSelector().descriptionStartsWith(prefix))
+                            }
+                            assertTrue(device.hasObject(By.descStartsWith(prefix)))
+                        }
+                        reportControl(R.string.s_setup_device_permissions)
+                    }
+                }
+                requireNotNull(device.wait(Until.findObject(badge), 5_000)).click()
                 assertTrue(device.wait(Until.hasObject(By.text(notice)), 5_000))
                 requireNotNull(device.findObject(label(R.string.ez_cancel))).click()
                 assertTrue(device.wait(Until.gone(By.text(notice)), 5_000))
                 assertTrue(uploads.isEmpty())
-                reportControl(R.string.s_connection_report).click()
+                val settings = By.desc(instrumentation.targetContext.getString(R.string.ez_settings))
+                requireNotNull(device.wait(Until.findObject(settings), 5_000)).click()
+                assertTrue(device.wait(Until.hasObject(badge), 5_000))
+                reportControl(R.string.ez_section_advanced).click()
+                requireNotNull(device.wait(Until.findObject(badge), 5_000)).click()
                 requireNotNull(device.wait(Until.findObject(label(R.string.s_connection_report_acknowledge)), 5_000)).click()
                 val payload = requireNotNull(uploads.poll(12, TimeUnit.SECONDS))
                 reportControl(R.string.s_connection_report_sending)

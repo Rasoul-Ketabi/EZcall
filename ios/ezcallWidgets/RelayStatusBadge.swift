@@ -74,7 +74,9 @@ struct CallTransportIcon: View {
 
     var body: some View {
         Group {
-            if transport == .wifi {
+            if transport == .internet {
+                Image(systemName: "globe")
+            } else if transport == .wifi {
                 Image(systemName: "wifi")
             } else {
                 Path { path in
@@ -86,7 +88,7 @@ struct CallTransportIcon: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(transport == .wifi ? Text("Call audio over Wi-Fi") : Text("Call audio over Bluetooth"))
+        .accessibilityLabel(transport == .internet ? Text("Internet") : transport == .wifi ? Text("Call audio over Wi-Fi") : Text("Call audio over Bluetooth"))
     }
 }
 

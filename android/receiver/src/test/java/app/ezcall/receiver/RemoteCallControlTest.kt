@@ -7,6 +7,17 @@ class RemoteCallControlTest {
     private fun call(id: String, state: String, owner: String, take: Boolean = false) =
         ReceivedCall(id, "", 1, state, control = RemoteCallControl(owner, true, take, true), sim = 3)
 
+    @Test fun wifiPreparationRequiresAnEligibleRingOrLocalDial() {
+        assertTrue(null.canPrepareWifi(pendingDial = true))
+        assertFalse(null.canPrepareWifi(pendingDial = false))
+        assertTrue(call("a", "dialing", "receiver").canPrepareWifi(false))
+        assertTrue(call("a", "active", "receiver").canPrepareWifi(false))
+        assertTrue(call("a", "ringing", "none").canPrepareWifi(false))
+        assertFalse(call("a", "dialing", "other").canPrepareWifi(true))
+        assertFalse(call("a", "ended", "receiver").canPrepareWifi(true))
+        assertFalse(call("a", "held", "receiver").canPrepareWifi(false))
+    }
+
     @Test fun callWaitingWinsWithoutDiscardingOwnedOrHeldCalls() {
         val held = call("held", "held", "receiver")
         val active = call("active", "active", "receiver")

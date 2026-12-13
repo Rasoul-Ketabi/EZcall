@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_bt_audio_setup_timeout">Bluetooth ses kurulumu zaman aşımına uğradı. Yeniden bağlanılıyor…</string>
+    <string name="r_sync_latest">Son değişiklikler eşitleniyor…</string>
+    <string name="r_sharing_save_failed">Paylaşım değişikliği bu telefona kaydedilemedi.</string>
+    <string name="r_sms_request_save_failed">Bu SMS isteği bu telefona kaydedilemedi.</string>
+    <string name="r_sms_not_sent">Gönderilmedi – tekrar deneyin</string>
+    <string name="r_call_other_device">Bu arama başka bir cihazda yürütülüyor.</string>
+    <string name="r_call_unavailable_here">Bu arama gönderen telefonda kullanılamıyor.</string>
+    <string name="r_call_end_on_sender">Bu aramayı gönderen telefonda sonlandırın.</string>
+    <string name="r_call_use_ussd">Bu kodu göndermek için Telefon Araçları’ndaki Operatör kodu (USSD) özelliğini kullanın.</string>
+    <string name="r_decline_sms_failed">Gönderen telefon aramayı SMS ile reddedemedi.</string>
+    <string name="r_decline_sms_invalid">Gönderen telefon arayanı veya SIM kartını belirleyemedi ya da mesaj çok uzun.</string>
+    <string name="r_decline_sms_gone">Arama artık SMS ile reddedilemiyor.</string>
+    <string name="r_decline_sms_unconfirmed">Gönderen telefon aramanın reddedildiğini doğrulayamadı. Yanıt gönderilmedi.</string>
+    <string name="r_audio_calibration_timeout">Ses kalibrasyonu zaman aşımına uğradı.</string>
+    <string name="r_audio_40ms_unsupported">40 ms ses için uyumlu bir alıcı telefon ve Bluetooth bağlantısı gerekir.</string>
+    <string name="r_audio_coc_unavailable">L2CAP sesi kullanılamıyor. Arama sesi için farklı bir bağlantı seçin veya arama sesini gönderen telefona taşıyın.</string>
+    <string name="r_audio_wifi_unavailable">Wi-Fi arama sesi kullanılamıyor. İki telefonun da aynı ağda olduğunu kontrol edin veya arama sesi için farklı bir bağlantı seçin.</string>
+    <string name="r_sender_message">Gönderen telefon: %1$s</string>
+    <string name="sms_bubble_sent">Gönderildi, %1$s, %2$s</string>
+    <string name="sms_bubble_received">Alındı, %1$s, %2$s</string>
+    <string name="sms_bubble_selected">Seçili</string>
+    <string name="sms_bubble_not_selected">Seçili değil</string>
+    <string name="r_sync_retry">Yeniden dene</string>
+    <string name="r_sync_last">Son eşitleme: %1$s</string>
+    <string name="r_sync_failed_short">Eşitleme başarısız oldu.</string>
+    <string name="r_call_answered_elsewhere">Başka bir cihazda yanıtlandı</string>
+    <string name="r_call_screen_ended">Arama sona erdi</string>
+</resources>

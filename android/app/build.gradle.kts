@@ -12,6 +12,16 @@ android {
 
     buildFeatures { aidl = true }
 
+    // The standalone APK includes every supported ABI. Extract only the device ABI at install time.
+    packaging.jniLibs.useLegacyPackaging = true
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
     bundle {
         language { enableSplit = false }
     }
@@ -23,8 +33,8 @@ android {
         applicationId = "app.ezcall.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 75
-        versionName = "0.1.72"
+        versionCode = 77
+        versionName = "0.1.74"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -34,6 +44,9 @@ android {
     }
 }
 dependencies {
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okio:okio-jvm:3.15.0")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
     implementation("com.google.android.material:material:1.13.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")

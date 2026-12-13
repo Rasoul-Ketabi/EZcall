@@ -1,6 +1,6 @@
 # ezcall on iPhone
 
-[Join the EasyCall Relay beta on TestFlight](https://testflight.apple.com/join/gRnJCZ5E).
+[Download EZcall on the App Store](https://apps.apple.com/app/id6839342016).
 
 Source builds target iOS and iPadOS 16 or later. Calls and Messages each use the full app window. Liquid Glass is available on iOS and iPadOS 26 or later. Use Xcode 26 or later on macOS to build. Open `ezcall.xcodeproj` and select the same signing team for ezcall and ezcallWidgets. Set the project’s `EZCALL_BUNDLE_IDENTIFIER` build setting to a bundle ID belonging to that team. The widget target uses that ID with the `.widgets` suffix. Register the App Group with the `group.` prefix followed by `EZCALL_BUNDLE_IDENTIFIER` and enable it in both targets’ provisioning profiles. Select a physical iPhone or iPad to try Bluetooth and QR scanning. If the live scanner is unavailable, choose a saved image of the Sender’s QR code.
 
@@ -74,11 +74,11 @@ After signing with the entitlement, test calling from Favorites and Recents, Sir
 
 Run **Build ezcall IPA** manually in Actions and download the `ezcall-unsigned` artifact. The same workflow can be called from a release workflow via `uses: ./.github/workflows/ios-ipa.yml`. It returns `artifact-name` for `actions/download-artifact`. Its archive contains the versioned IPA and `SHA256SUMS`. Verify with `shasum -a 256 -c SHA256SUMS` on macOS or compare the value from `Get-FileHash -Algorithm SHA256 <IPA>` on Windows.
 
-The IPA requires signing with your own Apple provisioning and an installer that supports it. To retain widget and shared status functionality, provision both bundle identifiers and the matching App Group described above. The existing TestFlight invitation remains the signed installation path.
+The IPA requires signing with your own Apple provisioning and an installer that supports it. To retain widget and shared status functionality, provision both bundle identifiers and the matching App Group described above. The public release is available on the App Store.
 
-## Required TestFlight updates
+## Required App Store updates
 
-EasyCall checks the [iOS update policy](../docs/ios-update.json) each time it enters the foreground. GitHub Pages serves this file from `docs` on `main`. Publish the file with `minimumSupportedBuild` set to `0` to start. Once a newer build is available to testers in TestFlight, set the field to its integer build number. Builds below that number show the required-update dialog. Only builds that include this feature read the policy.
+EasyCall checks the [iOS update policy](../docs/ios-update.json) each time it enters the foreground. GitHub Pages serves this file from `docs` on `main`. Publish the file with `minimumSupportedBuild` set to `0` to start. Once a newer build is available on the App Store, set the field to its integer build number. Builds below that number show the required-update dialog. Only builds that include this feature read the policy.
 
 If the request fails, EasyCall uses the last valid policy it received. Before the first successful check, the app opens normally. Publish `0` to remove the requirement. The next successful check applies the change.
 

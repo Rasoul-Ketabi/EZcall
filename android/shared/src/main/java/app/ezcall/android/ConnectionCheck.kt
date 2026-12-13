@@ -355,7 +355,18 @@ internal object ConnectionCheck {
 private fun Context.linkCheckText(name: String, vararg args: Any) =
     getString(resources.getIdentifier(name, "string", packageName), *args)
 
-internal fun uploadDiagnosticReport(report: ByteArray): Boolean {
+internal fun reportPreferences(context: Context) =
+    context.getSharedPreferences("diagnostic_upload", Context.MODE_PRIVATE)
+
+internal fun reportCoolingDown(context: Context) =
+    reportPreferences(context).getLong("next", 0L) > System.currentTimeMillis()
+
+internal fun uploadDiagnosticReport(context: Context, report: ByteArray): Boolean {
+    if (reportCoolingDown(context)) return false
+    val prefs = reportPreferences(context)
+    val install = prefs.getString("install", null) ?: UUID.randomUUID().toString().also {
+        prefs.edit().putString("install", it).apply()
+    }
     val connection = URL("https://ezcall-push.chbkn.dev/v1/reports").openConnection() as HttpURLConnection
     try {
         connection.requestMethod = "POST"
@@ -363,10 +374,19 @@ internal fun uploadDiagnosticReport(report: ByteArray): Boolean {
         connection.connectTimeout = 5_000
         connection.readTimeout = 9_000
         connection.setRequestProperty("Content-Type", "application/json")
+        connection.setRequestProperty("X-Ezcall-Report-ID", install)
         connection.doOutput = true
         connection.setFixedLengthStreamingMode(report.size)
         connection.outputStream.use { it.write(report) }
-        return connection.responseCode == HttpURLConnection.HTTP_NO_CONTENT
+        val code = connection.responseCode
+        val seconds = when {
+            code == 204 -> 86400
+            code == 429 && connection.getHeaderField("X-Ezcall-Limit") == "report-day" ->
+                connection.getHeaderFieldInt("Retry-After", 0).coerceIn(0, 86400)
+            else -> 0
+        }
+        if (seconds > 0) prefs.edit().putLong("next", System.currentTimeMillis() + seconds * 1000L).apply()
+        return code == HttpURLConnection.HTTP_NO_CONTENT
     } finally {
         connection.disconnect()
     }

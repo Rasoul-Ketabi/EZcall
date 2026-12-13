@@ -1,7 +1,41 @@
 import Contacts
 import ContactsUI
+import PhotosUI
+import ImageIO
 import SwiftUI
 import UIKit
+
+private func thumbnail(_ data: Data, size: Int) -> UIImage? {
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+          let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+              kCGImageSourceCreateThumbnailFromImageAlways: true,
+              kCGImageSourceCreateThumbnailWithTransform: true,
+              kCGImageSourceThumbnailMaxPixelSize: size
+          ] as CFDictionary) else { return nil }
+    return UIImage(cgImage: image)
+}
+
+func contactPicture(_ encoded: String) -> UIImage? {
+    guard encoded.utf8.count <= 16384, let bytes = Data(base64Encoded: encoded) else { return nil }
+    return thumbnail(bytes, size: 160)
+}
+
+private func contactJPEG(_ data: Data) -> String? {
+    guard let image = thumbnail(data, size: 512) else { return nil }
+    let scale = 160 / min(image.size.width, image.size.height)
+    let width = image.size.width * scale, height = image.size.height * scale
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let square = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 160), format: format).image { _ in
+        image.draw(in: CGRect(x: (160 - width) / 2, y: (160 - height) / 2, width: width, height: height))
+    }
+    for quality in [0.82, 0.64, 0.45, 0.28] {
+        if let jpeg = square.jpegData(compressionQuality: CGFloat(quality)), jpeg.count <= 12288 {
+            return jpeg.base64EncodedString()
+        }
+    }
+    return nil
+}
 
 extension ContactWriteStatus {
     var message: LocalizedStringResource {
@@ -27,6 +61,40 @@ struct ContactEditor: View {
     @State private var numbers: [Phone]
     @State private var problem: ContactWriteStatus?
 
+    @State private var selection: PhotosPickerItem?
+    @State private var photoChange: String?
+    @State private var photoError = false
+    @State private var loadingPhoto = false
+
+    private var photoSection: some View {
+        Section {
+            if let value = photoChange ?? original?.photo, !value.isEmpty {
+                Avatar(name: name, size: 80, photo: value).frame(maxWidth: .infinity)
+                Button(senderHealthText("Remove Photo"), role: .destructive) {
+                    photoChange = original?.photo == nil ? nil : ""
+                    photoError = false
+                }
+            }
+            PhotosPicker(selection: $selection, matching: .images) {
+                Label(senderHealthText("Choose Photo"), systemImage: "photo")
+            }
+            if loadingPhoto { ProgressView() }
+            if photoError { Text(senderHealthText("Could not read this photo. Try another one.")).foregroundStyle(.secondary) }
+        }
+        .disabled(loadingPhoto || relay.contactWritePending)
+        .onChange(of: selection) { item in
+            guard let item else { return }
+            loadingPhoto = true
+            Task {
+                defer { loadingPhoto = false; selection = nil }
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let encoded = contactJPEG(data) else { photoError = true; return }
+                photoError = false
+                photoChange = encoded
+            }
+        }
+    }
+
     private struct Phone: Identifiable {
         let id = UUID()
         var value: String
@@ -42,6 +110,7 @@ struct ContactEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                if relay.contactPhotos { photoSection }
                 Section("Name") {
                     TextField("Name", text: $name)
                         .textContentType(.name)
@@ -74,7 +143,7 @@ struct ContactEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(!relay.canWriteContacts || relay.contactWritePending || problem == .stale || problem == .readOnly)
+                        .disabled(loadingPhoto || !relay.canWriteContacts || relay.contactWritePending || problem == .stale || problem == .readOnly)
                 }
             }
         }
@@ -85,7 +154,7 @@ struct ContactEditor: View {
         let values = numbers.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !values.isEmpty else { problem = .invalid; return }
         problem = nil
-        relay.saveContact(original, name: name, numbers: values) { status in
+        relay.saveContact(original, name: name, numbers: values, photo: photoChange) { status in
             if status == .saved { dismiss() } else { problem = status }
         }
     }

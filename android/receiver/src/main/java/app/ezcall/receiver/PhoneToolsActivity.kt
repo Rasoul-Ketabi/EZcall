@@ -25,6 +25,8 @@ import com.google.android.material.R as M
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.view.AccessibilityDelegateCompat
 import com.google.android.material.color.MaterialColors
 import app.ezcall.android.ModalSheetBuilder
 import com.google.android.material.divider.MaterialDivider
@@ -366,8 +368,23 @@ internal class PhoneToolsActivity : AppCompatActivity() {
                 setStrokeColor(ColorStateList.valueOf(tone(M.attr.colorOutlineVariant)))
             }
             isScreenReaderFocusable = true
-            if (line != null && choices.size > 1 && !busy) {
+            val clickable = line != null && choices.size > 1 && !busy
+            // Announce the SIM's network and data role, and its button role when it opens network choices.
+            ViewCompat.setStateDescription(this, listOfNotNull(
+                getString(network).takeIf { line != null },
+                maximum,
+                getString(R.string.ez_tools_data_sim).takeIf { selected },
+            ).joinToString(", ").ifEmpty { null })
+            ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    if (clickable) info.className = android.widget.Button::class.java.name
+                }
+            })
+            if (clickable) {
                 isFocusable = true
+                ViewCompat.replaceAccessibilityAction(this, AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                    getString(R.string.ez_tools_network_type), null)
                 setOnClickListener {
                     choose(R.string.ez_tools_network_type, choices.map { getString(R.string.ez_tools_generation, it) }) { index ->
                         if (choices[index] != line.optInt("maximum")) confirm(getString(R.string.ez_tools_network_type),

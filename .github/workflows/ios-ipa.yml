@@ -52,6 +52,11 @@ jobs:
           xcrun --sdk macosx swiftc ios/ezcall/ContactRules.swift tests/contact-rules.swift -o "$RUNNER_TEMP/ezcall-contact-check"
           "$RUNNER_TEMP/ezcall-contact-check"
 
+      - name: Verify wake-up and replay decisions
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/WakeSafety.swift tests/wake-safety.swift -o "$RUNNER_TEMP/ezcall-wake-check"
+          "$RUNNER_TEMP/ezcall-wake-check"
+
       - name: Verify CallKit routing
         run: xcrun swift ios/Checks/CallRoutingCheck.swift
 
@@ -91,6 +96,7 @@ jobs:
 
       - name: Build for a physical iPhone or iPad
         run: |
+          python3 ios/prepare-webrtc.py
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/ezcallBuild" \
             CODE_SIGNING_ALLOWED=NO build
@@ -200,6 +206,7 @@ jobs:
           ')
           test -n "$udid"
           # The retained-history tests use the simulator's Keychain.
+          python3 ios/prepare-webrtc.py
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/iphone-ui.xcresult" \
             CODE_SIGN_IDENTITY=- test
@@ -247,6 +254,7 @@ jobs:
           print(next(d["udid"] for key in reversed(sorted(devices)) if ".iOS-" in key
                      for d in devices[key] if model in d["name"] and d["isAvailable"]))
           ')
+          python3 ios/prepare-webrtc.py
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/store.xcresult" -only-testing:ezcallUITests/SettingsPreviewTests/testStoreScreenshots CODE_SIGN_IDENTITY=- test
       - if: always()
         run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/store.xcresult" --output-path "$RUNNER_TEMP/store"

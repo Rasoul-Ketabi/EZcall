@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ez_update_title">Aggiornamenti dell’app</string>
+    <string name="ez_update_check">Cerca aggiornamenti dell’app</string>
+    <string name="ez_update_detail">Trova la versione più recente su GitHub.</string>
+    <string name="ez_update_checking">Ricerca di aggiornamenti su GitHub…</string>
+    <string name="ez_update_current">Questa app è aggiornata.</string>
+    <string name="ez_update_available">La versione %1$s è disponibile. Scaricare e verificare l’aggiornamento?</string>
+    <string name="ez_update_download">Scarica</string>
+    <string name="ez_update_downloading">Download e verifica dell’aggiornamento…</string>
+    <string name="ez_update_unavailable">GitHub non ha fornito un aggiornamento verificabile per questa app. Riprova più tardi.</string>
+    <string name="ez_update_network">Impossibile raggiungere GitHub o completare il download. Controlla la connessione e riprova.</string>
+    <string name="ez_update_invalid">Il download non ha superato la verifica. Nessun aggiornamento è stato installato.</string>
+    <string name="ez_update_signature">L’APK è stato firmato con una chiave diversa da quella dell’app installata.</string>
+    <string name="ez_update_incompatible">Questo aggiornamento non è compatibile con questa versione di Android o con questo dispositivo.</string>
+    <string name="ez_update_permission">Consenti le installazioni da questa app nelle impostazioni di Android. Torna qui per continuare l’aggiornamento.</string>
+    <string name="ez_update_settings">Apri impostazioni di Android</string>
+    <string name="ez_update_install">Apri programma di installazione</string>
+    <string name="ez_update_ready">La versione %1$s ha superato la verifica. Apri il programma di installazione di Android per controllarla e confermarla.</string>
+    <string name="ez_update_install_failed">Impossibile aprire il programma di installazione di Android o le impostazioni.</string>
+</resources>

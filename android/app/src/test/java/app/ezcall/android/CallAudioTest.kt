@@ -21,6 +21,15 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun nonzeroVoiceMinimumIsQuietAndUserChangesSurviveRestore() {
+        assertTrue(AudioBridge.quietCallPlayback(false, 1, 1))
+        assertTrue(AudioBridge.quietCallPlayback(true, 4, 1))
+        assertFalse(AudioBridge.quietCallPlayback(false, 2, 1))
+        assertEquals(6, AudioBridge.restoreCallVolume(6, 1, 1))
+        assertNull(AudioBridge.restoreCallVolume(6, 3, 1))
+        assertNull(AudioBridge.restoreCallVolume(1, 1, 1))
+    }
+
     @Test fun libOpusUsesSingleFrameCocWithAnUpdatedReceiver() {
         assertTrue(NativeCallOpus.preferred(CallMedia.COC, receiverSupportsLibOpus = true, guided = false))
         assertFalse(NativeCallOpus.preferred(CallMedia.COC, receiverSupportsLibOpus = false, guided = false))

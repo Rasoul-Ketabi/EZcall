@@ -4,7 +4,7 @@
 
 [<img src="docs/assets/readme/en-telegram.webp" width="780" alt="Join EZcall on Telegram for updates, setup guides and support">](https://t.me/ezcallapp)
 
-[<img src="docs/assets/readme/en-sender.png" width="157" alt="Download Android Sender APK">][download-sender] [<img src="docs/assets/readme/en-receiver.png" width="157" alt="Download Android Receiver APK">][download-receiver] [<img src="docs/assets/readme/en-testflight.png" width="151" alt="Join TestFlight for iPhone">][join-testflight]
+[<img src="docs/assets/readme/en-sender.png" width="157" alt="Download Android Sender APK">][download-sender] [<img src="docs/assets/readme/en-receiver.png" width="157" alt="Download Android Receiver APK">][download-receiver] [App Store][app-store]
 
 [<img src="docs/assets/readme/en-support.png" width="161" alt="Financial support">](https://ehsatn.github.io/EZcall/en.html#support) [<img src="docs/assets/readme/en-star.png" width="146" alt="Star ezcall on GitHub">](https://github.com/ehsatn/EZcall#start-of-content)
 
@@ -12,24 +12,24 @@ With ezcall you can **make outgoing calls**, **answer incoming calls**, **send S
 
 The EZcall server wakes a paired iPhone for incoming calls via Apple PushKit and receives technical connection reports you choose to send. All three apps can send a connection test report, and Android Sender can send a separate device report. Call audio, texts and contacts travel directly between your devices.
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.72-0.1.49/ezcall-sender-0.1.72-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.72-0.1.49/ezcall-receiver-0.1.49-release.apk
-[join-testflight]: https://testflight.apple.com/join/gRnJCZ5E
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-sender-0.1.74-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-receiver-0.1.51-release.apk
+[app-store]: https://apps.apple.com/app/id6839342016
 
 ## Downloads
 
 | Device | Release file | Requirements |
 | --- | --- | --- |
-| Android with the SIM | [Sender 0.1.72 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
-| Second Android phone | [Receiver 0.1.49 · APK][download-receiver] | Android 10+ and BLE |
-| iPhone | [Join EasyCall Relay on TestFlight][join-testflight] | iOS 16+ and the TestFlight app |
+| Android with the SIM | [Sender 0.1.74 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
+| Second Android phone | [Receiver 0.1.51 · APK][download-receiver] | Android 10+ and BLE |
+| iPhone | [Download EZcall on the App Store][app-store] | iOS 16+ |
 
 Open the APK on the phone that will perform that role and follow Android’s installer prompts. Each component has its own version. The release includes SHA-256 checksums. Sender 0.1.9 changed its Android application ID. If upgrading from 0.1.8, pair the new Sender and repeat optional call-audio setup. [Release notes and checksums](https://github.com/ehsatn/EZcall/releases/latest)
 
 ## Set up a sending and receiving phone
 
 1. On Android 8 or later, install the Sender APK from the table above on a phone that supports BLE peripheral advertising. To build it yourself, open the `android` directory in Android Studio and follow the [Android build instructions](android/README.md).
-2. On the receiving phone, install the Android Receiver APK or open the TestFlight invitation from the table above. The iPhone app uses Liquid Glass on iOS 26 or later. [Android Receiver instructions](android/receiver/README.md) · [iOS build instructions](ios/README.md)
+2. On the receiving phone, install the Android Receiver APK or open the App Store link from the table above. The iPhone app uses Liquid Glass on iOS 26 or later. [Android Receiver instructions](android/receiver/README.md) · [iOS build instructions](ios/README.md)
 3. On the Sender, open **Connection → Show QR code** and grant Nearby devices access if Android asks. On the receiving phone, scan the QR code and allow notifications for incoming calls and SMS. After pairing, choose what to share under **Sharing**. Optional call audio setup is under **Settings**.
 4. On iPhone, tap the gear at the top left of **Recents**, then **Test Connection**. Use the bottom tabs for **Recents**, **Contacts**, **Keypad** and **Messages**. In **Messages**, search or tap the compose button to send an SMS. Sending uses the Android SIM and requires **Send SMS** on the sender.
 5. On Android Receiver, open **Settings → Test connection** and use **Calls**, **Messages** and **Contacts**. Under **Connection** on the Sender, use **Add receiving device** to pair another device, up to eight saved pairings. Tap a saved device to disconnect it or forget it.

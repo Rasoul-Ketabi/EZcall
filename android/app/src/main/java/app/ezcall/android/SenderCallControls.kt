@@ -12,6 +12,17 @@ internal class SenderCallControls(private val context: Context) {
     private data class Entry(val native: Call, val id: String, val date: Long, val dialedHere: Boolean)
     private val entries = linkedMapOf<Call, Entry>()
     private val ownership = CallOwnership()
+    // Keep the original Telecom object through DISCONNECTING, even after it leaves the UI.
+    private val ending = mutableMapOf<Call, Pair<String, String>>()
+
+    fun collectEnded(confirm: (String, String) -> Unit) {
+        val live = SenderInCallService.calls()
+        ending.entries.removeAll { (native, request) ->
+            val ended = native.stateCompat == Call.STATE_DISCONNECTED || native !in live
+            if (ended) confirm(request.first, request.second)
+            ended
+        }
+    }
     private data class Swap(val active: String, val target: String, val receiver: String, val resuming: Boolean = false)
     private var swap: Swap? = null
     private data class Published(val snapshot: Snapshot, val takeover: Boolean)
@@ -34,6 +45,7 @@ internal class SenderCallControls(private val context: Context) {
     fun release(id: String, receiver: String) = ownership.release(id, receiver)
     fun reset() {
         entries.clear()
+        ending.clear()
         ownership.clear()
         swap = null
         announced.clear()
@@ -51,6 +63,7 @@ internal class SenderCallControls(private val context: Context) {
     fun forgetReceiver(receiver: String) {
         clearReceiver(receiver)
         announced.remove(receiver)
+        ending.values.removeAll { it.second == receiver }
     }
 
     fun refresh(pendingDecline: Call?, matchDial: (String, String?) -> Pair<String, String>?): List<Snapshot> {
@@ -69,7 +82,14 @@ internal class SenderCallControls(private val context: Context) {
             if (remote != null) ownership.claim(entry.id, remote.second)
         }
         val added = entries.filterKeys { it in calls && reportedState(it) != null && shareable(it) }
-        for (entry in entries.values.filter { it.native !in added }) ownership.end(entry.id)
+        for (entry in entries.values.filter { it.native !in added }) {
+            ownership.receiver(entry.id)?.let { receiver ->
+                if (entry.native !in calls || entry.native.stateCompat in setOf(Call.STATE_DISCONNECTING, Call.STATE_DISCONNECTED)) {
+                    ending[entry.native] = entry.id to receiver
+                }
+            }
+            ownership.end(entry.id)
+        }
         entries.keys.retainAll(added.keys)
         finishSwap()
         val shareCaller = Feature.CALLER.active(context)
@@ -136,9 +156,13 @@ internal class SenderCallControls(private val context: Context) {
         val native = call(id) ?: return false
         val owner = ownership.receiver(id)
         val ringing = state(native) == "ringing"
-        if (owner == null && ringing) return decline(id, receiver)
-        if (owner != receiver) return false
-        return runCatching { if (ringing) native.reject(false, null) else native.disconnect() }.isSuccess
+        val sent = when {
+            owner == null && ringing -> decline(id, receiver)
+            owner != receiver -> false
+            else -> runCatching { if (ringing) native.reject(false, null) else native.disconnect() }.isSuccess
+        }
+        if (sent) ending[native] = id to receiver
+        return sent
     }
 
     fun take(id: String, receiver: String) = call(id)?.let { state(it) == "active" && ownership.claim(id, receiver) } == true

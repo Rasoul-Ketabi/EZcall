@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- These strings have English, Persian and Arabic resources. Other locales use the English fallback. -->
+<!-- Translated in every app locale. s_tools_allow and s_radios_allow are also translated in the Sender app resources. -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="ez_tools_title">Phone Tools</string>
     <string name="ez_tools_link">Mobile network</string>

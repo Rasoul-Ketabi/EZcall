@@ -69,6 +69,19 @@ class PhoneToolsTest {
     }
 
     @Test
+    fun relayedDialsCannotHideCarrierCodesBehindPausesOrNumbers() {
+        for (code in listOf("*21*123#,", "*21*123#;1", "**21*5551234#,,1", "*#06#;", "##002#", "**21*5551234#5551234",
+                "*21*123#")) {
+            val number = checkNotNull(RelayService.dialable(code))
+            assertTrue(code, UssdMenu.dialsCode(number))
+        }
+        for (number in listOf("5551234", "+15551234,123#", "5551234;*21#", "#31#5551234", "*31#5551234")) {
+            assertFalse(number, UssdMenu.dialsCode(checkNotNull(RelayService.dialable(number))))
+        }
+        assertEquals("*21*123#", UssdMenu.networkPortion("*21*123#,1;2"))
+    }
+
+    @Test
     fun menuRequiresTrustedControlsInTheSameDialog() {
         val xml = """
             <hierarchy>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ez_update_title">تحديثات التطبيق</string>
+    <string name="ez_update_check">التحقق من تحديثات التطبيق</string>
+    <string name="ez_update_detail">ابحث عن أحدث إصدار على GitHub.</string>
+    <string name="ez_update_checking">جارٍ التحقق من التحديثات على GitHub…</string>
+    <string name="ez_update_current">هذا التطبيق محدَّث.</string>
+    <string name="ez_update_available">الإصدار %1$s متاح. هل تريد تنزيل التحديث والتحقق منه؟</string>
+    <string name="ez_update_download">تنزيل</string>
+    <string name="ez_update_downloading">جارٍ تنزيل التحديث والتحقق منه…</string>
+    <string name="ez_update_unavailable">لم يوفّر GitHub تحديثًا يمكن التحقق منه لهذا التطبيق. حاول مرة أخرى لاحقًا.</string>
+    <string name="ez_update_network">تعذّر الوصول إلى GitHub أو إكمال التنزيل. تحقق من اتصالك وحاول مرة أخرى.</string>
+    <string name="ez_update_invalid">فشل التحقق من التنزيل. لم يُثبَّت أي تحديث.</string>
+    <string name="ez_update_signature">تم توقيع ملف APK بمفتاح مختلف عن التطبيق المثبَّت.</string>
+    <string name="ez_update_incompatible">هذا التحديث غير متوافق مع إصدار Android هذا أو مع هذا الجهاز.</string>
+    <string name="ez_update_permission">اسمح بالتثبيت من هذا التطبيق في إعدادات Android. ثم عُد إلى هنا لمتابعة التحديث.</string>
+    <string name="ez_update_settings">فتح إعدادات Android</string>
+    <string name="ez_update_install">فتح أداة التثبيت</string>
+    <string name="ez_update_ready">اجتاز الإصدار %1$s التحقق. افتح أداة تثبيت Android لمراجعته وتأكيده.</string>
+    <string name="ez_update_install_failed">تعذّر فتح أداة تثبيت Android أو الإعدادات.</string>
+</resources>

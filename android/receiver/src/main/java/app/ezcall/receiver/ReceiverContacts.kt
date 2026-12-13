@@ -7,7 +7,8 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.button.MaterialButton
+import app.ezcall.android.ContactPhoto
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.R as MaterialR
 import app.ezcall.android.ModalSheetBuilder
@@ -64,7 +65,7 @@ internal fun Context.contactField(label: String, type: Int) =
         addView(TextInputEditText(context).apply { inputType = type })
     }
 
-internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?): ModalSheetDialog {
+internal fun ReceiverActivity.editReceiverContact(contact: ReceivedContact?): ModalSheetDialog {
     val name = contactField(getString(R.string.r_contact_name), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
     name.editText?.setText(contact?.name.orEmpty())
     val phones = contactField(getString(R.string.r_contact_numbers), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
@@ -74,8 +75,36 @@ internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?): M
         minLines = 2
         setText(contact?.numbers?.joinToString("\n").orEmpty())
     }
+    var change: String? = null
     val form = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
+        if (ReceiverState.contactPhotos) {
+            val preview = android.widget.ImageView(context)
+            val size = (80 * resources.displayMetrics.density).toInt()
+            addView(preview, LinearLayout.LayoutParams(size, size).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL })
+            val remove = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+            remove.setText(R.string.contact_photo_remove)
+            fun refreshPhoto() {
+                val value = change ?: contact?.photo
+                preview.setImageBitmap(ContactPhoto.decode(value))
+                preview.visibility = if (value.isNullOrEmpty()) View.GONE else View.VISIBLE
+                remove.visibility = preview.visibility
+            }
+            addView(MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                setText(R.string.contact_photo_choose)
+                setOnClickListener {
+                    choosePhoto { value ->
+                        if (!preview.isAttachedToWindow) return@choosePhoto
+                        if (value == null) android.widget.Toast.makeText(context, R.string.contact_photo_error,
+                            android.widget.Toast.LENGTH_SHORT).show()
+                        else { change = value; refreshPhoto() }
+                    }
+                }
+            })
+            remove.setOnClickListener { change = if (contact?.photo == null) null else ""; refreshPhoto() }
+            addView(remove)
+            refreshPhoto()
+        }
         addView(name)
         addView(phones)
     }
@@ -100,7 +129,7 @@ internal fun AppCompatActivity.editReceiverContact(contact: ReceivedContact?): M
                 cancel.isEnabled = false
                 dialog.setCancelable(false)
                 dialog.behavior.isDraggable = false
-                service.saveContact(contact, name.editText?.text.toString(), numbers) { status ->
+                service.saveContact(contact, name.editText?.text.toString(), numbers, change) { status ->
                     if (!dialog.isShowing || isDestroyed) return@saveContact
                     if (status == "saved") dialog.dismiss()
                     else {

@@ -153,4 +153,5 @@
     <string name="s_connection_report_send_failed">Impossibile inviare il report di connessione. Controlla la connessione a Internet e riprova.</string>
     <string name="s_receiver_rings_first">Silenzia il mittente quando squilla il ricevente</string>
     <string name="s_receiver_rings_first_detail">Il mittente continua a squillare finché EZcall sul telefono ricevente associato non conferma la visualizzazione dell’avviso di chiamata.</string>
+    <string name="s_connection_report_daily">Puoi inviare un rapporto di connessione ogni 24 ore.</string>
 </resources>

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_bt_audio_setup_timeout">Se agotó el tiempo de configuración del audio Bluetooth. Reconectando…</string>
+    <string name="r_sync_latest">Sincronizando los últimos cambios…</string>
+    <string name="r_sharing_save_failed">No se pudo guardar el cambio de uso compartido en este teléfono.</string>
+    <string name="r_sms_request_save_failed">No se pudo guardar esta solicitud de SMS en este teléfono.</string>
+    <string name="r_sms_not_sent">No enviado: inténtalo de nuevo</string>
+    <string name="r_call_other_device">Esta llamada se está gestionando en otro dispositivo.</string>
+    <string name="r_call_unavailable_here">Esta llamada no está disponible en el teléfono emisor.</string>
+    <string name="r_call_end_on_sender">Finaliza esta llamada en el teléfono emisor.</string>
+    <string name="r_call_use_ussd">Usa Código del operador (USSD) en Herramientas del teléfono para enviar este código.</string>
+    <string name="r_decline_sms_failed">El teléfono emisor no pudo rechazar la llamada con un SMS.</string>
+    <string name="r_decline_sms_invalid">El teléfono emisor no pudo identificar a la persona que llama o su SIM, o el mensaje es demasiado largo.</string>
+    <string name="r_decline_sms_gone">La llamada ya no está disponible para rechazarla con un SMS.</string>
+    <string name="r_decline_sms_unconfirmed">El teléfono emisor no pudo confirmar que se rechazó la llamada. No se envió ninguna respuesta.</string>
+    <string name="r_audio_calibration_timeout">Se agotó el tiempo de calibración del audio.</string>
+    <string name="r_audio_40ms_unsupported">El audio de 40 ms requiere un teléfono receptor y un enlace Bluetooth compatibles.</string>
+    <string name="r_audio_coc_unavailable">El audio L2CAP no está disponible. Elige otra conexión para el audio de la llamada o pasa el audio de la llamada al teléfono emisor.</string>
+    <string name="r_audio_wifi_unavailable">El audio de llamadas por Wi-Fi no está disponible. Comprueba que ambos teléfonos estén en la misma red o elige otra conexión para el audio de la llamada.</string>
+    <string name="r_sender_message">Teléfono emisor: %1$s</string>
+    <string name="sms_bubble_sent">Enviado, %1$s, %2$s</string>
+    <string name="sms_bubble_received">Recibido, %1$s, %2$s</string>
+    <string name="sms_bubble_selected">Seleccionado</string>
+    <string name="sms_bubble_not_selected">No seleccionado</string>
+    <string name="r_sync_retry">Reintentar</string>
+    <string name="r_sync_last">Última sincronización: %1$s</string>
+    <string name="r_sync_failed_short">Error al sincronizar.</string>
+    <string name="r_call_answered_elsewhere">Respondida en otro dispositivo</string>
+    <string name="r_call_screen_ended">Llamada finalizada</string>
+</resources>

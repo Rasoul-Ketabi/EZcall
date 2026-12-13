@@ -3,6 +3,32 @@ package app.ezcall.android
 import android.content.Context
 import android.os.Build
 
+/** One instance per active route. A lossy transport is not evidence of a bad SIM mode. */
+internal class RouteStability(private val requiredMs: Long) {
+    private var since: Long? = null
+    private var lastPacket: Long? = null
+    private var lastLosses = 0
+    var authenticatedUplink = false
+        private set
+
+    fun receivedUplink() {
+        authenticatedUplink = true
+    }
+
+    fun observe(now: Long, queued: Boolean, losses: Int): Boolean {
+        val gap = lastPacket?.let { now - it >= AudioBridge.LIVE_QUEUE_MS } == true
+        if (!queued || gap || losses != lastLosses) {
+            since = null
+            authenticatedUplink = false
+        }
+        lastLosses = losses
+        lastPacket = now
+        if (!queued) return false
+        val start = since ?: now.also { since = it }
+        return now - start >= requiredMs
+    }
+}
+
 /** Real-call checks, with positive evidence kept per audio mode and Android build. */
 internal object UplinkHealth {
     enum class Result { REACHED, UNKNOWN }

@@ -44,6 +44,12 @@ final class ContactCopies: ObservableObject {
         if enabled { reconcile(contacts) }
     }
 
+    /// Identifiers of the contacts EasyCall created in the EasyCall group. Lists of iPhone contacts leave these
+    /// out so copies aren't imported back. Older copies also carry an `x-easycall-managed:` URL.
+    nonisolated static func managedContactIdentifiers() -> Set<String> {
+        ContactCopyStore.managedIdentifiers()
+    }
+
     private func setEnabled(_ value: Bool) {
         enabled = value
         UserDefaults.standard.set(value, forKey: "contactCopiesEnabled")
@@ -61,13 +67,25 @@ final class ContactCopies: ObservableObject {
 
 private actor ContactCopyStore {
     private static let author = "app.xcall.easycall-contacts"
+    /// Older versions marked copies with a visible URL field. New copies are tracked by identifier in the
+    /// ledger only, and the marker is removed from older copies the next time they're reconciled.
     private static let markerPrefix = "x-easycall-managed:"
     private let store = CNContactStore()
-    private var file: URL { URL.applicationSupportDirectory.appending(path: "EasyCallContactCopies.json") }
+    private static var ledgerFile: URL { URL.applicationSupportDirectory.appending(path: "EasyCallContactCopies.json") }
+    private var file: URL { Self.ledgerFile }
 
     private struct Entry: Codable {
-        let marker: String
+        /// The legacy URL marker, or nil for copies tracked only by identifier.
+        var marker: String?
         var identifier: String?
+        /// Set while a new copy is being saved. If the save never happened, the entry is dropped and retried.
+        var pending: Bool? = nil
+    }
+
+    static func managedIdentifiers() -> Set<String> {
+        guard let data = try? Data(contentsOf: ledgerFile),
+              let ledger = try? JSONDecoder().decode(Ledger.self, from: data) else { return [] }
+        return Set(ledger.entries.values.compactMap(\.identifier))
     }
 
     private struct Ledger: Codable {
@@ -109,17 +127,41 @@ private actor ContactCopyStore {
                 contact.urlAddresses.map { ($0.value as String, contact) }
                     .filter { $0.0.hasPrefix(Self.markerPrefix) }
             }, by: { $0.0 })
+            let byIdentifier = Dictionary(members.map { ($0.identifier, $0) }) { first, _ in first }
             var owned: [String: CNContact] = [:]
             for (key, entry) in ledger.entries {
-                let hits = marked[entry.marker, default: []]
-                if let sole = hits.first, hits.count == 1,
-                   ContactRules.isManagedCopy(inGroup: true, marker: sole.0, expectedMarker: entry.marker,
-                       identifier: sole.1.identifier, expectedID: entry.identifier,
-                       externallyChanged: changed.contains(sole.1.identifier)) {
-                    owned[key] = sole.1
-                    ledger.entries[key]?.identifier = sole.1.identifier
-                } else {
+                if let marker = entry.marker {
+                    let hits = marked[marker, default: []]
+                    if let sole = hits.first, hits.count == 1,
+                       ContactRules.isManagedCopy(inGroup: true, marker: sole.0, expectedMarker: marker,
+                           identifier: sole.1.identifier, expectedID: entry.identifier,
+                           externallyChanged: changed.contains(sole.1.identifier)) {
+                        owned[key] = sole.1
+                        ledger.entries[key]?.identifier = sole.1.identifier
+                        continue
+                    }
+                    // A legacy copy whose marker was already removed is still found by its identifier.
+                    if hits.isEmpty, let id = entry.identifier, let member = byIdentifier[id],
+                       !member.urlAddresses.contains(where: { ($0.value as String).hasPrefix(Self.markerPrefix) }),
+                       ContactRules.isManagedCopy(inGroup: true, marker: marker, expectedMarker: marker,
+                           identifier: member.identifier, expectedID: id, externallyChanged: changed.contains(id)) {
+                        owned[key] = member
+                        ledger.entries[key]?.marker = nil
+                        continue
+                    }
                     if entry.identifier != nil || !hits.isEmpty { ledger.suppressed.insert(key) }
+                    ledger.entries.removeValue(forKey: key)
+                } else if let id = entry.identifier, let member = byIdentifier[id],
+                          ContactRules.isManagedCopy(inGroup: true, marker: "", expectedMarker: "",
+                              identifier: member.identifier, expectedID: id, externallyChanged: changed.contains(id)) {
+                    owned[key] = member
+                    ledger.entries[key]?.pending = nil
+                } else if entry.pending == true, entry.identifier.flatMap({ byIdentifier[$0] }) == nil {
+                    // The copy was never saved; copy it again.
+                    ledger.entries.removeValue(forKey: key)
+                } else {
+                    // Missing, moved out of the group or edited outside EasyCall: leave it to the person.
+                    ledger.suppressed.insert(key)
                     ledger.entries.removeValue(forKey: key)
                 }
             }
@@ -184,6 +226,7 @@ private actor ContactCopyStore {
         let request = CNSaveRequest()
         request.transactionAuthor = Self.author
         var changes = !removing.isEmpty
+        var created: [String: CNMutableContact] = [:]
         for contact in removing.values {
             guard let mutable = contact.mutableCopy() as? CNMutableContact else { throw Failure.changed }
             request.delete(mutable)
@@ -191,33 +234,38 @@ private actor ContactCopyStore {
         for target in targets {
             let key = target.favoriteKey
             if let existing = owned[key] {
-                guard existing.givenName != target.name ||
+                let markers = existing.urlAddresses.filter { ($0.value as String).hasPrefix(Self.markerPrefix) }
+                guard !markers.isEmpty || existing.givenName != target.name ||
                     existing.phoneNumbers.map({ $0.value.stringValue }).sorted() != target.numbers.sorted() else { continue }
                 guard let mutable = existing.mutableCopy() as? CNMutableContact else { throw Failure.changed }
                 fill(mutable, from: target)
+                // Remove the legacy marker, which showed as a URL and synced with the person's contacts.
+                mutable.urlAddresses = existing.urlAddresses.filter { !($0.value as String).hasPrefix(Self.markerPrefix) }
+                ledger.entries[key] = Entry(marker: nil, identifier: existing.identifier)
                 request.update(mutable)
                 changes = true
             } else if let group, let container = ledger.container {
-                let marker = Self.markerPrefix + UUID().uuidString
                 let copy = CNMutableContact()
                 fill(copy, from: target)
-                copy.urlAddresses = [CNLabeledValue(label: "EasyCall", value: marker as NSString)]
-                ledger.entries[key] = Entry(marker: marker, identifier: nil)
+                // Journal the new identifier first so an interrupted copy can still be found and cleaned up.
+                ledger.entries[key] = Entry(marker: nil, identifier: copy.identifier, pending: true)
+                created[key] = copy
                 request.add(copy, toContainerWithIdentifier: container)
                 request.addMember(copy, to: group)
                 changes = true
             }
         }
 
-        // Journal new membership markers before writing to Contacts so an interrupted copy can be cleaned.
+        // Journal new copies before writing to Contacts so an interrupted copy can be cleaned.
         ledger.historyToken = baseline
         try save(ledger)
         if changes {
             try checkStore(baseline)
             try store.execute(request)
         }
+        for (key, copy) in created { ledger.entries[key] = Entry(marker: nil, identifier: copy.identifier) }
         for key in removing.keys { ledger.entries.removeValue(forKey: key) }
-        if !removing.isEmpty { try save(ledger) }
+        if !removing.isEmpty || !created.isEmpty { try save(ledger) }
     }
 
     private func checkStore(_ token: Data) throws {

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r_bt_audio_setup_timeout">Timeout della configurazione dell’audio Bluetooth. Riconnessione…</string>
+    <string name="r_sync_latest">Sincronizzazione delle ultime modifiche…</string>
+    <string name="r_sharing_save_failed">Impossibile salvare la modifica della condivisione su questo telefono.</string>
+    <string name="r_sms_request_save_failed">Impossibile salvare questa richiesta SMS su questo telefono.</string>
+    <string name="r_sms_not_sent">Non inviato – riprova</string>
+    <string name="r_call_other_device">Questa chiamata è gestita su un altro dispositivo.</string>
+    <string name="r_call_unavailable_here">Questa chiamata non è disponibile sul telefono mittente.</string>
+    <string name="r_call_end_on_sender">Termina questa chiamata sul telefono mittente.</string>
+    <string name="r_call_use_ussd">Usa Codice operatore (USSD) in Strumenti del telefono per inviare questo codice.</string>
+    <string name="r_decline_sms_failed">Il telefono mittente non è riuscito a rifiutare la chiamata con un SMS.</string>
+    <string name="r_decline_sms_invalid">Il telefono mittente non è riuscito a identificare il chiamante o la sua SIM, oppure il messaggio è troppo lungo.</string>
+    <string name="r_decline_sms_gone">La chiamata non è più disponibile per essere rifiutata con un SMS.</string>
+    <string name="r_decline_sms_unconfirmed">Il telefono mittente non ha potuto confermare il rifiuto della chiamata. Nessuna risposta è stata inviata.</string>
+    <string name="r_audio_calibration_timeout">Timeout della calibrazione audio.</string>
+    <string name="r_audio_40ms_unsupported">L’audio a 40 ms richiede un telefono ricevente e un collegamento Bluetooth compatibili.</string>
+    <string name="r_audio_coc_unavailable">L’audio L2CAP non è disponibile. Scegli un’altra connessione per l’audio della chiamata o sposta l’audio della chiamata sul telefono mittente.</string>
+    <string name="r_audio_wifi_unavailable">L’audio delle chiamate tramite Wi-Fi non è disponibile. Verifica che entrambi i telefoni siano sulla stessa rete o scegli un’altra connessione per l’audio della chiamata.</string>
+    <string name="r_sender_message">Telefono mittente: %1$s</string>
+    <string name="sms_bubble_sent">Inviato, %1$s, %2$s</string>
+    <string name="sms_bubble_received">Ricevuto, %1$s, %2$s</string>
+    <string name="sms_bubble_selected">Selezionato</string>
+    <string name="sms_bubble_not_selected">Non selezionato</string>
+    <string name="r_sync_retry">Riprova</string>
+    <string name="r_sync_last">Ultima sincronizzazione: %1$s</string>
+    <string name="r_sync_failed_short">Sincronizzazione non riuscita.</string>
+    <string name="r_call_answered_elsewhere">Risposta su un altro dispositivo</string>
+    <string name="r_call_screen_ended">Chiamata terminata</string>
+</resources>

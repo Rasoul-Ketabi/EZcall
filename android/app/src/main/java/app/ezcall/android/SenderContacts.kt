@@ -1,6 +1,10 @@
 package app.ezcall.android
 
 import android.Manifest.permission
+import android.content.ContentUris
+import android.graphics.BitmapFactory
+import android.provider.ContactsContract.CommonDataKinds.Photo
+import android.util.Base64
 import android.content.ContentProviderOperation as Operation
 import android.content.Context
 import android.provider.ContactsContract
@@ -45,21 +49,38 @@ internal class SenderContacts(private val context: Context) {
         if (country.isEmpty() || it.startsWith('+')) it else PhoneNumberUtils.formatNumberToE164(it, country) ?: it
     }
 
-    private data class Contact(val name: String, val lookup: String, val numbers: MutableSet<String> = linkedSetOf(),
+    private data class Contact(val name: String, val lookup: String, val photoStamp: String?,
+                               val numbers: MutableSet<String> = linkedSetOf(),
                                val rawIDs: MutableSet<Long> = mutableSetOf()) {
         val identity get() = digest(rawIDs.sorted().joinToString(","))
-        val revision get() = digest(JSONArray(listOf(identity, lookup, name, numbers.sorted())).toString())
+        val revision get() = digest(JSONArray(listOf(identity, lookup, name, numbers.sorted(), photoStamp)).toString())
     }
 
-    fun snapshot(): List<JSONObject> = read().map { (id, contact) ->
+    fun snapshot(photos: Boolean = false): List<JSONObject> = read().map { (id, contact) ->
         JSONObject().put("id", id).put("name", contact.name).put("numbers", JSONArray(contact.numbers.sorted()))
             .put("contactKey", contact.identity).put("revision", contact.revision)
+            .put("photoStamp", contact.photoStamp.takeIf { photos })
+    }
+
+    // Only read thumbnails after checking the directory version. Never relay an original image.
+    fun attachPhotos(items: List<JSONObject>) {
+        for (item in items) {
+            if (item.remove("photoStamp") == null) continue
+            val uri = ContentUris.withAppendedId(Contacts.CONTENT_URI, item.getString("id").toLong())
+            val bytes = try {
+                Contacts.openContactPhotoInputStream(resolver, uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)?.let { ContactPhoto.jpeg(it, 64, 1536) }
+                }
+            } catch (_: java.io.IOException) { null }
+            if (bytes != null) item.put("photo", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        }
     }
 
     private fun read(id: String? = null): Map<String, Contact> {
         val contacts = linkedMapOf<String, Contact>()
         resolver.query(
-            Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.LOOKUP_KEY, Data.RAW_CONTACT_ID),
+            Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.LOOKUP_KEY, Data.RAW_CONTACT_ID,
+                Contacts.PHOTO_ID, Contacts.CONTACT_LAST_UPDATED_TIMESTAMP),
             id?.let { "${Phone.CONTACT_ID} = ?" }, id?.let { arrayOf(it) }, "${Phone.CONTACT_ID} ASC, ${Data._ID} ASC"
         )?.use { cursor ->
             while (cursor.moveToNext()) {
@@ -68,7 +89,8 @@ internal class SenderContacts(private val context: Context) {
                 val number = cursor.getString(2).orEmpty().limitText(80).trim()
                 if (number.isEmpty()) continue
                 val contact = contacts.getOrPut(rowID) {
-                    Contact(cursor.getString(1).orEmpty().limitText(160), cursor.getString(3) ?: rowID)
+                    Contact(cursor.getString(1).orEmpty().limitText(160), cursor.getString(3) ?: rowID,
+                        cursor.getString(5)?.let { "$it:${cursor.getLong(6)}" })
                 }
                 contact.rawIDs.add(cursor.getLong(4))
                 if (contact.numbers.size < 24) contact.numbers.add(number)
@@ -105,6 +127,11 @@ internal class SenderContacts(private val context: Context) {
         val added = keys.toSet() - currentKeys
         if (hasContactNumberConflict(keys, currentKeys, if (added.isEmpty()) emptySet() else occupied(added, id))) return "duplicate"
 
+        val photo = if (packet.has("photo")) {
+            val encoded = packet.opt("photo") as? String ?: return "invalid"
+            if (encoded.isEmpty()) byteArrayOf()
+            else ContactPhoto.decode(encoded)?.let { ContactPhoto.jpeg(it) } ?: return "invalid"
+        } else null
         val operations = arrayListOf<Operation>()
         if (raw == null) {
             operations += Operation.newInsert(RawContacts.CONTENT_URI)
@@ -145,6 +172,28 @@ internal class SenderContacts(private val context: Context) {
             }
             values.zip(keys).filter { (_, k) -> phones.none { (key(it.value) ?: it.value.trim()) == k } }
                 .forEach { (number, _) -> operations += insertPhone(raw.first, number) }
+        }
+        if (!allowed()) return "denied"
+        if (photo != null) {
+            val existing = raw?.let { row ->
+                resolver.query(Data.CONTENT_URI, arrayOf(Data._ID, "is_read_only"),
+                    "${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} = ?",
+                    arrayOf(row.first, Photo.CONTENT_ITEM_TYPE), null)?.use { cursor ->
+                    if (cursor.count > 1) return "read_only"
+                    if (!cursor.moveToFirst()) null else {
+                        if (cursor.getInt(1) != 0) return "read_only"
+                        cursor.getString(0)
+                    }
+                } ?: if (contact?.photoStamp != null) return "read_only" else null
+            }
+            if (existing != null) {
+                val change = if (photo.isEmpty()) Operation.newDelete(Data.CONTENT_URI)
+                    else Operation.newUpdate(Data.CONTENT_URI).withValue(Photo.PHOTO, photo)
+                operations += change.withSelection("${Data._ID} = ? AND is_read_only = 0", arrayOf(existing))
+                    .withExpectedCount(1).build()
+            } else if (photo.isNotEmpty()) {
+                operations += insert(raw?.first, Photo.CONTENT_ITEM_TYPE).withValue(Photo.PHOTO, photo).build()
+            }
         }
         if (!allowed()) return "denied"
         resolver.applyBatch(ContactsContract.AUTHORITY, operations)

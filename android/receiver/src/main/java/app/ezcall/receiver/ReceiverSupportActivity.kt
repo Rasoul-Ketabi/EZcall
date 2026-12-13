@@ -79,7 +79,7 @@ internal class ReceiverSupportActivity : SupportActivity() {
                         .setPositiveButton(R.string.ez_support_feedback_action) { _, _ -> feedback.performClick() }
                         .setNeutralButton(R.string.r_open_beta) { _, _ ->
                             try {
-                                startActivity(Intent(Intent.ACTION_VIEW, "https://testflight.apple.com/join/gRnJCZ5E".toUri()))
+                                startActivity(Intent(Intent.ACTION_VIEW, "https://apps.apple.com/app/id6839342016".toUri()))
                             } catch (_: ActivityNotFoundException) {
                                 feedback.text = feedback.hint
                             }
