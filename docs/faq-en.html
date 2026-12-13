@@ -190,7 +190,7 @@
           <details id="internet-required" data-keywords="offline no internet wifi vpn آفلاین بدون نت فیلترشکن">
             <summary>Do pairing and relay need internet, Wi-Fi or a VPN?</summary>
             <div class="faq-answer">
-              <p>Pairing, call controls and local sync work over Bluetooth. Wi-Fi can be used for some <a href="#audio-setup">audio setup methods</a> and the optional local audio path. Downloads, updates and <a href="#server-use">the two EZcall server features</a> need internet. SIM calls and texts still depend on the Sender’s carrier service.</p>
+              <p>Pairing, call controls and local sync work over Bluetooth. Wi-Fi can be used for some <a href="#audio-setup">audio setup methods</a> and the optional local audio path. Downloads, updates and <a href="#server-use">EZcall’s server features</a> need internet. SIM calls and texts still depend on the Sender’s carrier service.</p>
               <a class="faq-link" href="#internet-required">Link to this answer</a>
             </div>
           </details>
@@ -595,8 +595,9 @@
             <summary>What does EZcall use a server for?</summary>
             <div class="faq-answer">
               <ol>
+                <li>Help paired phones establish an encrypted internet connection when Bluetooth is unavailable. Some networks block direct connections.</li>
                 <li>Wake a paired iPhone for an incoming call via Apple PushKit when the Bluetooth link is down.</li>
-                <li>Receive a connection test report after you confirm sending it from any of the three apps. Android Sender also offers a separate device report. Reports contain technical details such as the phone model, OS version and connection status.</li>
+                <li>Receive a technical report when you choose to send one. New versions allow one successful upload per installation every 24 hours. Local tests are unaffected. Reports contain technical details such as the phone model, OS version and connection status.</li>
               </ol>
               <p>Call audio, message contents and contacts travel directly between paired phones.</p>
               <a class="faq-link" href="#server-use">Link to this answer</a>
