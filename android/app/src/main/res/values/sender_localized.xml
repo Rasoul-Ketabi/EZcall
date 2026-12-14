@@ -160,4 +160,9 @@
     <string name="s_connection_report_sent">Connection report sent.</string>
     <string name="s_connection_report_send_failed">Couldn’t send the connection report. Check your internet connection and try again.</string>
     <string name="s_connection_report_daily">You can send one connection report every 24 hours.</string>
+    <string name="s_report_save">Save report</string>
+    <string name="s_report_file_notice">Save technical results from Sender and connected Receivers as a JSON file in a location you choose. No call recordings, contacts or messages are included.</string>
+    <string name="s_report_saved">Report saved</string>
+    <string name="s_report_save_failed">Could not save report</string>
+    <string name="s_mic_trial_passed">Two-way audio verified in the microphone test only. No setting was saved.</string>
 </resources>

@@ -341,7 +341,7 @@ enum SMSReaction: String, CaseIterable {
         var duplicates = Set<String>()
         var targets: [String: String] = [:]
         for sms in chronologicalMessages {
-            if let target = sms.reactionTargetID, messageIDs.contains(target) {
+            if sms.id != messageID, let target = sms.reactionTargetID, messageIDs.contains(target) {
                 targets[sms.id] = target
                 continue
             }

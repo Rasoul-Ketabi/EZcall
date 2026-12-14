@@ -41,6 +41,11 @@ internal class SenderCallControls(private val context: Context) {
     fun stateOf(id: String) = call(id)?.let(::state)
     // CONNECTING maps to "dialing" too, but its call audio doesn't exist yet.
     fun carriesRingback(id: String) = call(id)?.stateCompat == Call.STATE_DIALING
+    // Include local calls excluded from sharing, such as a conference or emergency call.
+    fun localAudioActive() = SenderInCallService.calls().keys.any { native ->
+        native.stateCompat in setOf(Call.STATE_ACTIVE, Call.STATE_DIALING, Call.STATE_CONNECTING) &&
+            entries[native]?.let { ownership.receiver(it.id) } == null
+    }
     fun receiverOwns(id: String, receiver: String) = ownership.receiver(id) == receiver
     fun release(id: String, receiver: String) = ownership.release(id, receiver)
     fun reset() {

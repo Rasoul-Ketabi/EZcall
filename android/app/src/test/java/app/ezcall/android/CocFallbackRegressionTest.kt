@@ -9,6 +9,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CocFallbackRegressionTest {
+    @Test fun liveSwitchRequiresAnExactBoundPeerSessionAndReadiness() {
+        val peer = ReceiverLink("iphone")
+        val recovery = RelayService.CoCGattRecovery("call", peer, 5, 464_000L)
+        assertFalse(recovery.accepts(peer, 5, 4, 5, 4, 456_010))
+        assertFalse(recovery.requestLive(4, false, 300, 194))
+        assertFalse(recovery.requestLive(0, true, 300, 194))
+        assertFalse(recovery.requestLive(4, true, 300, 0))
+        assertFalse(recovery.requestLive(4, true, 161, 194))
+        assertTrue(recovery.requestLive(4, true, 161, 96))
+        assertTrue(recovery.accepts(peer, 5, 4, 5, 4, 456_090))
+        assertFalse(recovery.accepts(ReceiverLink("iphone"), 5, 4, 5, 4, 456_090))
+        assertFalse(recovery.accepts(peer, 5, 4, 4, 4, 456_090))
+        assertFalse(recovery.accepts(peer, 5, 4, 5, 3, 456_090))
+        assertFalse(recovery.accepts(peer, 6, 4, 6, 4, 456_090))
+        assertFalse(recovery.accepts(peer, 5, 5, 5, 5, 456_090))
+        assertFalse(recovery.accepts(peer, 5, 4, 5, 4, 457_500))
+        assertFalse(recovery.waitingOn(peer, 6, 4))
+        assertFalse(recovery.waitingOn(peer, 5, 0))
+        assertFalse(recovery.waitingOn(ReceiverLink("iphone"), 5, 4))
+        assertTrue(recovery.waitingOn(peer, 5, 4))
+    }
+
+    @Test fun liveGattRequiresSpaceForTheNegotiatedOpusPackets() {
+        for (paired in listOf(false, true)) {
+            val packets = CallAudio.DownlinkPackets(BleAudioChannel.PAYLOAD_LIMIT, paired, CallMedia.COC)
+            val frames = List(if (paired) 2 else 1) { ByteArray(packets.frameLimit) }
+            assertEquals(packets.pack(frames).single().size, packets.maximumPayload)
+            assertEquals(if (paired) 194 else 96, packets.maximumPayload)
+        }
+    }
+
+    @Test fun a05TimingPreservesBidirectionalSequenceAcrossCarrierLoss() {
+        val key = ByteArray(32) { it.toByte() }
+        val sender = Wire.AudioSeal(key, 1, 2)
+        val phone = Wire.AudioSeal(key, 2, 1)
+        val pcm = ByteArray(96) { it.toByte() }
+        // Advance the real counters through 7 min 36 s of 20 ms frames without sleeping.
+        repeat(456 * 50) { sender.seal(pcm); phone.seal(pcm) }
+        for ((tx, rx) in listOf(sender to phone, phone to sender)) {
+            val late = tx.seal(pcm)
+            val gatt = tx.seal(pcm)
+            assertEquals(Wire.AudioSeal.sequence(late) + 1, Wire.AudioSeal.sequence(gatt))
+            assertArrayEquals(pcm, rx.open(gatt))
+            assertNull(rx.open(late))
+            assertNull(rx.open(gatt))
+        }
+    }
+
+    @Test fun gattHistoryRequiresTwoRecoveriesAndExpires() {
+        val week = 7L * 24 * 60 * 60 * 1000
+        val first = UplinkHealth.GattHistory(0, false).next(1000)
+        assertFalse(first.preferred)
+        val second = first.next(4000)
+        assertTrue(second.preferred && second.valid(5000))
+        assertFalse(second.valid(3999))
+        assertFalse(second.valid(4000 + week))
+        assertFalse(second.next(4000 + week).preferred)
+    }
+
     @Test fun calibratedMediaIsPreferredAndAnExplicitLockStillWins() {
         val hybrid = CallMediaPreference.HYBRID
         val select = RelayService.CoCGattRecovery.Companion

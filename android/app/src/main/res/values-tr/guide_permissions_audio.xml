@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="s_setup_device_permissions">Cihaz izinleri</string>
-    <string name="s_sharing_permissions">Tüm izinleri uygula</string>
-    <string name="s_guide_audio_test_retry">Yeniden test et</string>
-</resources>

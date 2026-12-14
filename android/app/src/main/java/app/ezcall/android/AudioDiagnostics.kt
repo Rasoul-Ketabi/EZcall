@@ -3,7 +3,7 @@ package app.ezcall.android
 /** The helper and the report exchange only these technical fields, never audio or raw log text. */
 internal object AudioDiagnostics {
     const val COMPONENT_PREFIX = "Audio report component: "
-    const val MAX_DETAIL = 512
+    const val MAX_DETAIL = 896
     const val RECENT_ATTEMPTS = 8
 
     enum class Stage {
@@ -12,6 +12,12 @@ internal object AudioDiagnostics {
         INJECT, INJECT_STALLED, ENDED
     }
 
+    val extendedFields = setOf("rx_channels", "sim_path", "playback", "rx_hz", "tx_hz", "handset_method", "direct",
+        "telephony_rx", "telephony_tx", "interceptable", "mic_trial", "uplink_check",
+        "tap_hz", "tap_state", "tap_score", "reply_score")
+    private val tapStates = setOf("pending", "reading", "unavailable", "no_data", "silent", "weak", "unmatched",
+        "matched", "capture_silenced", "tap_silenced", "read_error")
+    val directValues = DirectCallPaths.entries.map { it.name.lowercase() }.toSet()
     private val stages = Stage.entries.map { it.name.lowercase() }.toSet()
     private val routes = setOf("normal", "redirect")
     private val openErrors = setOf("permission_denied", "unsupported", "invalid_format", "invalid_state",
@@ -28,9 +34,19 @@ internal object AudioDiagnostics {
     fun attempt(detail: String): Map<String, Any>? = read(detail) { key, value ->
         when (key) {
             "stage" -> value.takeIf(stages::contains)
+            "direct" -> value.takeIf(directValues::contains)
+            "uplink_check" -> value.takeIf { it == "reached" || it == "unknown" }
+            "sim_path" -> value.takeIf { name -> SimPath.entries.any { it.name.lowercase() == name } }
+            "handset_method" -> value.takeIf { name -> HandsetMethod.entries.any { it.name.lowercase() == name } }
+            "playback" -> value.takeIf { it == "muted" || it == "minimum" || it == "audible" }
+            "rx_channels" -> value.toIntOrNull()?.takeIf { it == 1 || it == 2 }
+            "tap_state" -> value.takeIf(tapStates::contains)
+            "tap_score", "reply_score" -> value.toIntOrNull()?.takeIf { it in 0..9 }
+            "rx_hz", "tx_hz", "tap_hz" -> value.toIntOrNull()?.takeIf { it in TelephonyPcm.rates }
             "route", "active_route" -> value.takeIf(routes::contains)
             "open_error" -> value.takeIf(openErrors::contains)
-            "microphone_muted", "mute_requested" -> value.toBooleanStrictOrNull()
+            "microphone_muted", "mute_requested", "telephony_tx", "telephony_rx", "interceptable",
+            "mic_trial" -> value.toBooleanStrictOrNull()
             "written_receiver_bytes" -> value.toLongOrNull()?.takeIf { it in 0..9_007_199_254_740_991L }
             "read_error", "write_error" -> value.toIntOrNull()?.takeIf { it in -65_535..-1 }
             in attemptNumbers -> value.toIntOrNull()?.takeIf { it >= 0 }

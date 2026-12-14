@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="s_setup_device_permissions">أذونات الجهاز</string>
-    <string name="s_sharing_permissions">تطبيق كل الأذونات</string>
-    <string name="s_guide_audio_test_retry">إعادة الاختبار</string>
-</resources>

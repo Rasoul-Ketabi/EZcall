@@ -123,11 +123,12 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
     private let didBind: () -> Void
     private let onPacket: (Data) -> Void
     private let onWritable: () -> Void
-    private let onClosed: () -> Void
+    private let onClosed: (String) -> Void
     private let expectedProof: Data
     private var receivedProof = Data()
     private var incoming = CoCAudioFrames()
     private var pending: Data?
+    private var pendingExpiry: ContinuousClock.Instant?
     private var offset = 0
     private var deadline: Task<Void, Never>?
     private var closed = false
@@ -135,7 +136,7 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
     var writable: Bool { bound && !closed && pending == nil && output.hasSpaceAvailable }
 
     init?(channel: CBL2CAPChannel, token: Data, didBind: @escaping () -> Void, onPacket: @escaping (Data) -> Void,
-          onWritable: @escaping () -> Void, onClosed: @escaping () -> Void) {
+          onWritable: @escaping () -> Void, onClosed: @escaping (String) -> Void) {
         guard let input: InputStream = channel.inputStream, let output: OutputStream = channel.outputStream else { return nil }
         self.channel = channel
         self.input = input
@@ -152,14 +153,14 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
             stream.schedule(in: .main, forMode: .common)
             stream.open()
         }
-        armDeadline(.seconds(8))
+        armDeadline(.seconds(8), reason: "setup_timeout")
     }
 
-    private func armDeadline(_ delay: Duration) {
+    private func armDeadline(_ delay: Duration, reason: String) {
         deadline?.cancel()
         deadline = Task { [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
-            self?.fail()
+            self?.fail(reason)
         }
     }
 
@@ -170,7 +171,7 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
 
     func waitForWritable() {
         guard bound, !closed, pending == nil, !output.hasSpaceAvailable, deadline == nil else { return }
-        armDeadline(.milliseconds(500))
+        armDeadline(.milliseconds(1200), reason: "blocked")
     }
 
     func stopWaitingForWritable() {
@@ -181,13 +182,15 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
         // A partially written frame must finish to preserve the framing of the byte stream.
         guard bound, offset == 0 else { return }
         pending = nil
+        pendingExpiry = nil
         stopWaitingForWritable()
     }
 
-    func send(_ packet: Data) -> Bool {
+    func send(_ packet: Data, expires: ContinuousClock.Instant? = nil) -> Bool {
         guard writable, let frame = CoCAudioFrames.encode(packet) else { return false }
         pending = frame
-        armDeadline(.milliseconds(500))
+        pendingExpiry = expires
+        armDeadline(.milliseconds(1200), reason: "write_timeout")
         writePending()
         return !closed
     }
@@ -206,21 +209,26 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
         }
     }
 
-    private func fail() {
+    private func fail(_ reason: String) {
         guard !closed else { return }
         close()
-        onClosed()
+        onClosed(reason)
     }
 
     private func writePending() {
         guard let pending, output.hasSpaceAvailable else { return }
+        if bound, offset == 0, let pendingExpiry, pendingExpiry <= .now {
+            discardUnwrittenAudio()
+            return
+        }
         let count = pending.withUnsafeBytes { bytes in
             output.write(bytes.bindMemory(to: UInt8.self).baseAddress!.advanced(by: offset), maxLength: pending.count - offset)
         }
-        if count < 0 { fail(); return }
+        if count < 0 { fail("write"); return }
         offset += count
         if offset == pending.count {
             self.pending = nil
+            pendingExpiry = nil
             offset = 0
             if bound { cancelDeadline() }
         }
@@ -230,14 +238,14 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
         var buffer = [UInt8](repeating: 0, count: 1_024)
         while !closed && input.hasBytesAvailable {
             let count = input.read(&buffer, maxLength: buffer.count)
-            guard count > 0 else { fail(); return }
+            guard count > 0 else { fail(count == 0 ? "end" : "read"); return }
             var start = 0
             if !bound {
                 start = min(count, expectedProof.count - receivedProof.count)
                 receivedProof.append(contentsOf: buffer.prefix(start))
                 guard receivedProof.count == expectedProof.count else { continue }
                 let difference = zip(receivedProof, expectedProof).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) }
-                guard difference == 0 else { fail(); return }
+                guard difference == 0 else { fail("binding"); return }
                 receivedProof.removeAll()
                 bound = true
                 cancelDeadline()
@@ -248,7 +256,7 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
             do {
                 while !closed, let packet = try incoming.next() { onPacket(packet) }
             } catch {
-                fail()
+                fail("frame")
             }
         }
     }
@@ -256,7 +264,7 @@ private final class RelayCoC: NSObject, @preconcurrency StreamDelegate {
     func stream(_ stream: Stream, handle event: Stream.Event) {
         guard !closed else { return }
         if event.contains(.errorOccurred) || event.contains(.endEncountered) {
-            fail()
+            fail(event.contains(.errorOccurred) ? "stream" : "end")
         } else if event.contains(.hasBytesAvailable) {
             readAvailable()
         } else if event.contains(.hasSpaceAvailable) {
@@ -445,6 +453,9 @@ final class RelayController: NSObject, ObservableObject {
         let lan_audio_keep: Bool?
         let audio_media: String?
         let audio_calibration: Bool?
+        let audio_digital: Bool?
+        let audio_number: Bool?
+        let audio_health: Bool?
         let diagnostic_id: String?
         let libopus_downlink: Bool?
     }
@@ -467,6 +478,26 @@ final class RelayController: NSObject, ObservableObject {
         let id: UUID
         let audio_session: Int
         let ready_id: Int
+    }
+
+    private struct AudioHealth: Encodable {
+        let type = "audio_health"
+        let id: String
+        let audio_session: Int
+        let ready_id: Int
+        let window: Int
+        let received: Bool
+        let sending: Bool
+        let mic_expected: Bool
+        let played: Bool
+    }
+
+    private struct NumberDigit: Encodable {
+        let type = "audio_number_digit"
+        let id: String
+        let audio_session: Int
+        let ready_id: Int
+        let digit: String
     }
 
     private struct CalibrationPlayback: Encodable {
@@ -572,6 +603,7 @@ final class RelayController: NSObject, ObservableObject {
             dataRevision &+= 1
             let countryChanged = oldValue.smsLocal?.senderCountry != data.smsLocal?.senderCountry
             let messagesChanged = countryChanged || oldValue.messages != data.messages
+            if messagesChanged { cachedConversation = nil }
             let blockedChanged = oldValue.smsLocal?.blocked != data.smsLocal?.blocked
             if messagesChanged || blockedChanged || oldValue.smsLocal?.pinned != data.smsLocal?.pinned ||
                 oldValue.smsLocal?.muted != data.smsLocal?.muted ||
@@ -748,7 +780,24 @@ final class RelayController: NSObject, ObservableObject {
     @Published private(set) var sendingSMS = false
     @Published private(set) var smsStatus: (id: String, sent: Bool, message: String)?
     /// A pending or unconfirmed SMS that is not yet in the local history.
-    @Published private(set) var outgoingSMS: OutgoingSMS?
+    @Published private(set) var outgoingSMS: OutgoingSMS? {
+        didSet { cachedConversation = nil }
+    }
+    private var cachedConversation: (key: String, showing: String?, value: SMSConversation)?
+
+    func conversation(key: String, showing: String?) -> SMSConversation {
+        if let cachedConversation, cachedConversation.key == key, cachedConversation.showing == showing {
+            return cachedConversation.value
+        }
+        let outgoing = outgoingSMS.map {
+            RelaySMS(id: $0.id, address: $0.address, body: $0.body, date: $0.date.timeIntervalSince1970 * 1000,
+                     direction: "out", reactionTargetID: $0.reactionTargetID)
+        }
+        let snapshot = SMSConversation(data: data, key: key, messageID: showing, outgoing: outgoing,
+                                       canStore: outgoingSMS?.canStoreInHistory == true)
+        cachedConversation = (key, showing, snapshot)
+        return snapshot
+    }
     /// A one-off problem the person should see now, such as a call that couldn't start.
     @Published var notice: String?
     @Published var siriDestination: SiriDestination?
@@ -872,7 +921,7 @@ final class RelayController: NSObject, ObservableObject {
     private var sentOutgoingCall: PhoneCall? { outgoingDial?.sent == true ? phoneCall : nil }
     private var audioChannel: CBCharacteristic?
     private var coc: RelayCoC?
-    private var cocOffer: (id: String, psm: UInt16, token: Data, expires: ContinuousClock.Instant)?
+    private var cocOffer: (id: String, psm: UInt16, token: Data, live: Bool, expires: ContinuousClock.Instant)?
     private var callMedia: CallMedia?
     private var pendingAudioWrites: [(packet: Data, readyAt: ContinuousClock.Instant, expires: ContinuousClock.Instant)] = []
     private var nextAudioWriteAt = ContinuousClock.now
@@ -880,6 +929,12 @@ final class RelayController: NSObject, ObservableObject {
     private var mutedCoCAudioTimer: Task<Void, Never>?
     private var microphoneMuteChangedAt = ContinuousClock.now
     private var audioStreamID = UUID()
+    private var digitalAudioTest = false
+    @Published private(set) var numberTest = false
+    private var reportAudioHealth = false
+    private var healthReceived = false
+    private var healthSent = 0
+    private var healthPlayed = false
     private var audioActivation = UUID()
     private var routeRestart: Timer?
     private var microphoneReadiness = MicrophoneReadiness()
@@ -1433,7 +1488,7 @@ final class RelayController: NSObject, ObservableObject {
             compactReadyPeer = nil
             syncPushRoutes()
             isPaired = false
-            cancelHealthAlerts()
+            // The full notification reset below also removes both health alerts.
             batteryTier = 0
             refreshPasscodes()
             sharesContacts = false
@@ -1459,9 +1514,11 @@ final class RelayController: NSObject, ObservableObject {
             outgoingSMS = nil
             smsImportStartedAt = nil
             openedSMSNotifications.removeAll()
-            let notifications = UNUserNotificationCenter.current()
-            notifications.removeAllPendingNotificationRequests()
-            notifications.removeAllDeliveredNotifications()
+            notificationQueue.async {
+                let center = UNUserNotificationCenter.current()
+                center.removeAllPendingNotificationRequests()
+                center.removeAllDeliveredNotifications()
+            }
             status = .unlinked
             feedback = nil
             testDeadline?.invalidate()
@@ -1904,9 +1961,7 @@ final class RelayController: NSObject, ObservableObject {
     func resolveDialSIM(_ id: UUID, placingCall: Bool, sim: Int? = nil) {
         guard let request = dialSIMChoice, request.id == id else { return }
         dialSIMChoice = nil
-        let notifications = UNUserNotificationCenter.current()
-        notifications.removePendingNotificationRequests(withIdentifiers: ["dial-sim-choice"])
-        notifications.removeDeliveredNotifications(withIdentifiers: ["dial-sim-choice"])
+        removeNotifications(["dial-sim-choice"])
         guard placingCall, request.deadline.map({ ContinuousClock.now < $0 }) ?? true else { return }
         submitDial(request.number, sim: sim, prefersSystemUI: request.prefersSystemUI, sceneID: request.sceneID)
     }
@@ -2811,6 +2866,12 @@ final class RelayController: NSObject, ObservableObject {
 
     func sendCallTone(_ digit: Character, for id: UUID) -> Bool {
         guard "0123456789*#".contains(digit) else { return false }
+        if numberTest && id == audioCallID {
+            guard callAudioActive, let session = audioSession, let ready = pendingReadyID,
+                  ready > 0, digit.isNumber, canSendCallTones else { return false }
+            return send(NumberDigit(id: id.uuidString.lowercased(), audio_session: session,
+                                    ready_id: ready, digit: String(digit)))
+        }
         if canSendSystemTone(id) {
             send(["type": "call_dtmf", "id": id.uuidString.lowercased(), "digit": String(digit)])
             return handshake == .authenticated
@@ -3373,10 +3434,21 @@ final class RelayController: NSObject, ObservableObject {
     private var monitorLink = false
     private var batteryTier = 0
 
+    // UserNotifications can synchronously wait for a daemon reply. Keep those waits off the
+    // main actor and preserve enqueue order when a new message follows a clear or re-pair.
+    private let notificationQueue = DispatchQueue(label: "app.xcall.relay.notifications", qos: .userInitiated)
+
+    private func removeNotifications(_ ids: [String], deliveredOnly: Bool = false) {
+        guard !ids.isEmpty else { return }
+        notificationQueue.async {
+            let center = UNUserNotificationCenter.current()
+            if !deliveredOnly { center.removePendingNotificationRequests(withIdentifiers: ids) }
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
+    }
+
     private func cancelHealthAlerts(_ ids: [String] = ["health-link", "health-battery"]) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        removeNotifications(ids)
     }
 
     private func healthAlert(_ id: String, _ text: String, delay: TimeInterval = 0) {
@@ -3385,7 +3457,8 @@ final class RelayController: NSObject, ObservableObject {
         content.body = text
         content.sound = .default
         let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false) : nil
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { _ in }
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        notificationQueue.async { UNUserNotificationCenter.current().add(request) { _ in } }
     }
 
     private func clearSession(allowCallRecovery: Bool = true, allowWiFiContinuation: Bool = true) {
@@ -3463,9 +3536,7 @@ final class RelayController: NSObject, ObservableObject {
         finishSMSDeletion(false)
         if !callReplyNotifications.isEmpty {
             let identifiers = callReplyNotifications.map { notificationID("call", $0) }
-            let center = UNUserNotificationCenter.current()
-            center.removePendingNotificationRequests(withIdentifiers: identifiers)
-            center.removeDeliveredNotifications(withIdentifiers: identifiers)
+            removeNotifications(identifiers)
             callReplyNotifications.removeAll()
         }
         canWriteContacts = false
@@ -4073,11 +4144,11 @@ final class RelayController: NSObject, ObservableObject {
         guard !acknowledgingUnpair else { return }
         switch header.type {
         case "audio_coc_v2_offer":
-            struct Offer: Decodable { let id: String; let psm: UInt16; let token: Data }
+            struct Offer: Decodable { let id: String; let psm: UInt16; let token: Data; let gatt_switch: Bool? }
             guard coc == nil, let peripheral, let offer = try? decoder.decode(Offer.self, from: payload),
                   UUID(uuidString: offer.id) != nil, (0x80...0xff).contains(offer.psm), offer.token.count == 16,
                   cocOffer.map({ $0.expires <= .now }) ?? true else { return }
-            cocOffer = (offer.id, offer.psm, offer.token, .now.advanced(by: .seconds(8)))
+            cocOffer = (offer.id, offer.psm, offer.token, offer.gatt_switch == true, .now.advanced(by: .seconds(8)))
             peripheral.openL2CAPChannel(offer.psm)
         case "unpair":
             guard let id = header.id, UUID(uuidString: id) != nil else { throw WireError.malformed }
@@ -4180,10 +4251,7 @@ final class RelayController: NSObject, ObservableObject {
                 if call.state == .ended || call.call_control == false { resumeSyncAfterCall() }
             }
             if call.state != .ringing && callReplyNotifications.remove(call.id) != nil {
-                let center = UNUserNotificationCenter.current()
-                let identifiers = [notificationID("call", call.id)]
-                center.removePendingNotificationRequests(withIdentifiers: identifiers)
-                center.removeDeliveredNotifications(withIdentifiers: identifiers)
+                removeNotifications([notificationID("call", call.id)])
             }
             defer { if receivedCallTransport != nil { refreshLiveStatus() } }
             if call.managed == true {
@@ -4221,7 +4289,7 @@ final class RelayController: NSObject, ObservableObject {
                 if queuedAnswer == id { queuedAnswer = nil }
                 if audioCallID == id { stopAudio() }
                 calls.ended(id, reason: .answeredElsewhere)
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID("call", call.id)])
+                removeNotifications([notificationID("call", call.id)], deliveredOnly: true)
                 return
             }
             if wasRingingDuringRecovery, let id = UUID(uuidString: call.id) {
@@ -4375,19 +4443,43 @@ final class RelayController: NSObject, ObservableObject {
             } else {
                 startAudio(offer)
             }
+        case "audio_gatt":
+            // Keep the cipher counters, audio graph and CallKit activation for this exact route.
+            let route = try decoder.decode(CalibrationProgress.self, from: payload)
+            guard !internetConnected, !callReconnecting, callMedia == .coc, callAudioActive,
+                  callAudioEngineRunning, route.id == audioCallID, route.audio_session == audioSession,
+                  route.ready_id > 0, route.ready_id == pendingReadyID, audioChannel != nil,
+                  let peripheral, peripheral.maximumWriteValueLength(for: .withoutResponse) >= AudioSeal.overhead + 160
+            else { return }
+            mutedCoCAudioTimer?.cancel()
+            mutedCoCAudioTimer = nil
+            pendingAudioWrites.removeAll(keepingCapacity: true)
+            callMedia = .gatt
+            _ = send(["type": "audio_gatt_ready", "id": route.id.uuidString.lowercased(),
+                      "audio_session": String(route.audio_session), "ready_id": String(route.ready_id)])
         case "audio_active":
             let route = try decoder.decode(AudioActive.self, from: payload)
             guard route.id == audioCallID, route.audio_session == audioSession, route.ready_id == pendingReadyID,
                   callAudioEngineRunning, !callReconnecting, ["normal", "redirect"].contains(route.mode) else { return }
+            if reportAudioHealth && !callAudioActive {
+                scheduleAudioHealth(route, streamID: audioStreamID, window: 1)
+            }
             callAudioActive = true
             recordDiagnostic(.audioActive)
-            feedback = callAudio?.calibrating == true ? String(localized: "Listen now. Ask the person on the third phone to speak.") : nil
+            if numberTest {
+                feedback = String(localized: "Listen to the caller. Enter the two digits they repeat on the call keypad.")
+            } else if digitalAudioTest {
+                feedback = String(localized: "Testing audio automatically. No speaking needed.")
+            } else {
+                feedback = callAudio?.calibrating == true ? String(localized: "Listen now. Ask the person on the third phone to speak.") : nil
+            }
             audioReport?.add(.senderAudioActive, details: ["mode": route.mode])
             recordAudioProbe(audioDiagnosticID, "active")
         case "audio_calibration_speak", "audio_calibration_done":
             let progress = try decoder.decode(CalibrationProgress.self, from: payload)
             guard callAudio?.calibrating == true, callAudioActive, progress.id == audioCallID,
                   progress.audio_session == audioSession, progress.ready_id == pendingReadyID else { return }
+            if header.type == "audio_calibration_done" { numberTest = false }
             feedback = header.type == "audio_calibration_speak" ? String(localized: "Speak into this phone now. Pause between sentences, then ask the other person to reply.")
                 : String(localized: "Call audio setup passed. You can hang up.")
         case "audio_retry", "audio_stop":
@@ -4679,6 +4771,25 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    private func scheduleAudioHealth(_ route: AudioActive, streamID: UUID, window: Int) {
+        healthReceived = false
+        healthSent = 0
+        healthPlayed = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.callAudioActive, self.audioStreamID == streamID,
+                  self.audioCallID == route.id, self.audioSession == route.audio_session,
+                  self.pendingReadyID == route.ready_id else { return }
+            if !self.callReconnecting {
+                _ = self.send(AudioHealth(id: route.id.uuidString.lowercased(), audio_session: route.audio_session,
+                                          ready_id: route.ready_id, window: window, received: self.healthReceived,
+                                          sending: !self.muted && self.healthSent >= 20,
+                                          mic_expected: self.callAudio?.uplink == true && !self.muted,
+                                          played: self.healthPlayed))
+            }
+            self.scheduleAudioHealth(route, streamID: streamID, window: window + 1)
+        }
+    }
+
     private func startAudio(_ start: AudioStart) {
         guard !callReconnecting, let id = UUID(uuidString: start.id), acceptsCallAudio(id),
               let key = Data(base64Encoded: start.key), key.count == 32 else { return }
@@ -4708,7 +4819,10 @@ final class RelayController: NSObject, ObservableObject {
         keepsWiFiAudio = media == .wifi && session != nil && start.lan_audio_keep == true
         if let session { latestAudioSession = session }
         let gattWrite = internetConnected ? 501 : (peripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 0)
-        let maxWrite = callMedia == .wifi || callMedia == .coc ? AudioSeal.maxGattPacket : min(AudioSeal.maxGattPacket, gattWrite)
+        // A live transport switch keeps the Opus encoder, so bound its output to both usable links.
+        let reserveGatt = gattWrite >= AudioSeal.overhead + 160
+        let maxWrite = callMedia == .wifi || (callMedia == .coc && !reserveGatt) ?
+            AudioSeal.maxGattPacket : min(AudioSeal.maxGattPacket, gattWrite)
         let payloadLimit = maxWrite - AudioSeal.overhead
         let mediaReady = internetConnected || callMedia == .wifi || (callMedia == .coc ? coc?.bound == true : audioChannel != nil)
         let uplink = start.uplink && mediaReady && payloadLimit > 0 &&
@@ -4724,6 +4838,7 @@ final class RelayController: NSObject, ObservableObject {
         audioDiagnosticID = diagnosticID
         if requestedSmsLAN { retrySyncOverBluetooth(backoff: false) }
         audioSession = session
+        reportAudioHealth = start.audio_health == true && start.audio_calibration != true && session != nil
         let streamID = audioStreamID
         armSyncDeadline()
         let lanPCM = session != nil && start.lan_pcm_10 == true
@@ -4749,11 +4864,15 @@ final class RelayController: NSObject, ObservableObject {
                 microphoneEvent = nil
             }
             let calibrationSpeech: (@Sendable () -> Void)?
-            if start.audio_calibration == true, let session = start.audio_session {
+            if start.audio_calibration == true || reportAudioHealth, let session = start.audio_session {
                 calibrationSpeech = { [weak self] in
                     DispatchQueue.main.async {
                         guard let self, self.audioStreamID == streamID, self.audioCallID == id, self.callAudioActive,
                               self.audioSession == session, let ready = self.pendingReadyID else { return }
+                        if self.reportAudioHealth {
+                            self.healthPlayed = true
+                            return
+                        }
                         self.recordAudioProbe(diagnosticID, "downlink_played")
                         _ = self.send(CalibrationPlayback(id: id.uuidString.lowercased(), audio_session: session, ready_id: ready))
                     }
@@ -4772,7 +4891,7 @@ final class RelayController: NSObject, ObservableObject {
                     self.audioReport?.add(.routeChanged)
                     self.scheduleRouteRestart(activation: activation, retries: 2)
                 }
-            }, calibrationSpeech: calibrationSpeech, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
+            }, calibrating: start.audio_calibration == true, playbackSpeech: calibrationSpeech, microphoneEvent: microphoneEvent) { [weak self] packet, activation, capturedAt in
                 let deadline = capturedAt.advanced(by: CallAudio.microphoneBudget)
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
@@ -4783,6 +4902,7 @@ final class RelayController: NSObject, ObservableObject {
                         self.audioReport?.expired += 1
                         return
                     }
+                    if self.reportAudioHealth { self.healthSent += 1 }
                     if self.callMedia == .wifi {
                         _ = self.lanAudio?.send(packet, expires: deadline)
                     } else if lanPCM || self.lanAudio?.send(packet, expires: deadline) != true {
@@ -4795,6 +4915,8 @@ final class RelayController: NSObject, ObservableObject {
                                                   "media": callMedia?.rawValue ?? "legacy",
                                                   "downlink_codec": audio.downlinkCodec])
             audio.muted = muted
+            digitalAudioTest = start.audio_digital == true && start.audio_calibration == true && session != nil
+            numberTest = start.audio_number == true && start.audio_calibration == true && !digitalAudioTest && session != nil
             callAudio = audio
             let receiveWifi: (Data) -> Void = { [weak self] packet in
                 guard let self, self.audioStreamID == streamID else { return }
@@ -4838,6 +4960,8 @@ final class RelayController: NSObject, ObservableObject {
         lanAudio = nil
         pauseAudioEngine()
         callAudio = nil
+        digitalAudioTest = false
+        numberTest = false
         callMedia = nil
         audioCallID = nil
         audioStreamID = UUID()
@@ -4892,6 +5016,7 @@ final class RelayController: NSObject, ObservableObject {
         }
         guard audioSession == nil || callAudioActive,
               let audio = callAudio, let sequence = audio.receive(packet, wifi: transport == .wifi) else { return }
+        if reportAudioHealth { healthReceived = true }
         let raw = audio.lanPCM && transport == .wifi
         let now = ContinuousClock.now
         audioReport?.recordDownlink(sequence, transport: raw ? .wifiPCM : path, packetMs: raw ? 10 : downlinkPacketMs,
@@ -4933,7 +5058,7 @@ final class RelayController: NSObject, ObservableObject {
         if now >= nextAudioWriteAt {
             let entry = pendingAudioWrites[0]
             if useCoC {
-                guard coc?.send(entry.packet) == true else { return }
+                guard coc?.send(entry.packet, expires: entry.expires) == true else { return }
             } else if let audioChannel {
                 peripheral.writeValue(entry.packet, for: audioChannel, type: .withoutResponse)
             }
@@ -5445,13 +5570,16 @@ final class RelayController: NSObject, ObservableObject {
         }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         let logger = self.logger
-        UNUserNotificationCenter.current().add(request) { @Sendable error in
-            if error != nil {
-                logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
-            } else if messageID != nil {
-                logger.info("SMS notification accepted by iOS")
-            } else if id.hasPrefix("call-") {
-                logger.info("Call notification accepted by iOS")
+        notificationQueue.async {
+            if let codeExpiry, codeExpiry <= Date() { return }
+            UNUserNotificationCenter.current().add(request) { @Sendable error in
+                if error != nil {
+                    logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
+                } else if messageID != nil {
+                    logger.info("SMS notification accepted by iOS")
+                } else if id.hasPrefix("call-") {
+                    logger.info("Call notification accepted by iOS")
+                }
             }
         }
     }
@@ -5583,7 +5711,7 @@ final class RelayController: NSObject, ObservableObject {
             if expiry <= now { expired.append(notification.request.identifier) }
             else { scheduleSMSCodeNotificationExpiry(expiry) }
         }
-        if !expired.isEmpty { center.removeDeliveredNotifications(withIdentifiers: expired) }
+        removeNotifications(expired, deliveredOnly: true)
     }
 
     func enqueueSMSNotification(_ identifier: String) {
@@ -5606,9 +5734,7 @@ final class RelayController: NSObject, ObservableObject {
         let requestIDs = messageIDs.map { notificationID("message", $0) }
         let identifiers = messageIDs.union(requestIDs)
         openedSMSNotifications.removeAll { identifiers.contains($0) }
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: requestIDs)
-        center.removeDeliveredNotifications(withIdentifiers: requestIDs)
+        removeNotifications(requestIDs)
     }
 
     private func removeDeletedPasscodes(_ ids: Set<String>) {
@@ -6005,7 +6131,7 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
         }
         coc = RelayCoC(channel: channel, token: offer.token, didBind: { [weak self] in
             guard let self else { return }
-            if !self.send(["type": "audio_coc_v2_ready", "id": offer.id]) {
+            if !self.send(["type": "audio_coc_v2_ready", "id": offer.id, "gatt_switch": "1"]) {
                 self.coc?.close()
                 self.coc = nil
             }
@@ -6014,10 +6140,13 @@ extension RelayController: @preconcurrency CBCentralManagerDelegate, @preconcurr
             self.receiveCallAudio(packet, over: .l2cap)
         }, onWritable: { [weak self] in
             self?.flushAudioWrite()
-        }, onClosed: { [weak self] in
+        }, onClosed: { [weak self, offerID = offer.id, live = offer.live] reason in
             guard let self else { return }
             if self.callMedia == .coc, self.audioCallID != nil { self.audioReport?.beginRecovery() }
             self.coc = nil
+            if live && self.handshake == .authenticated {
+                _ = self.send(["type": "audio_coc_closed", "id": offerID, "reason": reason])
+            }
         })
     }
 

@@ -27,7 +27,7 @@ class PhoneToolsUiTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
 
-    @Test fun wifiListAndPasswordSheetInPersianAndArabic() {
+    @Test fun wifiListAndPasswordSheetInPersianAndEnglish() {
         val state = ReceiverState
         val applicationLocales = if (Build.VERSION.SDK_INT >= 33) {
             context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags()
@@ -47,7 +47,7 @@ class PhoneToolsUiTest {
                 )
             }
             for ((language, nightMode) in listOf(
-                "fa" to AppCompatDelegate.MODE_NIGHT_YES, "ar" to AppCompatDelegate.MODE_NIGHT_NO
+                "fa" to AppCompatDelegate.MODE_NIGHT_YES, "en" to AppCompatDelegate.MODE_NIGHT_NO
             )) {
                 setLocale(language)
                 ActivityScenario.launch<PhoneToolsActivity>(Intent(context, PhoneToolsActivity::class.java)).use { screen ->
@@ -55,7 +55,8 @@ class PhoneToolsUiTest {
                     var joinLabel = ""
                     var openLabel = ""
                     screen.onActivity {
-                        assertEquals(View.LAYOUT_DIRECTION_RTL, it.resources.configuration.layoutDirection)
+                        val direction = if (language == "fa") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+                        assertEquals(direction, it.resources.configuration.layoutDirection)
                         joinLabel = it.getString(R.string.ez_tools_wifi_join)
                         openLabel = it.getString(R.string.ez_tools_wifi_open)
                     }

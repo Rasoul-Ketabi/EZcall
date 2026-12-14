@@ -7,6 +7,62 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CallAudioCalibrationTest {
+    @Test fun microphoneTrialIsLimitedToOneNormalAttemptAndRequiresFreshConsent() {
+        val test = CallAudioCalibration()
+        val normal = CallAudioCalibration.Route(true, CallMedia.COC)
+        val routes = listOf(normal.copy(normal = false), normal, first)
+        test.arm("receiver", micTrial = true)
+        test.bind("call", routes)
+        assertEquals(normal, test.route)
+        test.active("call", 0)
+        test.played("call", 5_000)
+        test.speak("call")
+        test.played("call", 13_000)
+        test.reached("call", 14_000)
+        assertEquals(normal, test.confirm())
+        assertTrue(test.passedMicTrial)
+        assertFalse(test.micTrial)
+        test.arm("receiver")
+        assertFalse(test.micTrial)
+        assertFalse(test.passedMicTrial)
+        test.bind("next", routes)
+        assertEquals(routes.first(), test.route)
+        test.cancel()
+        test.arm("receiver", micTrial = true)
+        test.bind("failed", routes)
+        test.advance()
+        assertNull(test.route)
+    }
+
+    @Test fun microphoneTrialRequiresExplicitFlagCalibrationAndSupportedIsolation() {
+        val request = AudioBridge.CallStart(AudioBridge.MODE_IN_CALL, false, true, micTrial = true)
+        assertEquals(request, AudioBridge.CallStart.decode(request.encode()))
+        assertTrue(request.allowsMicTrial(true, isolationSupported = true))
+        assertFalse(request.allowsMicTrial(false, isolationSupported = true))
+        assertFalse(request.allowsMicTrial(true, isolationSupported = false))
+        assertFalse(request.copy(micTrial = false).allowsMicTrial(true, isolationSupported = true))
+        assertFalse(request.copy(isolateHandset = false).allowsMicTrial(true, isolationSupported = true))
+        assertNull(AudioBridge.CallStart.decode(request.copy(mode = AudioBridge.MODE_REDIRECT).encode()))
+    }
+
+    @Test fun liveCheckOfferEndsOnCancellationFailureOrUnsupportedRoute() {
+        val test = CallAudioCalibration()
+        assertFalse(test.offersTestTo("a"))
+        test.arm("a")
+        assertTrue(test.offersTestTo("a"))
+        assertFalse(test.offersTestTo("b"))
+        test.bind("one", listOf(first))
+        assertTrue(test.offersTestTo("a"))
+        test.fail("one", audioUnavailable = true)
+        assertFalse(test.offersTestTo("a"))
+        test.arm("a")
+        test.cancel()
+        assertFalse(test.offersTestTo("a"))
+        test.arm("a")
+        test.bind("two", emptyList())
+        assertFalse(test.offersTestTo("a"))
+    }
+
     @Test fun armedCalibrationAcceptsOnlyAnIncomingCallFromTheSelectedReceiver() {
         val calibration = CallAudioCalibration()
         calibration.arm("receiver-a")
@@ -93,6 +149,7 @@ class CallAudioCalibrationTest {
         val otherTransport = second.copy(normal = true)
         val candidates = listOf(first, otherTransport, alternate, second)
         val affectedBuilds = listOf(
+            "SM-S908E" to "S908EXXSEGZH4",
             "SM-S918B" to "S918BXXUAGZIF", "SM-A566B" to "A566BXXSFDZK1",
             "SM-A736B" to "A736BXXSCGZH1", "SM-F926B" to "F926BXXSJJZH3",
             "23129RAA4G" to "OS2.0.213.0.VNGMIXM"
@@ -105,7 +162,7 @@ class CallAudioCalibrationTest {
             for (playbackObserved in listOf(false, true)) {
                 val test = CallAudioCalibration()
                 test.arm()
-                test.bind("call", candidates, firmware.tryOtherCalibrationModeOnMissingUplink)
+                test.bind("call", candidates)
                 test.active("call", 0)
                 test.speak("call")
                 if (playbackObserved) test.played("call", CallAudioCalibration.SPEAK_AT_MS)
@@ -120,6 +177,31 @@ class CallAudioCalibrationTest {
                 }
             }
         }
+    }
+
+    @Test fun shortCallOnlyPromotesAnEligibleAlternateForTheSameReceiver() {
+        val normal = CallAudioCalibration.Route(true, CallMedia.COC)
+        val redirect = normal.copy(normal = false)
+        val routes = listOf(normal, first, redirect)
+        fun retry(receiver: String, available: List<CallAudioCalibration.Route>, played: Boolean = true): CallAudioCalibration.Route? {
+            val test = CallAudioCalibration()
+            test.arm("a")
+            test.bind("one", routes)
+            test.active("one", 0)
+            test.speak("one")
+            if (played) test.played("one", 16_000)
+            test.fail("one")
+            assertEquals(CallAudioCalibration.Phase.FAILED, test.phase)
+            test.dismissResult()
+            test.arm(receiver)
+            test.bind("two", available)
+            assertFalse(test.directionsVerified)
+            return test.route
+        }
+        assertEquals(redirect, retry("a", routes))
+        assertEquals(normal, retry("b", routes))
+        assertEquals(normal, retry("a", listOf(normal, first)))
+        assertEquals(normal, retry("a", routes, played = false))
     }
 
     @Test fun unavailableTelephonyAudioStopsThisTestAndAllowsAUserRetry() {

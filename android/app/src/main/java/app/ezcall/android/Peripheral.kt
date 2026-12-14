@@ -220,6 +220,8 @@ internal class Peripheral(
         var coc: BleAudioChannel? = null
         var cocOfferID: String? = null
         var cocBound = false
+        var liveGatt = false
+        var lastClosedOffer: String? = null
         val cocReady get() = cocBound && coc?.ready == true
         val gattPayload get() = Wire.AudioSeal.gattPayload(mtu)
         val capacity get() = minOf(gattPayload, 180)
@@ -1001,12 +1003,30 @@ internal class Peripheral(
             if (!connection.cocBound && connection.coc != null && !connection.closing &&
                 message.optString("id") == connection.cocOfferID) {
                 connection.cocBound = true
+                connection.liveGatt = message.optString(BleAudioChannel.SWITCH) == "1"
                 trace("L2CAP audio channel bound")
                 if (connection.coc?.ready == true) connection.link?.let(onAudioAvailabilityChanged)
             }
             return
         }
+        if (message.optString("type") == BleAudioChannel.CLOSED) {
+            val offer = message.optString("id")
+            if (offer == connection.lastClosedOffer || offer == connection.cocOfferID) {
+                val reason = BleAudioChannel.Failure.entries.firstOrNull { it.wire == message.optString("reason") } ?: return
+                recordChannelClose(reason, "peer")
+                // A half-open socket may not deliver EOF promptly. Never close a newer offer.
+                if (offer == connection.cocOfferID && connection.cocBound) connection.coc?.close()
+            }
+            return
+        }
         onRequest(checkNotNull(connection.link), message)
+    }
+
+    fun supportsLiveGatt() = audioPeer?.liveGatt == true && audioReady()
+
+    private fun recordChannelClose(reason: BleAudioChannel.Failure, source: String) {
+        ConnectionJournal.record(appContext, ConnectionJournal.Code.AUDIO_TRANSPORT,
+            "path=bluetooth, media=coc, coc_close=${reason.wire}, source=$source")
     }
 
     private fun offerCoC(connection: Peer) {
@@ -1020,7 +1040,7 @@ internal class Peripheral(
         val offerID = UUID.randomUUID().toString()
         connection.cocOfferID = offerID
         val token = ByteArray(BleAudioChannel.TOKEN_BYTES).also(SecureRandom()::nextBytes)
-        val offer = JSONObject().put("type", BleAudioChannel.OFFER).put("id", offerID).put("psm", listener.psm)
+        val offer = JSONObject().put(BleAudioChannel.SWITCH, true).put("type", BleAudioChannel.OFFER).put("id", offerID).put("psm", listener.psm)
             .put("token", Base64.encodeToString(token, Base64.NO_WRAP))
         if (!sendTo(link.id, offer)) {
             connection.cocListener = null
@@ -1056,6 +1076,8 @@ internal class Peripheral(
                 }, onClosed = { channel ->
                     if (connection.coc === channel) {
                         val wasBound = connection.cocBound
+                        connection.lastClosedOffer = connection.cocOfferID
+                        recordChannelClose(channel.failure, "sender")
                         if (!wasBound) deferCoC(connection)
                         connection.coc = null
                         connection.cocOfferID = null

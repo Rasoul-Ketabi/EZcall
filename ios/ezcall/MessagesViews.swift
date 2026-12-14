@@ -449,26 +449,10 @@ struct ConversationView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private struct Row: Identifiable {
-        let id: String
-        let body: String
-        let date: Date
-        let received: Bool
-        var pending = false
-        var separator = false
-        var reactions: [SMSReaction] = []
-    }
-
-    /// An SMS from this conversation that still needs a send result.
-    private var pending: RelayController.OutgoingSMS? {
-        guard let outgoing = relay.outgoingSMS, outgoing.reactionTargetID == nil,
-              relay.data.threadKey(outgoing.address) == threadID else { return nil }
-        if !outgoing.canStoreInHistory, relay.data.messages.contains(where: {
-            relay.data.threadKey($0.address) == threadID && $0.direction == "out" && $0.body == outgoing.body &&
-                $0.timestamp > outgoing.date.addingTimeInterval(-300)
-        }) { return nil }
-        return outgoing
-    }
+    private typealias Row = SMSConversation.Row
+    private var threadID: String { relay.data.threadKey(address) }
+    private var conversation: SMSConversation { relay.conversation(key: threadID, showing: messageID) }
+    private var pending: RelayController.OutgoingSMS? { conversation.showsPending ? relay.outgoingSMS : nil }
 
     private var pendingFailed: Bool {
         guard let pending, let result = relay.smsStatus else { return false }
@@ -479,45 +463,6 @@ struct ConversationView: View {
         pendingFailed && relay.smsStatus?.message.contains("Check Android before") == true
     }
 
-    private var rows: [Row] {
-        var rows: [Row] = []
-        let messages = threadMessages.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
-            .filter { sms in
-                guard let outgoing = relay.outgoingSMS, outgoing.reactionTargetID != nil else { return true }
-                return sms.reactionTargetID != nil || sms.direction != "out" || sms.body != outgoing.body ||
-                    relay.data.threadKey(outgoing.address) != threadID ||
-                    !(-2...120).contains(sms.timestamp.timeIntervalSince(outgoing.date))
-            }
-        let targets = SMSReaction.targets(in: messages, showing: messageID)
-        var reactions: [String: [String: SMSReaction]] = [:]
-        for sms in messages {
-            if let target = targets[sms.id], let (reaction, _) = SMSReaction.parse(sms.body) {
-                reactions[target, default: [:]][sms.direction] = reaction
-            } else {
-                rows.append(Row(id: sms.id, body: sms.body, date: sms.timestamp, received: sms.direction == "in"))
-            }
-        }
-        for index in rows.indices {
-            if let group = reactions[rows[index].id] {
-                rows[index].reactions = ["in", "out"].compactMap { group[$0] }
-            }
-        }
-        if let pending {
-            rows.append(Row(id: "pending-" + pending.id, body: pending.body, date: pending.date,
-                            received: false, pending: true))
-        }
-        for index in rows.indices {
-            rows[index].separator = index == 0 || rows[index].date.timeIntervalSince(rows[index - 1].date) > 3_600
-        }
-        return rows
-    }
-
-    private var threadID: String { relay.data.threadKey(address) }
-    private var threadMessages: [RelaySMS] {
-        let key = threadID
-        return relay.data.messages.filter { relay.data.threadKey($0.address) == key }
-    }
-    private var threadIDs: Set<String> { Set(threadMessages.map(\.id)) }
     private var blocked: Bool { relay.data.smsLocal?.isBlocked(address) == true }
     private var canReact: Bool {
         !blocked && !selectingMessages && relay.canSendSMS && !relay.sendingSMS && smsDestination(address) != nil
@@ -527,7 +472,9 @@ struct ConversationView: View {
     private var contactName: String? { contact.flatMap { $0.name.isEmpty ? nil : $0.name } }
 
     var body: some View {
-        let visibleRows = rows
+        let snapshot = conversation
+        let visibleRows = snapshot.rows
+        let threadIDs = snapshot.ids
         return conversationScroll(visibleRows)
             .scrollDismissesKeyboard(.interactively)
             .scrollDisabled(reactionMessageID != nil)
@@ -560,8 +507,8 @@ struct ConversationView: View {
                 .tint(Color.primary)
             }
         }
-        .task(id: address) {
-            if !blocked { relay.markSMS(threadIDs, read: true, manual: false) }
+        .task(id: blocked ? nil : threadID) {
+            if !blocked { relay.markSMS(conversation.ids, read: true, manual: false) }
         }
         .onChange(of: threadIDs) { [threadIDs] current in
             selectedMessages.formIntersection(current)

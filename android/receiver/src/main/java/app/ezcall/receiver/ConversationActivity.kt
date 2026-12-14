@@ -350,7 +350,11 @@ internal class ConversationActivity : AppCompatActivity() {
         smsCopyCode(sms.body)?.let { copySms(it, sensitive = true) }
     }
 
-    override fun onStop() { state.listeners.remove(::render); super.onStop() }
+    override fun onStop() {
+        state.listeners.remove(::render)
+        seenThreadMessages = emptySet()
+        super.onStop()
+    }
 
     override fun onPostResume() {
         super.onPostResume()
@@ -776,9 +780,15 @@ internal class ConversationActivity : AppCompatActivity() {
         val conversation = threads.thread(state.data.messages, state.attempts, country, key, requestedMessage)
         if (key != null && key !in state.data.smsLocal.blocked) {
             val ids = conversation.incomingIDs
-            val arrived = ids - seenThreadMessages
-            seenThreadMessages = ids
-            if (arrived.isNotEmpty()) composer.post { markSmsLocal(arrived, read = true, manual = false) }
+            if (ids !== seenThreadMessages) {
+                val arrived = ids - seenThreadMessages
+                seenThreadMessages = ids
+                if (arrived.isNotEmpty()) composer.post {
+                    if (::render in state.listeners && openedThread == key && key !in state.data.smsLocal.blocked) {
+                        markSmsLocal(arrived, read = true, manual = false)
+                    }
+                }
+            }
         }
         val storedIDs = conversation.storedIDs
         val reactionBadges = conversation.reactions
@@ -806,7 +816,8 @@ internal class ConversationActivity : AppCompatActivity() {
         val linkedRow = requestedMessage?.let { id -> messages.indexOfFirst { it.id == id } } ?: -1
         historyPage = if (linkedRow >= 0) linkedRow / 100 else historyPage.coerceIn(0, lastPage)
         val range = historyPage to lastPage
-        val rows = messages.drop(historyPage * 100).take(100).asReversed()
+        val start = historyPage * 100
+        val rows = messages.subList(start, minOf(start + 100, messages.size)).asReversed()
             .map { sms -> sms to state.attempts.find { it.sms.id == sms.id || it.syncedID == sms.id }?.detail }
         empty.findViewById<TextView>(android.R.id.title).setText(R.string.r_conversation_empty)
         empty.findViewById<TextView>(android.R.id.summary).setText(R.string.r_conversation_empty_detail)

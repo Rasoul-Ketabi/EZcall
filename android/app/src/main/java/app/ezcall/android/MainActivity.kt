@@ -69,7 +69,6 @@ import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.textview.MaterialTextView
 import rikka.shizuku.Shizuku
-import kotlin.math.abs
 
 @SuppressLint("MissingPermission")
 class MainActivity : AppCompatActivity() {
@@ -358,6 +357,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun navigateBack() {
         when {
+            detail == null && page == Page.AUDIO && calibrationPanel && !RelayState.calibration.running &&
+                RelayState.calibration.phase != CallAudioCalibration.Phase.WAITING -> closeTestPanel()
             pendingForgetReceiver != null -> showForgetReceiverConfirmation(null)
             detail == null && page == Page.CONNECTION && RelayState.current.qr != null -> cancelPairing()
             detail == Detail.WELCOME -> skipSetup()
@@ -1273,11 +1274,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         SenderTasks.connectionReport.takeOutcome()?.let { outcome ->
-            val (sent, senderOnly) = outcome.getOrDefault(false to false)
-            val message = if (sent) {
-                if (senderOnly) R.string.s_shared_report_sent_sender_only else R.string.s_connection_report_sent
-            } else if (reportCoolingDown(this)) R.string.s_connection_report_daily
-            else R.string.s_connection_report_send_failed
+            val message = when (outcome.getOrNull()) {
+                SenderTasks.ReportResult.SENT -> R.string.s_connection_report_sent
+                SenderTasks.ReportResult.SENDER_ONLY -> R.string.s_shared_report_sent_sender_only
+                SenderTasks.ReportResult.SAVED -> R.string.s_report_saved
+                SenderTasks.ReportResult.SAVE_FAILED -> R.string.s_report_save_failed
+                else -> if (reportCoolingDown(this)) return@let offerReportFile()
+                    else R.string.s_connection_report_send_failed
+            }
             android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
         }
         SenderTasks.audioSetup.takeOutcome()?.let { outcome ->
@@ -1560,6 +1564,10 @@ class MainActivity : AppCompatActivity() {
         val title = getString(current.title)
         guideHelp.contentDescription = getString(R.string.s_ui_guide_help_for, title)
         guideHelp.tooltipText = guideHelp.contentDescription
+        if (current == Step.CALL_TEST && supportsPstnCallAudio()) {
+            guideTestPanel = stack().also { content.addView(it, space(top = 12)) }
+            return
+        }
         if (current != Step.CALL_TEST) content.addView(row().apply {
             gravity = Gravity.CENTER
             val steps = Step.CALL_TEST.ordinal
@@ -1643,93 +1651,120 @@ class MainActivity : AppCompatActivity() {
         }
         val help = when {
             step.needsPstnAudio && !supportsPstnCallAudio() -> getString(R.string.s_audio_requires_android_13)
-            step == Step.CALL_TEST -> realAudioTestInstructions()
+            step == Step.CALL_TEST -> realAudioTestInstructions() + "\n\n" + getString(R.string.s_test_privacy)
             else -> getString(step.help)
         }
         ModalSheetBuilder(this).setTitle(title).setMessage(help)
             .setPositiveButton(R.string.s_ui_help_done, null).show()
     }
 
-    private fun addCalibrationPanel(panel: LinearLayout, ready: Boolean, calibrating: Boolean) {
-        val phase = RelayState.calibration.phase
-        val waiting = phase == CallAudioCalibration.Phase.WAITING
-        val card = stack().apply {
-            setPaddingRelative(dp(16), dp(16), dp(16), dp(12))
-            if (waiting) {
-                addView(sectionTitle(getString(R.string.s_calibration_make_call), R.style.TextAppearance_ezcall_HeadlineSmall)
-                    .apply { gravity = Gravity.CENTER }, space())
-            } else {
-                addView(row().apply {
-                    addView(sectionTitle(getString(R.string.s_ui_automatic_setup), R.style.TextAppearance_ezcall_TitleMedium),
-                        LinearLayout.LayoutParams(0, -2, 1f))
-                    if (!calibrating) addView(headerButton(R.drawable.ic_sender_close, getString(R.string.ez_close)) {
-                        calibrationPanel = false
-                        renderAudio()
-                        scroll.smoothScrollTo(0, 0)
-                    }, LinearLayout.LayoutParams(dp(48), dp(48)))
-                }, space())
-            }
-            if (waiting) {
-                addView(calibrationCallWaiting(), space(top = 16))
-                addView(secondaryText(getString(R.string.s_calibration_call_steps)), space(top = 16))
-            } else {
-                val message = calibrationMessage(phase, ready) ?: R.string.s_real_audio_third_phone
-                addView(secondaryText(getString(message)).apply {
-                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                }, space(top = 4))
-            }
-            if (calibrating) {
-                addView(outlineButton(getString(R.string.s_real_audio_cancel)) {
-                    calibrationPanel = false
-                    RelayService.cancelAudioCalibration()
-                }, space(top = 12))
-            } else if (phase == CallAudioCalibration.Phase.FAILED || phase == CallAudioCalibration.Phase.AUDIO_UNAVAILABLE) {
-                val report = if (connectionReporting) reportUploadProgress()
-                    else textButton(getString(R.string.s_connection_report), ::sendConnectionReport)
-                addView(report, space(top = 4))
-            }
-        }
-        panel.addView(surfaceCard(card), space(top = if (panel.childCount == 0) 0 else 12))
+    private fun closeTestPanel() {
+        calibrationPanel = false
+        renderAudio()
+        scroll.smoothScrollTo(0, 0)
     }
 
-    private fun calibrationCallWaiting() = stack().apply {
-        gravity = Gravity.CENTER_HORIZONTAL
-        val indicators = row()
-        val dots = List(3) { index ->
-            View(this@MainActivity).apply {
-                background = rounded(color(androidx.appcompat.R.attr.colorPrimary), 6)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                indicators.addView(this, LinearLayout.LayoutParams(dp(12), dp(12)).apply {
-                    if (index > 0) marginStart = dp(8)
-                })
-            }
-        }
-        addView(indicators, centered(0))
-        addView(text(getString(R.string.s_calibration_waiting_call), R.style.TextAppearance_ezcall_LabelLarge,
-            color(MaterialR.attr.colorOnSurfaceVariant)).apply {
-            gravity = Gravity.CENTER
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }, space(top = 8))
-        val pulse = ValueAnimator.ofFloat(0f, dots.size.toFloat()).apply {
-            duration = 1_200
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { animation ->
-                val position = animation.animatedValue as Float
-                dots.forEachIndexed { index, dot ->
-                    val distance = abs(position - index)
-                    val brightness = 1f - minOf(distance, dots.size - distance, 1f)
-                    dot.alpha = 0.5f + 0.5f * brightness
-                }
-            }
-        }
-        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(view: View) {
-                if (ValueAnimator.areAnimatorsEnabled()) pulse.start()
-            }
+    private fun chooseTest() {
+        if (detail != Detail.GUIDE) calibrationPanel = true
+        RelayState.calibration.dismissResult()
+        renderAudio()
+        scroll.smoothScrollTo(0, 0)
+    }
 
-            override fun onViewDetachedFromWindow(view: View) = pulse.cancel()
-        })
+    private val guidedSteps = listOf(R.string.s_real_audio_dial, R.string.s_test_repeat, R.string.s_test_keypad)
+
+    private fun guidedInstructions(waiting: Boolean) = surfaceCard(stack().apply {
+        setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
+        addView(row().apply {
+            if (waiting) addView(spinner(), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) })
+            val title = if (waiting) R.string.s_calibration_waiting_call else R.string.s_test_duration
+            addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_TitleMedium).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, space())
+        guidedSteps.forEachIndexed { index, step ->
+            addView(row().apply {
+                ViewCompat.setScreenReaderFocusable(this, true)
+                addView(text(java.text.NumberFormat.getIntegerInstance(resources.configuration.locales[0]).format(index + 1),
+                    R.style.TextAppearance_ezcall_LabelLarge, color(MaterialR.attr.colorOnPrimaryContainer)).apply {
+                    gravity = Gravity.CENTER
+                    minWidth = dp(32)
+                    minHeight = dp(32)
+                    background = rounded(color(MaterialR.attr.colorPrimaryContainer), 16)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
+                addView(secondaryText(getString(step)), LinearLayout.LayoutParams(0, -2, 1f))
+            }, space(top = 16))
+        }
+        addView(divider(0), space(top = 16))
+        addView(body(getString(R.string.s_test_manual_detail)), space(top = 12))
+    })
+
+    // One screen for the Audio tab and setup guide, including in-call updates.
+    private fun addCalibrationPanel(panel: LinearLayout, ready: Boolean, guide: Boolean = false) {
+        val test = RelayState.calibration
+        val phase = test.phase
+        val waiting = phase == CallAudioCalibration.Phase.WAITING
+        val active = test.running || waiting
+        val choosing = phase == CallAudioCalibration.Phase.IDLE || phase == CallAudioCalibration.Phase.UPDATE_RECEIVER
+        val title = if (!choosing && test.digital) R.string.s_test_auto else R.string.s_real_audio_title
+        panel.addView(row().apply {
+            addView(sectionTitle(getString(title), R.style.TextAppearance_ezcall_HeadlineSmall),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            if (!guide && !active) addView(headerButton(R.drawable.ic_sender_close,
+                getString(R.string.ez_close), action = ::closeTestPanel), LinearLayout.LayoutParams(dp(48), dp(48)))
+        }, space())
+        if (choosing) {
+            calibrationMessage(phase, ready)?.let {
+                panel.addView(secondaryText(getString(it)), space(top = 8))
+            }
+            panel.addView(guidedInstructions(waiting = false), space(top = 16))
+            panel.addView(body(getString(R.string.s_test_privacy)), space(top = 12))
+            panel.addView(actionButton(getString(R.string.s_test_start_manual), ::armAudioCalibration)
+                .apply { isEnabled = ready }, space(top = 16))
+            return
+        }
+        if (waiting && test.guidedNumber) {
+            panel.addView(guidedInstructions(waiting = true), space(top = 16))
+            panel.addView(outlineButton(getString(R.string.s_real_audio_cancel)) {
+                RelayService.cancelAudioCalibration()
+            }, space(top = 16))
+            return
+        }
+        val state = test.progress()
+        val message = calibrationMessage(phase, ready)
+        val card = stack().apply {
+            setPaddingRelative(dp(20), dp(16), dp(20), dp(20))
+            if (waiting) {
+                addView(row().apply {
+                    addView(spinner(), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(12) })
+                    addView(sectionTitle(getString(R.string.s_calibration_waiting_call),
+                        R.style.TextAppearance_ezcall_TitleMedium), LinearLayout.LayoutParams(0, -2, 1f))
+                }, space())
+                addView(divider(0), space(top = 16))
+                addView(secondaryText(getString(if (test.digital) R.string.s_test_auto_wait
+                    else R.string.s_calibration_call_steps)), space(top = 16))
+                if (test.digital && test.endAfterTest) addView(groupLabel(R.string.s_test_hangup_on), space(top = 12))
+            } else {
+                addTestProgress(this, state)
+                if (message != null) addView(secondaryText(calibrationText(message)).apply {
+                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                }, space(top = 8))
+            }
+        }
+        panel.addView(surfaceCard(card), space(top = 16))
+        if (active) {
+            panel.addView(outlineButton(getString(R.string.s_real_audio_cancel)) {
+                RelayService.cancelAudioCalibration()
+            }, space(top = 16))
+        } else {
+            panel.addView(tonalButton(getString(R.string.s_guide_audio_test_retry), ::chooseTest), space(top = 16))
+            if (phase == CallAudioCalibration.Phase.FAILED || phase == CallAudioCalibration.Phase.AUDIO_UNAVAILABLE ||
+                phase == CallAudioCalibration.Phase.SPEECH_UNAVAILABLE) {
+                panel.addView(if (connectionReporting) reportUploadProgress()
+                    else textButton(getString(R.string.s_connection_report), ::sendConnectionReport), space(top = 8))
+            }
+        }
+        if (phase != CallAudioCalibration.Phase.PASSED || state?.finished?.size != 1) addTestHistory(panel, state)
     }
 
     private fun renderSettings() {
@@ -1898,6 +1933,8 @@ class MainActivity : AppCompatActivity() {
     private fun liveAudio(): CallAudio.Status? = RelayState.audio?.takeUnless { it == CallAudio.Status.NONE }
         ?: setupAudioReady?.takeUnless { RelayState.current.running }
 
+    private fun CallAudio.Status?.canTestAudio() = this == CallAudio.Status.TWO_WAY || this == CallAudio.Status.LISTEN
+
     private fun audioTitle(): String = when {
         audioBusy -> getString(R.string.s_starting_audio)
         !supportsPstnCallAudio() -> getString(R.string.s_ui_audio_unavailable)
@@ -1923,6 +1960,7 @@ class MainActivity : AppCompatActivity() {
         val reporting: Boolean,
         val calibrationPanel: Boolean,
         val calibrationPhase: CallAudioCalibration.Phase,
+        val progress: CallAudioCalibration.Progress?,
         val normalCallMode: Boolean,
         val mediaPreference: CallMediaPreference,
         val calibratedReceiver: String?,
@@ -1945,13 +1983,14 @@ class MainActivity : AppCompatActivity() {
         val receivers = pairedReceiverDevices(relay)
         val receiverId = receivers.firstOrNull { it.id == calibration.waitingFor }?.id
             ?: (receivers.singleOrNull { it.connected } ?: receivers.singleOrNull())?.id
+        if (calibrating) calibrationPanel = true
         val display = AudioDisplay(audioTitle(), active, configured, audioBusy, paired,
             relay.connected, callSharingReady() && hasPermission(permission.CALL_PHONE),
             paired || (configured && LocalAdb.hasKey()),
             CallAudio.Setup.method(this),
             setupAudioError, rootGranted,
             connectionReporting, calibrating || calibrationPanel,
-            calibration.phase, CallAudio.Setup.normalCallMode(this), CallAudio.Setup.mediaPreference(this),
+            calibration.phase, calibration.progress(), CallAudio.Setup.normalCallMode(this), CallAudio.Setup.mediaPreference(this),
             receiverId, receiverId?.let { UplinkHealth.calibration(this, it) },
             receiverId?.let { UplinkHealth.overrides(this, it) } ?: UplinkHealth.Overrides())
         if (shownAudio == display) return
@@ -1968,6 +2007,7 @@ class MainActivity : AppCompatActivity() {
                 panel.addView(surfaceCard(stack().apply {
                     setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
                     addView(sectionTitle(getString(R.string.s_calibration_saved), R.style.TextAppearance_ezcall_TitleMedium))
+                    methodLabel(route)?.let { addView(secondaryText(it), space(top = 4)) }
                     addView(ChipGroup(this@MainActivity).apply {
                         chipSpacingHorizontal = dp(8)
                         chipSpacingVertical = dp(4)
@@ -1999,7 +2039,14 @@ class MainActivity : AppCompatActivity() {
         val networkSetup = detail == Detail.NETWORK_SETUP
         val methods = detail == Detail.AUDIO_SETUP || networkSetup
         val twoWayAudio = supportsPstn && display.active == CallAudio.Status.TWO_WAY && !display.busy && display.error == null
-        val ready = twoWayAudio && display.connected && display.callSharing
+        val canTest = supportsPstn && display.active.canTestAudio() && !display.busy && display.error == null &&
+            display.connected && display.callSharing
+        panel.removeAllViews()
+        if (!methods && display.calibrationPanel) {
+            addCalibrationPanel(panel, canTest)
+            return
+        }
+        val ready = canTest && (twoWayAudio || display.calibratedRoute != null)
         val info = when {
             display.busy && startingRoot && !display.rootGranted -> R.string.s_audio_root_request
             display.busy && startingRoot -> R.string.s_audio_root_starting
@@ -2009,12 +2056,11 @@ class MainActivity : AppCompatActivity() {
             twoWayAudio && !display.callSharing -> R.string.s_audio_sharing_needed_detail
             ready && display.calibratedRoute != null -> null
             ready -> R.string.s_ui_test_ready
-            display.active == CallAudio.Status.LISTEN -> R.string.s_audio_listen_info
+            display.active == CallAudio.Status.LISTEN -> R.string.guide_live_check
             display.configured && !relay.running -> R.string.s_audio_resume_info
             !display.configured -> R.string.s_audio_setup_info
             else -> R.string.s_audio_two_way_required
         }
-        panel.removeAllViews()
         val title = when {
             networkSetup -> getString(if (display.busy) R.string.s_sender_network_starting else R.string.s_sender_network_setup)
             display.error == R.string.s_audio_port_help -> getString(R.string.s_audio_port_failed)
@@ -2025,7 +2071,7 @@ class MainActivity : AppCompatActivity() {
             else -> display.title
         }
         val action = if (methods || display.busy) null else when {
-            twoWayAudio -> null
+            twoWayAudio || ready -> null
             !supportsPstn -> R.string.s_ui_ready_methods to ::openAudioSetup
             display.configured && display.method != null -> R.string.s_audio_restart to { restartAudio(display.method) }
             else -> R.string.s_setup_audio to ::openAudioSetup
@@ -2038,16 +2084,8 @@ class MainActivity : AppCompatActivity() {
             if (!methods && !display.busy) {
                 val controls = stack().apply {
                     setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
-                    if (ready && display.calibratedRoute == null && !display.calibrationPanel) {
-                        addView(body(getString(R.string.s_calibration_intro)), space().apply { bottomMargin = dp(8) })
-                    }
-                    if (ready) addView(actionRow(
-                        actionButton(getString(if (display.calibratedRoute == null) R.string.s_ui_automatic_setup
-                            else R.string.ez_section_test_audio)) {
-                            calibrationPanel = true
-                            armAudioCalibration()
-                            renderAudio()
-                        }
+                    if (canTest) addView(actionRow(
+                        actionButton(getString(R.string.s_real_audio_title), ::chooseTest)
                     ), space())
                     action?.let { (label, run) ->
                         addView(actionButton(getString(label), run), space(top = 8))
@@ -2061,7 +2099,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (!methods) {
-            if (display.calibrationPanel) addCalibrationPanel(panel, ready, calibrating)
             if (supportsPstn && (twoWayAudio || display.configured && display.method != null)) {
                 panel.addView(settingsGroup(settingsRow(R.drawable.ic_settings, getString(R.string.s_ui_ready_methods),
                     getString(R.string.s_ui_ready_methods_detail), enabled = !display.busy, action = ::openAudioSetup),
@@ -2149,6 +2186,7 @@ class MainActivity : AppCompatActivity() {
     private data class GuideTestDisplay(
         val phase: CallAudioCalibration.Phase,
         val route: CallAudioCalibration.Route?,
+        val progress: CallAudioCalibration.Progress?,
         val ready: Boolean,
         val reporting: Boolean
     )
@@ -2161,7 +2199,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (step == Step.AUDIO) {
             guideAudioStatus?.text = setupAudioError?.let(::getString)?.takeUnless { audioBusy } ?: audioTitle()
-            if (!audioBusy && liveAudio() == CallAudio.Status.TWO_WAY) {
+            if (!audioBusy && liveAudio().canTestAudio()) {
                 setGuideAction(R.string.s_real_audio_title, action = ::openRealAudioTest)
                 guideAction.addView(textButton(getString(R.string.s_ui_finish_guide), ::finishGuide), space(top = 8))
             } else {
@@ -2173,46 +2211,123 @@ class MainActivity : AppCompatActivity() {
         val panel = guideTestPanel ?: return
         val calibration = RelayState.calibration
         val phase = calibration.phase
-        val ready = !audioBusy && RelayState.current.connected && liveAudio() == CallAudio.Status.TWO_WAY && callSharingReady()
-        val display = GuideTestDisplay(phase, calibration.route, ready, connectionReporting)
+        val ready = !audioBusy && RelayState.current.connected && liveAudio().canTestAudio() &&
+            callSharingReady() && hasPermission(permission.CALL_PHONE)
+        val display = GuideTestDisplay(phase, calibration.route, calibration.progress(), ready, connectionReporting)
         if (shownGuideTest == display) return
         shownGuideTest = display
         panel.removeAllViews()
-        calibrationMessage(phase, ready)?.let {
-            panel.addView(body(getString(it)).apply {
-                gravity = Gravity.CENTER
-                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            }, space())
-        }
-        when (phase) {
-            CallAudioCalibration.Phase.IDLE, CallAudioCalibration.Phase.UPDATE_RECEIVER ->
-                setGuideAction(R.string.s_calibration_start, ready, ::armAudioCalibration)
-            CallAudioCalibration.Phase.PASSED -> {
-                setGuideAction(R.string.s_ui_finish_guide, action = ::finishGuide)
-                guideAction.addView(textButton(getString(R.string.s_guide_audio_test_retry), ::armAudioCalibration), space(top = 8))
-            }
-            CallAudioCalibration.Phase.FAILED, CallAudioCalibration.Phase.AUDIO_UNAVAILABLE -> {
-                if (connectionReporting) {
-                    guideAction.removeAllViews()
-                    guideAction.addView(reportUploadProgress(), space())
-                } else {
-                    setGuideAction(R.string.s_connection_report, action = ::sendConnectionReport)
-                }
-                guideAction.addView(textButton(getString(R.string.s_guide_audio_test_retry), ::armAudioCalibration)
-                    .apply { isEnabled = ready }, space(top = 8))
-            }
-            else -> setGuideAction(R.string.s_real_audio_cancel, action = RelayService.Companion::cancelAudioCalibration)
-        }
+        addCalibrationPanel(panel, ready, guide = true)
+        guideAction.removeAllViews()
+        if (calibration.running || phase == CallAudioCalibration.Phase.WAITING) {
+            guideAction.visibility = View.GONE
+        } else setGuideAction(R.string.s_ui_finish_guide, action = ::finishGuide)
     }
 
-    private fun calibrationMessage(phase: CallAudioCalibration.Phase, ready: Boolean) = when (phase) {
+    private fun stepName(route: CallAudioCalibration.Route): String {
+        val name = when (route.sim) {
+            SimPath.SYSTEM -> if (route.method.reduced) methodLabel(route)!! else getString(audioModeLabel(route.normal))
+            SimPath.RX -> "RX"
+            SimPath.TX -> "TX"
+            SimPath.BOTH -> "RX + TX"
+        }
+        return "$name · ${route.media.name}"
+    }
+
+    private fun addTestProgress(panel: LinearLayout, state: CallAudioCalibration.Progress?) {
+        if (state == null || state.total == 0) return
+        val title = getString(if (state.current == null) R.string.s_test_tested else R.string.s_test_step,
+            state.number, state.total)
+        panel.addView(groupLabel(R.string.s_test_step, title), space())
+        state.current?.let {
+            panel.addView(sectionTitle(stepName(it), R.style.TextAppearance_ezcall_HeadlineSmall).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                contentDescription = "$title · ${stepName(it)}"
+            }, space(top = 4))
+        }
+        panel.addView(LinearProgressIndicator(this).apply {
+            max = state.total
+            progress = if (RelayState.calibration.phase == CallAudioCalibration.Phase.PASSED) state.total else state.finished.size
+            trackThickness = dp(6)
+            trackCornerRadius = dp(3)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, space(top = 12))
+    }
+
+    private fun addTestHistory(panel: LinearLayout, state: CallAudioCalibration.Progress?) {
+        if (state == null || state.finished.isEmpty()) return
+        panel.addView(groupLabel(R.string.s_test_results), space(top = 20))
+        val list = stack()
+        state.finished.forEachIndexed { index, step ->
+            val outcome = when (step.outcome) {
+                CallAudioCalibration.Outcome.VERIFIED -> R.string.s_test_verified
+                CallAudioCalibration.Outcome.INTERNAL -> R.string.s_test_internal
+                CallAudioCalibration.Outcome.NO_PLAYBACK -> R.string.s_test_no_playback
+                CallAudioCalibration.Outcome.INCONCLUSIVE -> R.string.s_test_inconclusive
+            }
+            if (index > 0) list.addView(divider(), space())
+            list.addView(row().apply {
+                ViewCompat.setScreenReaderFocusable(this, true)
+                setPaddingRelative(dp(16), dp(12), dp(16), dp(12))
+                addView(text(java.text.NumberFormat.getIntegerInstance().format(index + 1),
+                    R.style.TextAppearance_ezcall_LabelLarge, color(MaterialR.attr.colorOnSecondaryContainer)).apply {
+                    gravity = Gravity.CENTER
+                    minWidth = dp(36)
+                    minHeight = dp(36)
+                    background = rounded(color(MaterialR.attr.colorSecondaryContainer), 18)
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
+                addView(stack().apply {
+                    addView(text(stepName(step.route), R.style.TextAppearance_ezcall_TitleMedium))
+                    addView(body(getString(outcome)), space(top = 2))
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+            }, space())
+        }
+        panel.addView(surfaceCard(list), space(top = 8))
+    }
+
+    private fun methodLabel(route: CallAudioCalibration.Route): String? = when (route.method) {
+        HandsetMethod.DEFAULT -> null
+        HandsetMethod.MUTE -> getString(if (route.normal) R.string.s_method_mute else R.string.s_method_redirect) +
+            when (route.sim) {
+                SimPath.SYSTEM -> ""
+                SimPath.RX -> " · RX"
+                SimPath.TX -> " · TX"
+                SimPath.BOTH -> " · RX + TX"
+            }
+        HandsetMethod.LOW -> getString(R.string.s_method_low)
+        HandsetMethod.GAIN -> getString(R.string.s_method_gain)
+    }
+
+    private fun calibrationText(message: Int): String {
+        val label = RelayState.calibration.route?.takeUnless { RelayState.calibration.running }?.let(::methodLabel)
+        return listOfNotNull(label, getString(message)).joinToString("\n")
+    }
+
+    private fun calibrationMessage(phase: CallAudioCalibration.Phase, ready: Boolean) = when {
+        RelayState.calibration.digital && phase == CallAudioCalibration.Phase.WAITING -> R.string.s_digital_steps
+        phase == CallAudioCalibration.Phase.CONNECTING -> R.string.s_calibration_connecting
+        RelayState.calibration.digital && RelayState.calibration.running && RelayState.calibration.downlinkPlayed ->
+            R.string.s_test_playback
+        RelayState.calibration.digital && RelayState.calibration.running -> R.string.s_digital_active
+        RelayState.calibration.digital && phase == CallAudioCalibration.Phase.FAILED -> R.string.s_digital_failed
+        RelayState.calibration.acoustic && phase == CallAudioCalibration.Phase.WAITING -> R.string.s_acoustic_steps
+        RelayState.calibration.acoustic && RelayState.calibration.running -> R.string.s_acoustic_active
+        RelayState.calibration.acoustic && phase == CallAudioCalibration.Phase.FAILED -> R.string.s_acoustic_failed
+        else -> speechCalibrationMessage(phase, ready)
+    }
+
+    private fun speechCalibrationMessage(phase: CallAudioCalibration.Phase, ready: Boolean) = when (phase) {
         CallAudioCalibration.Phase.IDLE -> if (ready) null else R.string.s_real_audio_setup
         CallAudioCalibration.Phase.WAITING -> R.string.s_real_audio_dial
         CallAudioCalibration.Phase.CONNECTING -> R.string.s_calibration_connecting
         CallAudioCalibration.Phase.LISTENING -> R.string.s_calibration_listen
-        CallAudioCalibration.Phase.SPEAKING -> R.string.s_calibration_speak
-        CallAudioCalibration.Phase.PASSED -> R.string.s_calibration_passed
+        CallAudioCalibration.Phase.SPEAKING -> if (RelayState.calibration.number?.checkingSpeech == true)
+            R.string.s_test_checking else R.string.s_calibration_speak
+        CallAudioCalibration.Phase.INTERNAL -> R.string.s_digital_local
+        CallAudioCalibration.Phase.PASSED -> if (RelayState.calibration.passedMicTrial) R.string.s_mic_trial_passed
+            else R.string.s_calibration_passed
         CallAudioCalibration.Phase.FAILED -> R.string.s_calibration_failed
+        CallAudioCalibration.Phase.SPEECH_UNAVAILABLE -> R.string.s_calibration_speech_unavailable
         CallAudioCalibration.Phase.AUDIO_UNAVAILABLE -> R.string.s_calibration_audio_unavailable
         CallAudioCalibration.Phase.UPDATE_RECEIVER -> R.string.s_calibration_update_receiver
     }
@@ -2326,9 +2441,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun callSharingReady() = Feature.CALLS.active(this) && Feature.CONTROL.active(this)
 
-    private fun realAudioTestInstructions() = getString(R.string.s_calibration_help, getString(R.string.s_real_audio_dial))
+    private fun realAudioTestInstructions() = (guidedSteps + R.string.s_test_manual_detail)
+        .joinToString("\n\n") { getString(it) }
 
     private fun openRealAudioTest() {
+        RelayState.calibration.dismissResult()
         saveStep(Step.CALL_TEST)
         if (detail == Detail.GUIDE) renderPage() else showDetail(Detail.GUIDE)
     }
@@ -2339,9 +2456,13 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.s_real_audio_end_first).setPositiveButton(android.R.string.ok, null).show()
             return
         }
+        fun start(receiver: String?) {
+            RelayService.armAudioCalibration(receiver)
+            scroll.smoothScrollTo(0, 0)
+        }
         val receivers = RelayService.calibrationReceivers()
         if (receivers.size <= 1) {
-            RelayService.armAudioCalibration(receivers.singleOrNull())
+            start(receivers.singleOrNull())
             return
         }
         val devices = pairedReceiverDevices(RelayState.current).associateBy { it.id }
@@ -2351,7 +2472,7 @@ class MainActivity : AppCompatActivity() {
                 ?: getString(R.string.s_paired_device_number, suffix)
         }
         ModalSheetBuilder(this).setTitle(R.string.s_calibration_choose_receiver)
-            .setItems(names.toTypedArray()) { _, index -> RelayService.armAudioCalibration(receivers[index]) }
+            .setItems(names.toTypedArray()) { _, index -> start(receivers[index]) }
             .setNegativeButton(R.string.ez_cancel, null).show()
     }
 
@@ -2394,15 +2515,24 @@ class MainActivity : AppCompatActivity() {
             serviceRunning = { RelayState.current.running }) { renderLink(RelayState.current) }
     }
 
+    private val saveReport = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) collectReport(uri) }
+
+    private fun offerReportFile() {
+        ModalSheetBuilder(this).setTitle(R.string.s_connection_report_daily)
+            .setMessage(R.string.s_report_file_notice)
+            .setNegativeButton(R.string.ez_cancel, null)
+            .setPositiveButton(R.string.s_report_save) { _, _ -> saveReport.launch("EZcall-report.json") }
+            .show()
+    }
+
     private fun sendConnectionReport() {
-        if (reportCoolingDown(this)) {
-            android.widget.Toast.makeText(this, R.string.s_connection_report_daily, android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
         if (connectionReporting) return
+        if (reportCoolingDown(this)) return offerReportFile()
         val preferences = getPreferences(Context.MODE_PRIVATE)
         if (preferences.getBoolean("shared_connection_report_upload_accepted", false)) {
-            uploadReport()
+            collectReport()
             return
         }
         ModalSheetBuilder(this).setTitle(R.string.s_connection_report)
@@ -2410,11 +2540,11 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.ez_cancel, null)
             .setPositiveButton(R.string.s_connection_report_acknowledge) { _, _ ->
                 preferences.edit().putBoolean("shared_connection_report_upload_accepted", true).apply()
-                uploadReport()
+                collectReport()
             }.show()
     }
 
-    private fun uploadReport() {
+    private fun collectReport(destination: android.net.Uri? = null) {
         if (connectionReporting) return
         val context = applicationContext
         val upload = uploadConnectionReport
@@ -2431,8 +2561,14 @@ class MainActivity : AppCompatActivity() {
             collected.await(10, java.util.concurrent.TimeUnit.SECONDS)
             val reports = receivers
             val test = ConnectionCheck.latestReport(context)?.let { JSONObject(it.toString()) }
-            val sent = runCatching { upload(context, test, reports) }.getOrDefault(false)
-            sent to reports.isEmpty()
+            if (destination != null) {
+                val saved = runCatching {
+                    val data = DeviceProfile.cloudReport(context, test, reports).current
+                    checkNotNull(context.contentResolver.openOutputStream(destination, "wt")).use { it.write(data) }
+                }
+                if (saved.isSuccess) SenderTasks.ReportResult.SAVED else SenderTasks.ReportResult.SAVE_FAILED
+            } else if (!upload(context, test, reports)) SenderTasks.ReportResult.SEND_FAILED
+            else if (reports.isEmpty()) SenderTasks.ReportResult.SENDER_ONLY else SenderTasks.ReportResult.SENT
         }
         renderLink(RelayState.current)
         renderAudio()

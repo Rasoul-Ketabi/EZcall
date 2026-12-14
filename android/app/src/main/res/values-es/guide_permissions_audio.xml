@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="s_setup_device_permissions">Permisos del dispositivo</string>
-    <string name="s_sharing_permissions">Aplicar todos los permisos</string>
-    <string name="s_guide_audio_test_retry">Volver a probar</string>
-</resources>

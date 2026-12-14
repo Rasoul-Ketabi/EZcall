@@ -7,6 +7,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmsWorkflowTest {
+    @Test fun inboxReusesGroupingUntilHistoryCountryOrSendAttemptsChange() {
+        var normalized = 0
+        val groups = InboxThreads { address, country -> normalized++; "$country:$address" }
+        val messages = List(5000) { ReceivedSms("m$it", "123", "body", 5000L - it, "in") }
+        val first = groups.group(messages, emptyList(), "IR")
+        assertEquals(5000, first["IR:123"]?.size)
+        repeat(30) { assertTrue(groups.group(messages, emptyList(), "IR") === first) }
+        assertEquals(1, normalized)
+        val pending = SmsAttempt(messages.first().copy(id = "pending", date = 6000, direction = "out"), "Sending")
+        assertEquals("pending", groups.group(messages, listOf(pending), "IR")["IR:123"]?.first()?.id)
+        assertEquals(5000, groups.group(messages, listOf(pending.copy(syncedID = "m0")), "IR")["IR:123"]?.size)
+        assertEquals(5000, groups.group(messages, emptyList(), "US")["US:123"]?.size)
+        assertTrue(groups.group(emptyList(), emptyList(), "US").isEmpty())
+    }
+
     @Test fun inboxSearchFindsOlderTextAndLocalizedPhoneNumbers() {
         val latest = ReceivedSms("latest", "+1 (202) 555-0101", "See you soon", 200, "in")
         val older = latest.copy(id = "older", body = "Bring the project deck", date = 100)

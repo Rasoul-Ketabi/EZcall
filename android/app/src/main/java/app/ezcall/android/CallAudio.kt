@@ -30,13 +30,14 @@ internal fun supportsHandsetAudioIsolation(sdk: Int = Build.VERSION.SDK_INT) = s
  */
 internal class CallAudio(private val context: Context, private val events: Events) {
     interface Events {
+        fun onNumberSpoken(attempt: Int, readiness: Int, probe: GuidedNumber, value: Int?, available: Boolean)
         fun onAudioStatus(status: Status)
         fun onAudioStarted(attempt: Int, key: ByteArray, uplink: Boolean, pairedDownlink: Boolean, lanPcm: Boolean, directOpus: Boolean)
         fun onRouteActive(attempt: Int, readiness: Int, mode: Int)
         fun onAudioStopped(attempt: Int, reason: String?, routeFailed: Boolean, uplinkReception: String? = null)
         fun lanPcmReady(): Boolean
         fun onAudioPacket(attempt: Int, readiness: Int, packet: ByteArray, lanPcm: Boolean)
-        fun onUplinkCheck(attempt: Int, result: Int, mode: Int)
+        fun onUplinkCheck(attempt: Int, readiness: Int, result: Int, mode: Int, paths: DirectCallPaths)
     }
 
     enum class Status(val wire: String) { NONE("none"), LISTEN("listen"), TWO_WAY("two_way") }
@@ -57,6 +58,7 @@ internal class CallAudio(private val context: Context, private val events: Event
             media == CallMedia.COC -> minOf(96, payloadLimit)
             else -> payloadLimit
         }
+        val maximumPayload get() = if (paired) 2 + 2 * frameLimit else frameLimit
         private var pending: ByteArray? = null
 
         fun pack(frames: List<ByteArray>): List<ByteArray> {
@@ -74,9 +76,14 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     private class Stream(val callId: String, val attempt: Int, val downlink: DownlinkPackets, val lanPcm: Boolean,
-                         val directOpus: Boolean, val preparedWifiReady: () -> Boolean) {
+                         val directOpus: Boolean, val preparedWifiReady: () -> Boolean, val liveGatt: Boolean) {
         val key = ByteArray(32).also(SecureRandom()::nextBytes)
         val seal = Wire.AudioSeal(key, Wire.AudioSeal.ANDROID_TO_IPHONE, Wire.AudioSeal.IPHONE_TO_ANDROID)
+        @Volatile var number: GuidedNumber? = null
+        @Volatile var playing: GuidedNumber? = null
+        var numberBank: GuidedVoice? = null
+        var guidedCall: GuidedCall? = null
+        @Volatile var feedback: GuidedFeedback? = null
         val uplink = BleAudioReception()
         val capturedHalves = LanPcm.Pair()
         val receivedHalves = LanPcm.Pair()
@@ -89,14 +96,17 @@ internal class CallAudio(private val context: Context, private val events: Event
         var decoder: Opus.Decoder? = null
         @Volatile var readiness = 0
         @Volatile var activeReadiness = 0
+        @Volatile var lastDecodedAt = 0L
         var open = true
     }
 
     fun connect(launch: Boolean) = post { ensureLink(launch) }
 
     fun begin(callId: String, attempt: Int, payloadLimit: Int, media: CallMedia, supportsPairs: Boolean, normal: Boolean,
-              lanPcm: Boolean, calibration: Boolean = false,
+              lanPcm: Boolean, calibration: Boolean = false, micTrial: Boolean = false, acoustic: Boolean = false,
+              digital: Boolean = false, guidedCall: GuidedCall? = null,
               isolateHandset: Boolean = false, directOpus: Boolean = false,
+              method: HandsetMethod = HandsetMethod.DEFAULT, sim: SimPath = SimPath.SYSTEM,
               preparedWifiReady: () -> Boolean = { false }) = post {
         endStream(null)
         val current = ensureLink(launch = true)
@@ -105,11 +115,29 @@ internal class CallAudio(private val context: Context, private val events: Event
             return@post
         }
         val fastCapture = lanPcm
-        stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs, media), fastCapture, directOpus, preparedWifiReady)
+        val bank = if (guidedCall != null) runCatching {
+            PersianDigits.prepare(context.applicationContext)
+            guidedCall.prompts(context.resources)
+        }.getOrElse {
+            events.onAudioStopped(attempt, "Audio calibration timed out.", false)
+            return@post
+        } else null
+        stream = Stream(callId, attempt, DownlinkPackets(payloadLimit, supportsPairs, media), fastCapture,
+            directOpus, preparedWifiReady,
+            // A reduced handset level or OEM SIM path was verified only on the calibrated transport.
+            liveGatt = media == CallMedia.COC && !calibration && !method.reduced && sim == SimPath.SYSTEM).also {
+                it.guidedCall = guidedCall
+                it.numberBank = bank
+            }
         try {
             val mode = if (normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT
-            val payload = AudioBridge.CallStart(mode, fastCapture, isolateHandset).encode()
-            val command = if (calibration) AudioBridge.START_CALIBRATION else AudioBridge.START
+            val payload = AudioBridge.CallStart(mode, fastCapture, isolateHandset, micTrial, method, sim).encode()
+            val command = when {
+                calibration && digital -> AudioBridge.START_DIGITAL
+                calibration && acoustic -> AudioBridge.START_ACOUSTIC
+                calibration -> AudioBridge.START_CALIBRATION
+                else -> AudioBridge.START
+            }
             AudioBridge.write(current.output, command,
                 AudioBridge.tagged(attempt, payload))
         } catch (_: IOException) {
@@ -122,6 +150,66 @@ internal class CallAudio(private val context: Context, private val events: Event
         endStream(reason, restoreHandset = restoreHandset)
     }
 
+    fun numberTest(attempt: Int, readiness: Int) =
+        stream?.takeIf { it.attempt == attempt && it.activeReadiness == readiness }?.number
+
+    // Start only once, after RelayService has committed this exact route to the Receiver.
+    fun startNumberPlayback(attempt: Int, readiness: Int, probe: GuidedNumber) {
+        val audio = stream ?: return
+        val current = link ?: return
+        synchronized(audio) {
+            if (audio.attempt != attempt || audio.activeReadiness != readiness ||
+                audio.number !== probe || audio.playing != null) return
+            audio.playing = probe
+        }
+        thread(name = "ezcall-guided-voice", isDaemon = true) {
+            fun active() = stream === audio && link === current && audio.activeReadiness == readiness &&
+                audio.playing === probe
+            try {
+                probe.playToSim(SystemClock::elapsedRealtime, Thread::sleep, ::active, { audio.feedback }) { frame ->
+                    synchronized(current.output) {
+                        if (active()) AudioBridge.write(current.output, AudioBridge.PCM,
+                            AudioBridge.tagged(readiness, frame))
+                    }
+                }
+            } catch (_: IOException) {
+                post { if (link === current && stream === audio) drop(current) }
+            } finally {
+                synchronized(audio) { if (audio.playing === probe) audio.playing = null }
+            }
+        }
+    }
+
+    fun numberFeedback(test: GuidedNumber, answer: GuidedNumber.Answer): Long {
+        val audio = stream ?: return 0
+        synchronized(audio) {
+            if (audio.number !== test) return 0
+            val bank = audio.numberBank ?: return 0
+            val clip = when (answer) {
+                GuidedNumber.Answer.CORRECT -> bank.success
+                GuidedNumber.Answer.SPOKEN_WRONG -> bank.wrong
+                GuidedNumber.Answer.UNCLEAR -> bank.unclear
+                else -> return 0
+            }
+            val feedback = GuidedFeedback(clip, SystemClock.elapsedRealtime())
+            audio.feedback = feedback
+            test.discard()
+            if (answer == GuidedNumber.Answer.CORRECT) {
+                audio.numberBank = null
+                audio.guidedCall = null
+                audio.number = null
+            }
+            return feedback.duration
+        }
+    }
+
+    fun gattSwitchPayload(attempt: Int, readiness: Int) =
+        stream?.takeIf { it.liveGatt && it.attempt == attempt && it.activeReadiness == readiness }
+            ?.downlink?.maximumPayload ?: 0
+
+    fun lastDecodedAt(attempt: Int, readiness: Int) =
+        stream?.takeIf { it.attempt == attempt && it.activeReadiness == readiness }?.lastDecodedAt ?: 0L
+
     fun setReceiverReady(readiness: Int, silenceHandset: Boolean = false) = post {
         val current = (link ?: if (silenceHandset) ensureLink(launch = true) else null) ?: return@post
         val audio = stream
@@ -129,6 +217,11 @@ internal class CallAudio(private val context: Context, private val events: Event
         if (audio != null) synchronized(audio) {
             audio.readiness = readiness
             audio.activeReadiness = 0
+            audio.playing = null
+            audio.number?.discard()
+            audio.number = null
+            audio.feedback = null
+            audio.lastDecodedAt = 0L
             audio.downlink.reset()
             audio.capturedHalves.clear()
             audio.receivedHalves.clear()
@@ -163,14 +256,16 @@ internal class CallAudio(private val context: Context, private val events: Event
             current.receivedUplink.incrementAndGet()
             val number = Wire.AudioSeal.sequence(packet)
             current.uplink.record(number)
-            decoding.execute { decode(current, readiness, payload, receivedAt, number, raw) }
+            // Never mix or replay Receiver speech captured during a prompt, retry or closing clip.
+            if (current.number == null && current.playing == null)
+                decoding.execute { decode(current, readiness, payload, receivedAt, number, raw) }
         }
         return true
     }
 
     fun close() {
         post {
-            endStream(null)
+            endStream(null, restoreHandset = true)
             link?.let(::drop)
         }
         control.shutdown()
@@ -184,7 +279,17 @@ internal class CallAudio(private val context: Context, private val events: Event
         } else Setup.open(context)
         link = opened
         setStatus(opened?.status ?: Status.NONE)
-        if (opened != null) thread(name = "xcall-audio-link", isDaemon = true) { read(opened) }
+        if (opened != null) {
+            thread(name = "xcall-audio-link", isDaemon = true) { read(opened) }
+            // A user can send a report after Android has already stopped the helper.
+            // Use a separate authenticated socket, never block call setup or start another helper.
+            thread(name = "ezcall-audio-profile", isDaemon = true) {
+                runCatching {
+                    val method = Setup.method(context) ?: return@runCatching
+                    if (link === opened) AudioSetupDiagnostics.remember(context, method, Setup.diagnostics(context))
+                }
+            }
+        }
         return opened
     }
 
@@ -214,14 +319,20 @@ internal class CallAudio(private val context: Context, private val events: Event
                         if (route != AudioBridge.MODE_IN_CALL && route != AudioBridge.MODE_REDIRECT) continue
                         synchronized(audio) {
                             if (readiness == 0 || audio.readiness != readiness) return@synchronized
+                            if (audio.activeReadiness == readiness) return@synchronized
+                            audio.number = audio.numberBank?.let {
+                                audio.guidedCall?.next(it.digits, it.retry, SystemClock.elapsedRealtime())
+                            }
                             audio.activeReadiness = readiness
                             events.onRouteActive(attempt, readiness, route)
                         }
                     }
-                    AudioBridge.UPLINK_CHECK -> if (payload.size == 2) {
-                        val mode = payload[1].toInt()
+                    AudioBridge.UPLINK_CHECK -> {
+                        val (revision, check) = AudioBridge.untag(payload) ?: continue
+                        if (revision <= 0 || revision != audio.activeReadiness || check.size != 3) continue
+                        val mode = check[1].toInt()
                         if (mode == AudioBridge.MODE_REDIRECT || mode == AudioBridge.MODE_IN_CALL) {
-                            events.onUplinkCheck(attempt, payload[0].toInt(), mode)
+                            events.onUplinkCheck(attempt, revision, check[0].toInt(), mode, DirectCallPaths.decode(check[2]))
                         }
                     }
                     AudioBridge.ERROR, AudioBridge.ROUTE_FAILED -> post {
@@ -263,6 +374,21 @@ internal class CallAudio(private val context: Context, private val events: Event
         val raw = current.lanPcm && events.lanPcmReady()
         val packets = synchronized(current) {
             if (!current.open || readiness == 0 || current.readiness != readiness) return
+            val feedback = current.feedback
+            if (feedback != null) {
+                feedback.play(pcm, false, SystemClock.elapsedRealtime())
+            } else if (current.numberBank != null) {
+                val probe = current.number
+                if (probe == null || !probe.listening(SystemClock.elapsedRealtime())) {
+                    pcm.fill(0)
+                } else probe.capture(pcm)?.let { reply ->
+                    PersianDigits.recognize(context.applicationContext, reply, {
+                        stream === current && current.number === probe && current.activeReadiness == readiness
+                    }) { value, available ->
+                        events.onNumberSpoken(current.attempt, readiness, probe, value, available)
+                    }
+                }
+            }
             if (raw) {
                 current.capturedHalves.clear()
                 current.downlink.reset()
@@ -298,7 +424,10 @@ internal class CallAudio(private val context: Context, private val events: Event
             if (stream === current && current.activeReadiness == readiness && !current.uplinkExpired(receivedAt)) {
                 val type = if (raw) AudioBridge.WIFI_UPLINK_PCM else AudioBridge.PCM
                 runCatching {
-                    for (pcm in frames) AudioBridge.write(output, type, AudioBridge.tagged(readiness, pcm))
+                    for (pcm in frames) {
+                        AudioBridge.write(output, type, AudioBridge.tagged(readiness, pcm))
+                    }
+                    current.lastDecodedAt = SystemClock.elapsedRealtime()
                 }
             }
         }
@@ -320,6 +449,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         if (current == null) return
         synchronized(current) {
             current.open = false
+            current.number?.discard()
             if (current.capturedDownlinkFrames > 0) {
                 android.util.Log.i("EzcallRelay", "Downlink codec attempt=${current.attempt}: " +
                     "input=${current.capturedDownlinkFrames} encoded=${current.encodedDownlinkFrames}")
@@ -468,6 +598,19 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         private fun launch(context: Context, connectPort: Int?, method: Method, interactive: Boolean = false,
                            onRootGranted: (() -> Unit)? = null): Link {
+            if (method != Method.WIRELESS) return startComponent(context, connectPort, method, interactive, onRootGranted)
+            return try {
+                startComponent(context, connectPort, method, interactive, onRootGranted).also {
+                    AudioSetupDiagnostics.wirelessAttempt(context, null)
+                }
+            } catch (error: Exception) {
+                AudioSetupDiagnostics.wirelessAttempt(context, error)
+                throw error
+            }
+        }
+
+        private fun startComponent(context: Context, connectPort: Int?, method: Method, interactive: Boolean,
+                                   onRootGranted: (() -> Unit)?): Link {
             if (usb.hasRequest(STARTUP_MS)) {
                 if (!interactive) open(context)?.let { return it }
                 throw ComponentNotReady()

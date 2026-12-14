@@ -127,7 +127,8 @@ final class CallAudio: @unchecked Sendable {
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, lanPCM: Bool, senderDtmf: Bool, coc: Bool,
          directOpus: Bool = false,
          routeChanged: @escaping @Sendable (UUID) -> Void,
-         calibrationSpeech: (@Sendable () -> Void)? = nil,
+         calibrating: Bool = false,
+         playbackSpeech: (@Sendable () -> Void)? = nil,
          microphoneEvent: (@Sendable (Int?, ContinuousClock.Instant) -> Void)? = nil,
          send: @escaping @Sendable (Data, UUID, ContinuousClock.Instant) -> Void) throws {
         guard let pcm = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.sampleRate,
@@ -170,21 +171,21 @@ final class CallAudio: @unchecked Sendable {
         self.lanPCM = lanPCM
         self.uplink = uplink
         self.senderDtmf = senderDtmf
-        self.calibrating = calibrationSpeech != nil
+        self.calibrating = calibrating
         self.playback = playback
         self.routeChanged = routeChanged
         self.microphoneEvent = microphoneEvent
         self.send = send
         receiver = try AudioSeal(key: key)
         sender = try AudioSeal(key: key)
-        let lastCalibrationReport = OSAllocatedUnfairLock(initialState: Optional<ContinuousClock.Instant>.none)
+        let lastSpeechReport = OSAllocatedUnfairLock(initialState: Optional<ContinuousClock.Instant>.none)
         source = AVAudioSourceNode(format: pcm) { _, _, frameCount, bufferList in
             let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
             guard let output = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
             playback.withLockUnchecked { $0.pull(output, Int(frameCount)) }
-            if let calibrationSpeech, frameCount > 0 {
+            if let playbackSpeech, frameCount > 0 {
                 let now = ContinuousClock.now
-                let shouldReport = lastCalibrationReport.withLockUnchecked { last in
+                let shouldReport = lastSpeechReport.withLockUnchecked { last in
                     if let last, last.duration(to: now) < .seconds(1) { return false }
                     var energy: Float = 0
                     for index in 0..<Int(frameCount) { energy += output[index] * output[index] }
@@ -192,7 +193,7 @@ final class CallAudio: @unchecked Sendable {
                     last = now
                     return true
                 }
-                if shouldReport { calibrationSpeech() }
+                if shouldReport { playbackSpeech() }
             }
             return noErr
         }

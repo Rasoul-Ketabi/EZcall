@@ -14,25 +14,22 @@ import androidx.core.os.LocaleListCompat
 import java.util.Locale
 
 private val languages = linkedMapOf(
-    "en" to "English", "fa" to "فارسی", "ar" to "العربية", "es" to "Español",
-    "fr" to "Français", "tr" to "Türkçe", "it" to "Italiano"
+    "en" to "English", "fa" to "فارسی"
 )
 
-open class EzcallApplication : Application() {
-    internal open val languageTags = languages.keys.toList()
-
+class EzcallApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         applyEzcallAppearance()
         if (Build.VERSION.SDK_INT >= 33) {
             val manager = getSystemService(LocaleManager::class.java)
-            if (manager.applicationLocales[0]?.language !in languageTags) {
+            if (manager.applicationLocales[0]?.language !in languages) {
                 manager.applicationLocales = LocaleList.forLanguageTags("en")
             }
         } else {
             val saved = LocaleManagerCompat.getApplicationLocales(this)
             AppCompatDelegate.setApplicationLocales(
-                if (saved[0]?.language in languageTags) saved else LocaleListCompat.forLanguageTags("en"))
+                if (saved[0]?.language in languages) saved else LocaleListCompat.forLanguageTags("en"))
         }
     }
 }
@@ -40,7 +37,7 @@ open class EzcallApplication : Application() {
 internal fun Context.ezcallContext(): Context {
     val locales = if (Build.VERSION.SDK_INT < 33) AppCompatDelegate.getApplicationLocales()
         else LocaleManagerCompat.getApplicationLocales(this)
-    val locale = locales[0]?.takeIf { it.language in supportedEzcallLanguages() } ?: Locale.ENGLISH
+    val locale = locales[0]?.takeIf { it.language in languages } ?: Locale.ENGLISH
     return createConfigurationContext(Configuration(resources.configuration).apply { setLocale(locale) })
 }
 
@@ -51,15 +48,12 @@ internal fun Context.phoneClockContext(): Context {
     return createConfigurationContext(Configuration(current).apply { setLocale(systemLocale) })
 }
 
-private fun Context.supportedEzcallLanguages() =
-    (applicationContext as? EzcallApplication)?.languageTags ?: languages.keys.toList()
-
 internal fun AppCompatActivity.languageName() =
     languages.getValue(resources.configuration.locales[0].language
-        .takeIf { it in supportedEzcallLanguages() } ?: "en")
+        .takeIf { it in languages } ?: "en")
 
 internal fun AppCompatActivity.showEzcallLanguage(title: String) {
-    val tags = supportedEzcallLanguages()
+    val tags = languages.keys.toList()
     val labels = tags.map(languages::getValue).toTypedArray()
     val current = tags.indexOf(resources.configuration.locales[0].language).coerceAtLeast(0)
     ModalSheetBuilder(this).setTitle(title)

@@ -7,7 +7,6 @@
     <string name="s_ui_qr_expired">کد جفت‌سازی منقضی شد</string>
     <string name="s_ui_new_qr">نمایش کد QR جدید</string>
     <string name="s_ui_bluetooth_off">برای ادامه، بلوتوث را روشن کنید.</string>
-    <string name="s_ui_automatic_setup">تنظیم خودکار</string>
     <string name="s_ui_sharing_tab">اشتراک‌گذاری</string>
     <string name="s_ui_guide_pairing">در گوشی دوم، گیرندهٔ ایزی‌کال را در اندروید یا ایزی‌کال را در آیفون باز کنید و کد زیر را اسکن کنید.</string>
     <string name="s_ui_finish_guide">پایان راه‌اندازی</string>

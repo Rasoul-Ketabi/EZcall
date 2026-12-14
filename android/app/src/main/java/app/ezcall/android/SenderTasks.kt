@@ -51,7 +51,8 @@ internal object SenderTasks {
     val audioSetup = SenderTask<CallAudio.Status>("audio-setup")
     var audioSetupRun: AudioSetupRun? = null
     val smsDeletion = SenderTask<SmsDeleteGrant>("sms-delete-access")
-    val connectionReport = SenderTask<Pair<Boolean, Boolean>>("connection-report")
+    enum class ReportResult { SENT, SENDER_ONLY, SAVED, SAVE_FAILED, SEND_FAILED }
+    val connectionReport = SenderTask<ReportResult>("connection-report")
 
     fun changed() {
         listeners.toList().forEach { it() }

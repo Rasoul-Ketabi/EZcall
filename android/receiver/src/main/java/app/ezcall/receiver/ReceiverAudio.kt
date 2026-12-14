@@ -175,10 +175,16 @@ internal class ReceiverAudio(
         var patched = 0
         var previousRaw = false
         var nextCalibrationReport = 0L
+        var speechEnd: Long? = null
         try {
             while (running) {
                 val head = sink.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
                 val now = SystemClock.elapsedRealtime()
+                if (speechEnd?.let { head >= it } == true) {
+                    speechEnd = null
+                    nextCalibrationReport = now + 1_000
+                    onCalibrationSpeech?.invoke()
+                }
                 if (head != previousHead) {
                     previousHead = head
                     headAdvancedAt = now
@@ -192,6 +198,7 @@ internal class ReceiverAudio(
                         buffer.clear()
                         concealment.reset()
                         writtenSamples = 0
+                        speechEnd = null
                         previousHead = 0
                         headAdvancedAt = now
                         sink.play()
@@ -243,9 +250,8 @@ internal class ReceiverAudio(
                 }
                 writtenSamples += offset / 2
                 if (onCalibrationSpeech != null && decodedAudio && offset == pcm.size &&
-                    now >= nextCalibrationReport && PcmLevel.read(pcm).rms >= 240) {
-                    nextCalibrationReport = now + 1_000
-                    onCalibrationSpeech()
+                    speechEnd == null && now >= nextCalibrationReport && PcmLevel.read(pcm).rms >= 240) {
+                    speechEnd = writtenSamples
                 }
             }
         } finally {

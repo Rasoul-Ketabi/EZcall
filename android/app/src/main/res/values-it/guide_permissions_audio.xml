@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="s_setup_device_permissions">Autorizzazioni del dispositivo</string>
-    <string name="s_sharing_permissions">Applica tutte le autorizzazioni</string>
-    <string name="s_guide_audio_test_retry">Ripeti la prova</string>
-</resources>

@@ -29,6 +29,13 @@ On a dedicated test emulator running Android 12 or later, run `./gradlew :app:co
 
 The **Android CI** workflow builds unsigned release APKs on manual runs. Enable the optional `provenance` input on the default branch to attest the exact unsigned files. Use `gh attestation verify <apk> --repo ehsatn/EZcall` with an APK from that run. Signing an APK changes which file the attestation covers.
 
+### Standalone APKs
+
+1. Run `./gradlew :app:assembleRelease :receiver:assembleRelease` for the general ARM APKs (ARMv7 and ARM64). Copy both APKs from each module’s `build/outputs/apk/release/` directory before the next command overwrites them.
+2. Run `./gradlew :app:assembleRelease :receiver:assembleRelease -PsenderAbi=arm64 -PreceiverAbi=arm64` for the smaller ARM64-only APKs. Keep these files separately with an `-arm64` suffix.
+
+CI retains both variants of each app. For an explicitly requested universal APK including x86 and x86_64, set the corresponding property to `universal`. Debug builds retain emulator support. The Receiver Play bundle uses its own unrestricted build type.
+
 1. On first launch, choose **Start setup guide** or **Skip setup**. To pair, grant Nearby devices access if Android asks, turn on Bluetooth and show the QR code. A saved pairing skips this step in the guide. After pairing, choose what to share and grant the requested permissions. You can finish call audio setup and test both modes with a third phone later. Reopen the guide from **Settings → Setup guide**.
 2. Scan the two-minute QR in ezcall on iPhone or ezcall Receiver on Android. On iPhone, open **Settings** with the gear in **Recents** and tap **Test Connection**. On Android Receiver, open **Settings** and tap **Test connection**.
 3. Use **Connection**, **Sharing** and **Audio** to check the relay and enabled features. The relay reconnects automatically after pairing.
@@ -72,6 +79,8 @@ adb shell am broadcast -a app.ezcall.android.PROBE -n app.ezcall.android/.ProbeR
 ```
 
 The output is in `data=` and in Logcat under `EzcallProbe`. The receiver requires the `DUMP` permission, which only ADB's shell user and the system hold. Firmware audio support appears once the call audio component is running, for example after USB setup.
+
+Wireless debugging, USB and shell-mode Shizuku launch the same helper. Pairing alone does not prove that the firmware exposes a two-way SIM path. Check the helper identity and audio permissions, then compare the attempt's telephony RX and TX flags with the current snapshot. Bridge 56 records structured setup, mute, isolation and playback evidence in authorized reports. See the [report schema and compatibility notes](../services/push/README.md#connection-reports).
 
 Sender firmware exceptions live in [SenderFirmware.kt](app/src/main/java/app/ezcall/android/SenderFirmware.kt). Each exception applies to an exact model and Android build. Other builds use runtime capability checks and the phone's own test results. Confirm both directions on a real call before promoting a guided audio workaround to regular calls. For route selection, a guided trial uses the requested mode even when the phone has a saved calibration. Regular calls apply a Normal-only setting or firmware rule before consulting the saved calibration.
 
@@ -121,13 +130,61 @@ On phones that support PSTN call audio access, ezcall streams audio when the rec
 
 For direct call audio, connect both phones to the same Wi-Fi network or join the Sender's hotspot from the Receiver. ezcall checks the local path when call audio starts and moves the encrypted audio there once it confirms both directions. Bluetooth continues to carry call controls and takes over the audio if Wi-Fi is unavailable or drops. The call audio stays on the local network and requires no internet access. On iPhone, allow **Local Network** when prompted. The simulated audio comparisons use Bluetooth.
 
-During guided audio tests and calibration, the call audio component compares the receiver’s voice with the phone’s own call uplink capture. A match confirms that the voice reached the SIM call. Some phones take that capture before the receiver’s voice is mixed in, so check both directions by listening during the guided test. Ordinary calls start relaying as soon as the required audio route and handset controls are ready.
+The Sender rechecks telephony access in cellular call mode for up to 1.5 seconds. For an answered, relayed call with a missing TX port and unavailable interception, it waits one second and retries opening once within the existing call retry budget. Each direction opens at 48 kHz first. For supported format or initialization failures it also tries 16 and 8 kHz, keeping the transport at 48 kHz. A missing telephony route or denied access can still prevent relaying.
 
-On Android 13, EasyCall uses Telecom’s normal call mode and lowers the Sender’s voice-call volume during the relay while leaving the handset microphone state unchanged. On Android 14 and later, **Settings → Call audio → Call audio mode** chooses how the SIM call is handled while the receiver has it. **Automatic** reuses the last stable mode on the current Android build and starts in Normal when it has no saved mode. If Android reports a route failure, Automatic can try the other mode once. Quiet speech and temporary gaps in audio frames do not trigger a mode change. **Normal call mode** keeps Telecom’s in-call mode. The app mutes or lowers this phone’s call volume while the relay is active. The choice applies from the next call.
+### Ordinary relayed calls
 
-Open **Audio → Start test → Test a real call** to try Redirect and Normal call mode with a third phone. Call the Sender’s SIM from the third phone and answer on the paired Receiver, or dial the third phone from ezcall on the Receiver. Keep the Sender out of earshot and take turns speaking on the Receiver and the third phone. Hang up and return to the test to report which sides heard clearly. The report records which mode carried audio in both directions on this Android build. After updating the Sender, run USB audio setup again if USB was used to start the previous audio component.
+Engine 60 retains the ordinary-call checks introduced in engine 57. It checks capture and injection progress throughout the relay, including a three-second watchdog for blocked writes. After at least 200 ms of voiced receiver audio, it tries one short uplink envelope comparison per route activation. A match provides evidence on the Sender. Silence, mute, an unavailable monitor or a missing match cannot establish failure. Ordinary calls never insert test tones. A confirmed Android route failure can switch Automatic to the other SIM mode once. A manual selection stays fixed.
 
-For call audio problems, use **Connection → Send connection report**. Its call audio section has the setup method, the route the next call will try first, and the guided test results.
+On versioned audio sessions the Sender requests `audio_health` in the ordinary offer. Updated Receivers send a three-second report with the call ID, session, ready ID, window number and three flags for authenticated downlink reception, microphone activity and rendered speech. Two consecutive reports with missing downlink packets or active uplink transmission without decoded frames trigger media recovery, at most twice per call. Hybrid can move from Wi-Fi to Bluetooth. These failures do not mark the SIM mode as bad. Only current-session playback and a matching uplink qualify an automatic route for learning. Older Receivers still benefit from Sender checks. They cannot confirm playback. Human listening is still needed to verify physical output and remote audibility.
+
+Without a comparison profile, Android 13 uses Normal mode and retains the previous microphone state. It can transmit nearby speech. Android 14 and later require microphone and voice-call playback mute by default. A minimum volume index alone cannot verify silence.
+
+On Android 14 and later, guided calibration can also try up to three Normal variants with full handset mute. RX uses a downlink-only recorder pinned to the telephony input. TX requests a speech track on the telephony output. If the device rejects that preference, only silence is sent until the actual output matches the required port. RX + TX uses both. An unchanged direction uses the system call API. The standard test tries these after the system candidates fail. Compare all includes them before reduced-volume trials on the same connection. The app does not try an unverified port variant on an ordinary call.
+
+The helper checks its audio permissions and requires a unique telephony port for each independent endpoint. With system interception available, the system direction does not need a publicly listed port. All three variants require a confirmed telephony output. Android 16 and later reject mirrored playback even in the system modes. The helper prioritizes advertised rates among 16, 48 and 8 kHz. A failed input check discards the frame and permits one reselection per activation. If mono formats fail on a dedicated RX, the helper tries stereo VOICE_DOWNLINK and converts to mono before resampling. The capture clock counts sample frames, including for stereo.
+
+Compare all also saves the lowest-loss verified alternative with full mute and both direct paths absent. A route failure can try this alternative once within the existing retry budget before falling back to the system API or changing automatic mode. A locked mode rejects an alternative in another mode. Recalibration replaces or clears the backup. The saved variant is scoped to the same Android build, Receiver, mode and transport. On an active uplink, one near-silent frame per poll may be trimmed when the queue exceeds the transport reserve and the head is at least one reserve old. Startup buffering stays unchanged. Reports include `rx_channels` (1 or 2) and use `sim_path` values `system`, `rx`, `tx` and `both`. Update the push report validator before rollout.
+
+### Pezhvak audio test
+
+The Sender audio page and setup guide offer a single guided test. Start it, call the SIM from a third phone, and answer on the paired Receiver. Ask the caller to repeat each digit in Persian. Enter what you hear on the Receiver call keypad. The Sender verifies playback, the spoken reply and the keypad answer before saving a route. On success both sides hear a closing message. The user controls hangup.
+
+The Sender bundles an offline Persian Vosk model specialized for digits. It keeps the original acoustic model and speaker adaptation weights. The full language graph is replaced with the symbols used by the runtime grammar. For asset maintenance, run `python tools/pack_guided_audio.py <masters>` from `android` with the original `vosk-model-small-fa-0.42.zip` and the five uncompressed `benji_*.pcm` voice files. Rebuild only from original recordings. The bundled libopus decoder removes pre-skip before using the exact 20 ms clip boundaries.
+
+### Digital test protocol for the lab
+
+The digital probe is retained for compatibility with the dedicated responder. It is not a consumer test option. Current Receiver builds honor the optional `audio_digital` flag while retaining the authenticated playback callback.
+
+The test compares up to five fully muted methods on the first selected connection, with an eight-second active window per method and a 60-second comparison deadline. One pilot goes to the Receiver. Its playback callback and at least 25 decoded return frames establish media flow. Another random pattern goes into SIM injection. A match on the [Android uplink monitor](https://developer.android.com/reference/android/media/MediaRecorder.AudioSource#VOICE_UPLINK) provides internal evidence. Some phones cannot expose this tap. Internal results display the best candidate without replacing saved calibration or backups. The call stays under user control unless automatic hangup was explicitly selected.
+
+For remote verification, connect the [test responder](../services/audio-test/README.md) to a dedicated test line calling the Sender. A transformed response on SIM capture, Receiver playback and return traffic qualify a candidate for storage. An ordinary echo cannot qualify. Actual microphone quality, speaker audibility and speech intelligibility still need a separate check.
+
+### Legacy speakerphone protocol
+
+The legacy speakerphone test is available only in the underlying calibration engine. The guided test does not require placing phones next to each other or enabling speakerphone.
+
+The Sender compares up to five full-mute routes on each eligible connection. Each active attempt lasts at most 15 seconds. The helper replaces outgoing sound in both directions with silence or separate random nine-note patterns. The first pattern travels from Receiver playback through the third phone microphone to SIM capture. The other travels from SIM injection through the third phone speaker to the authenticated Receiver microphone stream. Each can repeat once. The helper requires at least eight matching notes per direction within one activation. A stale response, speech activity or a single successful direction cannot select a route. Ordinary CoC codec negotiation applies, including libopus downlink where available. The Receiver needs no new protocol or speech prompts.
+
+Only a verified comparison can replace a saved route. A failed check is inconclusive, since room noise, echo cancellation, volume and placement affect the result. On success the relay stops instead of opening a live feedback loop while both speakerphones are together. Use a separate ordinary call to check speech quality, isolation and delay. The guided speech test remains available.
+
+### Legacy comparison protocol
+
+The internal comparison engine supports the following methods on a real incoming call. Use a private room and get consent. Reduced playback can be audible nearby, and reduced microphone gain can still transmit local sound, including during future relayed calls if the method wins.
+
+- Normal with microphone and call playback muted.
+- Redirect with both muted where supported.
+- Normal with both muted and a verified telephony port for RX, TX or both, where available. Each combination is a separate attempt.
+- Normal with a muted microphone and the lowest nonzero call volume.
+- Normal with the same low volume and at least 60 dB of microphone gain reduction. This requires an identifiable physical mic feeding telephony directly, an independent gain control and successful readback. Unsupported controls, mixed routes and pre-existing microphone mute exclude this method.
+
+Follow the Receiver prompts for each attempt. The test compares supported methods on the first connection with a verified result. If none pass it tries another available connection. Each active attempt has up to 35 seconds. Among verified two-way candidates, prefer removal of both direct device patches (telephony RX to a physical output and physical input to telephony TX). Check before opening the uplink monitor and again when speech matches. Both readings must expose the RX capture and TX injection mixes without either direct patch. Unknown or changing graphs earn no preference. This cannot prove physical silence. Within the same isolation priority, full mute wins over reduced playback, then reduced microphone gain. Within the same priority, fewer rejected downlink submissions as a proportion of all submissions win. Ties keep the earlier method. The winning mode, method and connection are saved locally for this Receiver and Android build. Manual choices still take precedence. Reduced methods only apply on the matching route.
+
+Taking the call on the Sender cancels testing and pending relay retries. The component releases its redirect and restores microphone gain, mute and call volume changes it owns. A temporary transport interruption while the Receiver still owns a call keeps handset protection active. To switch back deliberately use **Use audio on this phone**. Check physical audibility and restoration on the actual handset.
+
+In Automatic mode, a failed SIM route can trigger one switch between Normal and Redirect where supported. The Sender detects stale capture, blocked writes and a previously advancing playback counter that has stopped for two seconds. Quiet speech alone cannot trigger a switch. Manual mode choices stay fixed.
+
+For local diagnosis, save the connection report as JSON. Under `audio_attempts`, check `stage`, `handset_method`, `rx_hz`, `tx_hz`, `playback`, `mute_requested`, `microphone_muted`, `voiced_ms` and `written_receiver_bytes`. The two rates, handset method and playback state are local-only fields. A successful write means Android accepted data. Verify audibility with the third phone.
 
 Enable **Floating call button** in the sender’s **Settings → Call audio** and allow ezcall to display over other apps. Tap **Use audio on this phone** while the call is ringing or using the receiver. The receiver closes its call screen and the SIM call continues on Android. The same action is available in the sender’s relay notification.
 

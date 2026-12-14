@@ -3,6 +3,21 @@ package app.ezcall.android
 import android.content.Context
 import android.os.Build
 
+/** A few HALs expose a permanently zero counter. Require observed movement before trusting it.
+ * The injection worker feeds silence even while the receiver is muted or disconnected.
+ */
+internal class PlaybackProgress {
+    private var last: Int? = null
+    private var movedAt: Long? = null
+
+    fun stalled(position: Int?, now: Long): Boolean {
+        if (position == null) movedAt = null
+        else if (last != null && position != last) movedAt = now
+        last = position
+        return movedAt?.let { now - it >= 2_000L } == true
+    }
+}
+
 /** One instance per active route. A lossy transport is not evidence of a bad SIM mode. */
 internal class RouteStability(private val requiredMs: Long) {
     private var since: Long? = null
@@ -37,6 +52,29 @@ internal object UplinkHealth {
     data class Overrides(val mode: CallAudioMode? = null, val media: CallMediaPreference? = null)
 
     private const val PREFS = "call_audio"
+
+    // Two independently verified recoveries on this firmware. Let the faster link try again after a week.
+    internal data class GattHistory(val at: Long, val preferred: Boolean) {
+        fun valid(now: Long) = at > 0 && now >= at && now - at < 7L * 24 * 60 * 60 * 1000
+        fun next(now: Long) = GattHistory(now, valid(now))
+    }
+
+    private fun history(context: Context, receiver: String): GattHistory {
+        val store = prefs(context)
+        if (store.getString("gatt_build_$receiver", null) != Build.FINGERPRINT) return GattHistory(0, false)
+        return GattHistory(store.getLong("gatt_at_$receiver", 0), store.getBoolean("gatt_prefer_$receiver", false))
+    }
+
+    fun preferGatt(context: Context, receiver: String) = history(context, receiver).let {
+        it.preferred && it.valid(System.currentTimeMillis())
+    }
+
+    fun verifiedGattRecovery(context: Context, receiver: String): Boolean {
+        val record = history(context, receiver).next(System.currentTimeMillis())
+        prefs(context).edit().putString("gatt_build_$receiver", Build.FINGERPRINT)
+            .putLong("gatt_at_$receiver", record.at).putBoolean("gatt_prefer_$receiver", record.preferred).apply()
+        return record.preferred
+    }
     private const val LAST_ROUTE = "last_automatic_route"
     private const val FAILED_ROUTE = "failed_automatic_route"
 
@@ -58,8 +96,27 @@ internal object UplinkHealth {
         return CallAudioCalibration.decode(stored.removePrefix(key))
     }
 
-    fun saveCalibration(context: Context, receiver: String, route: CallAudioCalibration.Route) {
-        prefs(context).edit().putString("audio_calibration_$receiver", "${Build.FINGERPRINT}|${route.encode()}").apply()
+    fun backup(context: Context, receiver: String, primary: CallAudioCalibration.Route): CallAudioCalibration.Route? {
+        val stored = prefs(context).getString("audio_backup_$receiver", null) ?: return null
+        return decodeBackup(stored, Build.FINGERPRINT, primary)
+    }
+
+    fun decodeBackup(stored: String, build: String, primary: CallAudioCalibration.Route): CallAudioCalibration.Route? {
+        val prefix = "$build|${primary.encode()}#"
+        if (!stored.startsWith(prefix)) return null
+        return CallAudioCalibration.decode(stored.removePrefix(prefix))?.takeIf {
+            it.method == HandsetMethod.MUTE && it != primary && it.media == primary.media
+        }
+    }
+
+    fun saveCalibration(context: Context, receiver: String, route: CallAudioCalibration.Route,
+                        backup: CallAudioCalibration.Route? = null) {
+        val saved = "${Build.FINGERPRINT}|${route.encode()}"
+        val edit = prefs(context).edit().putString("audio_calibration_$receiver", saved)
+            .remove("gatt_build_$receiver").remove("gatt_at_$receiver").remove("gatt_prefer_$receiver")
+        if (backup == null) edit.remove("audio_backup_$receiver")
+        else edit.putString("audio_backup_$receiver", "$saved#${backup.encode()}")
+        edit.apply()
     }
 
     fun overrides(context: Context, receiver: String): Overrides {

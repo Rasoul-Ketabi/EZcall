@@ -1,5 +1,25 @@
 package app.ezcall.receiver
 
+/** Keep only the current immutable source lists. Local filters and unread state are evaluated at render time. */
+internal class InboxThreads(private val normalize: (String, String) -> String = ::conversationKey) {
+    private var lastMessages: List<ReceivedSms>? = null
+    private var lastAttempts: List<SmsAttempt>? = null
+    private var lastCountry = ""
+    private var grouped: Map<String, List<ReceivedSms>> = emptyMap()
+
+    fun group(messages: List<ReceivedSms>, attempts: List<SmsAttempt>, country: String): Map<String, List<ReceivedSms>> {
+        if (messages === lastMessages && attempts === lastAttempts && country == lastCountry) return grouped
+        val keys = hashMapOf<String, String>()
+        grouped = visibleMessages(messages, attempts).groupBy { sms ->
+            keys.getOrPut(sms.address) { normalize(sms.address, country) }
+        }
+        lastMessages = messages
+        lastAttempts = attempts
+        lastCountry = country
+        return grouped
+    }
+}
+
 /** Messages from [messages] plus unsynced send attempts, newest first. */
 internal fun visibleMessages(messages: List<ReceivedSms>, attempts: List<SmsAttempt>): List<ReceivedSms> =
     if (attempts.isEmpty()) messages else

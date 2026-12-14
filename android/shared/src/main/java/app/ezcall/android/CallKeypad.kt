@@ -5,7 +5,9 @@ import android.view.View
 import android.widget.LinearLayout
 import com.google.android.material.button.MaterialButton
 
-internal fun Context.showCallKeypad(title: Int, onDigit: (Char) -> Unit) {
+internal fun Context.showCallKeypad(title: Int, numberTest: Boolean = false, onDigit: (Char) -> Unit) {
+    var entered = 0
+    var close: (() -> Unit)? = null
     val inset = (16 * resources.displayMetrics.density).toInt()
     val keypad = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -17,13 +19,18 @@ internal fun Context.showCallKeypad(title: Int, onDigit: (Char) -> Unit) {
             .apply {
                 text = digit.toString()
                 minHeight = (48 * resources.displayMetrics.density).toInt()
-                setOnClickListener { onDigit(digit) }
+                if (numberTest && !digit.isDigit()) visibility = View.INVISIBLE
+                setOnClickListener {
+                    onDigit(digit)
+                    if (numberTest && ++entered == 2) close?.invoke()
+                }
             }, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = inset / 4
                 marginEnd = inset / 4
             })
         keypad.addView(row)
     }
-    ModalSheetBuilder(this).setTitle(title).setView(keypad)
+    val sheet = ModalSheetBuilder(this).setTitle(title).setView(keypad)
         .setPositiveButton(android.R.string.ok, null).show()
+    if (numberTest) close = { sheet.dismiss() }
 }
