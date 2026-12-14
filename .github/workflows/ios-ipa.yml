@@ -29,7 +29,8 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 10
+    # Reuse the Xcode runner, simulator build and pinned WebRTC download for all checks.
+    timeout-minutes: 60
     outputs:
       artifact-name: ${{ steps.package.outputs.artifact-name }}
     steps:
@@ -117,7 +118,10 @@ jobs:
 
       - name: Package and check the unsigned IPA
         id: package
-        if: github.event_name == 'workflow_dispatch' || inputs.package_sideload == true
+        if: >-
+          github.event_name == 'workflow_dispatch' || inputs.package_sideload == true ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+           github.base_ref == 'main' && endsWith(github.head_ref, '-release'))
         run: |
           app="$RUNNER_TEMP/ezcallBuild/Build/Products/Release-iphoneos/ezcall.app"
           test "$(plutil -extract CFBundleDisplayName raw "$app/Info.plist")" = EasyCall
@@ -170,6 +174,9 @@ jobs:
           version="$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
           build="$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
           ipa="ezcall-$version-$build-unsigned.ipa"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/ezcall-sideload/SOURCE_TREE"
+          fi
           cd "$RUNNER_TEMP/ezcall-sideload"
           ditto -c -k --norsrc --keepParent "$package/Payload" "$ipa"
           unzip -tqq "$ipa"
@@ -185,15 +192,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  simulator:
-    name: iPhone UI tests
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Test pairing on an iPhone simulator
+        timeout-minutes: 30
         run: |
           udid=$(xcrun simctl list devices available --json | python3 -c '
           import json, re, sys
@@ -206,7 +206,6 @@ jobs:
           ')
           test -n "$udid"
           # The retained-history tests use the simulator's Keychain.
-          python3 ios/prepare-webrtc.py
           xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/iphone-ui.xcresult" \
             CODE_SIGN_IDENTITY=- test
@@ -231,44 +230,43 @@ jobs:
           path: ${{ runner.temp }}/iphone-ui.xcresult
           if-no-files-found: ignore
 
-  store-screenshots:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
-    runs-on: xcode-27
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        device: [iPhone, iPad]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Capture Light Mode with sample data
-        env:
-          FAMILY: ${{ matrix.device }}
+      - name: Test store screenshots on iPhone and iPad
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        timeout-minutes: 30
         run: |
-          udid=$(xcrun simctl list devices available --json | python3 -c '
+          for family in iPhone iPad; do
+            udid=$(xcrun simctl list devices available --json | FAMILY="$family" python3 -c '
           import json, os, sys
           devices = json.load(sys.stdin)["devices"]
           model = "Pro Max" if os.environ["FAMILY"] == "iPhone" else "Pro 13"
           print(next(d["udid"] for key in reversed(sorted(devices)) if ".iOS-" in key
                      for d in devices[key] if model in d["name"] and d["isAvailable"]))
           ')
-          python3 ios/prepare-webrtc.py
-          xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/store.xcresult" -only-testing:ezcallUITests/SettingsPreviewTests/testStoreScreenshots CODE_SIGN_IDENTITY=- test
-      - if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/store.xcresult" --output-path "$RUNNER_TEMP/store"
+            result="$RUNNER_TEMP/store-$family.xcresult"
+            xcodebuild -project ios/ezcall.xcodeproj -scheme ezcall -destination "id=$udid" \
+              -parallel-testing-enabled NO -resultBundlePath "$result" \
+              -only-testing:ezcallUITests/SettingsPreviewTests/testStoreScreenshots CODE_SIGN_IDENTITY=- test
+            xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/store-$family"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request')
         with:
-          name: store-${{ matrix.device }}
-          path: ${{ runner.temp }}/store/
+          name: store-iPhone
+          path: ${{ runner.temp }}/store-iPhone/
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request')
+        with:
+          name: store-iPad
+          path: ${{ runner.temp }}/store-iPad/
+          if-no-files-found: ignore
           retention-days: 3
 
   attest:
     name: Attest the unsigned IPA
     if: github.event_name == 'workflow_dispatch' && inputs.provenance && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch
-    needs: [build, simulator]
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
