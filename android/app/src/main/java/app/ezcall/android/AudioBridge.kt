@@ -14,7 +14,7 @@ import kotlin.math.sin
 // Loopback protocol between the relay and the call audio component that runs as the shell user.
 // Both sides prove the shared token before any audio flows. Messages are type, 16-bit length, payload.
 internal object AudioBridge {
-    const val VERSION = 50
+    const val VERSION = 62
     const val HANDSET_ISOLATION_FAILED = "Android couldn't keep audio off the sending phone."
     const val TELEPHONY_AUDIO_UNAVAILABLE = "Android doesn't expose the call audio route on this phone."
     const val SAMPLE_RATE = Opus.SAMPLE_RATE
@@ -37,6 +37,8 @@ internal object AudioBridge {
     const val ROUTE_ACTIVE = 0x16
     const val ROUTE_FAILED = 0x17
     const val START_CALIBRATION = 0x18
+    const val START_ACOUSTIC = 0x19
+    const val START_DIGITAL = 0x1a
     const val PCM = 0x20
     const val DTMF = 0x21
     const val WIFI_UPLINK_PCM = 0x22
@@ -58,8 +60,11 @@ internal object AudioBridge {
     // STARTED bits.
     const val DOWNLINK = 1
     const val UPLINK = 2
-    // UPLINK_CHECK payload: result, then the audio mode the check ran in.
+    // UPLINK_CHECK payload: result, audio mode, observed direct telephony paths.
     const val CHECK_REACHED = 1
+    const val CHECK_ACOUSTIC = 4
+    const val CHECK_DIGITAL_LOCAL = 5
+    const val CHECK_DIGITAL_REMOTE = 6
     const val CHECK_UNKNOWN = 3 // 2 meant "not reached" before 0.1.26; uplink capture can't prove that.
     const val MODE_REDIRECT = 1
     const val MODE_IN_CALL = 2
@@ -70,8 +75,12 @@ internal object AudioBridge {
     private const val MAX_PAYLOAD = 8_192
     private const val DTMF_TONE_SAMPLES = FRAME_SAMPLES * 8
 
-    fun quietCallPlayback(muted: Boolean, volume: Int, minimum: Int) =
-        muted || volume == 0 || (minimum >= 0 && volume == minimum)
+    // A nonzero minimum is still audible. Only accept Android's mute flag for isolation.
+    fun playbackState(muted: Boolean, volume: Int, minimum: Int) = when {
+        muted -> "muted"
+        volume == minimum -> "minimum"
+        else -> "audible"
+    }
 
     fun restoreCallVolume(saved: Int, current: Int, minimum: Int) =
         saved.takeIf { current == minimum && saved > minimum }
@@ -105,9 +114,18 @@ internal object AudioBridge {
     internal fun telephonyAudioUnavailable(interceptable: Boolean?, mode: Int?, hasOutput: Boolean?) =
         interceptable == false && mode == MODE_IN_CALL && hasOutput == false
 
-    internal data class CallStart(val mode: Int, val fastCapture: Boolean, val isolateHandset: Boolean) {
+    internal data class CallStart(val mode: Int, val fastCapture: Boolean, val isolateHandset: Boolean,
+                                  val micTrial: Boolean = false, val method: HandsetMethod = HandsetMethod.DEFAULT,
+                                  val sim: SimPath = SimPath.SYSTEM) {
+        fun allowsAcoustic(isolationSupported: Boolean) =
+            isolationSupported && isolateHandset && !micTrial && method == HandsetMethod.MUTE
+
+        fun allowsMicTrial(calibration: Boolean, isolationSupported: Boolean) =
+            micTrial && calibration && isolationSupported && isolateHandset && mode == MODE_IN_CALL
+
         fun encode(): ByteArray {
-            val flags = (if (fastCapture) 1 else 0) or (if (isolateHandset) 2 else 0)
+            val flags = (if (fastCapture) 1 else 0) or (if (isolateHandset) 2 else 0) or (if (micTrial) 4 else 0) or
+                (method.wire shl 3) or (sim.wire shl 5)
             return if (flags == 0) byteArrayOf(mode.toByte()) else byteArrayOf(mode.toByte(), flags.toByte())
         }
 
@@ -117,8 +135,14 @@ internal object AudioBridge {
                 val mode = payload[0].toInt()
                 if (mode != MODE_IN_CALL && mode != MODE_REDIRECT) return null
                 val flags = payload.getOrNull(1)?.toInt() ?: 0
-                if (flags !in 0..3) return null
-                return CallStart(mode, (flags and 1) != 0, (flags and 2) != 0)
+                val sim = SimPath.entries.firstOrNull { it.wire == flags ushr 5 } ?: return null
+                val method = HandsetMethod.entries.firstOrNull { it.wire == (flags ushr 3 and 3) } ?: return null
+                if (!sim.allowed(mode == MODE_IN_CALL, method)) return null
+                val isolate = flags and 2 != 0
+                val trial = flags and 4 != 0
+                if (trial && (!isolate || mode != MODE_IN_CALL || method != HandsetMethod.DEFAULT)) return null
+                if (method != HandsetMethod.DEFAULT && !isolate || method.reduced && mode != MODE_IN_CALL) return null
+                return CallStart(mode, flags and 1 != 0, isolate, trial, method, sim)
             }
         }
     }
@@ -193,6 +217,17 @@ internal object AudioBridge {
         private var gain = 2f
         var expiredFrames = 0
             private set
+        var trimmedFrames = 0
+            private set
+
+        private fun nearSilence(frame: ByteArray): Boolean {
+            if (frame.size != FRAME_BYTES) return false
+            for (i in frame.indices step 2) {
+                val sample = (frame[i].toInt() and 255) or (frame[i + 1].toInt() shl 8)
+                if (sample !in -32..32) return false
+            }
+            return true
+        }
 
         fun poll(queue: Queue<QueuedPcm>, now: Long): ByteArray? {
             // Only fresh speech can count toward the startup reserve after a stall.
@@ -204,6 +239,13 @@ internal object AudioBridge {
             // Refill before playing so brief uneven arrivals do not immediately become silence.
             val reserveFrames = BUFFER_FRAMES + if (queue.peek()?.wifi == true) 2 else extraBufferFrames
             if (buffering && queue.size < reserveFrames) return null
+            // Recover at most one frame of accumulated delay without shrinking the jitter reserve.
+            // A fresh Wi-Fi burst alone is not backlog. Never trim voiced or partial frames.
+            if (!buffering && queue.size > reserveFrames) {
+                val oldest = queue.peek()
+                if (oldest != null && now - oldest.queuedAt >= reserveFrames * FRAME_MS &&
+                    nearSilence(oldest.bytes) && queue.remove(oldest)) trimmedFrames++
+            }
             val pcm = queue.poll()
             if (pcm != null) {
                 consecutiveMissing = 0

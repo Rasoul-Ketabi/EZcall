@@ -44,9 +44,9 @@ internal object DeviceProfile {
     fun callAudioSupport(sdk: Int, telephony: Boolean, method: String?, interceptable: Boolean?) = when {
         !telephony -> Verdict(Support.UNSUPPORTED, "no telephony")
         sdk < Build.VERSION_CODES.TIRAMISU -> Verdict(Support.UNSUPPORTED, "SIM call audio needs Android 13 or later")
-        interceptable == false -> Verdict(Support.UNSUPPORTED, "firmware doesn't expose telephony audio")
         method == null -> Verdict(Support.NEEDS_SETUP, "no call audio setup method")
         interceptable == null -> Verdict(Support.NEEDS_SETUP, "start call audio to check the firmware")
+        interceptable == false -> Verdict(Support.UNKNOWN, "telephony audio unavailable at sample time, check during a SIM call")
         else -> Verdict(Support.READY, "telephony audio interceptable through $method")
     }
 
@@ -82,12 +82,14 @@ internal object DeviceProfile {
             "journal" to summary(stats),
             "recent_events" to entries.takeLast(40).map { ConnectionJournal.encode(it).replace('\t', ' ') },
             "call_audio_component" to component,
+            "audio_setup" to AudioSetupDiagnostics.collect(context, component),
+            "audio_tests" to ConnectionJournal.reportCalibration(allEntries),
             "audio_attempts" to ConnectionJournal.reportAudioAttempts(allEntries, allEntries.firstOrNull()?.at)
         ))
     }
 
     /** The cloud report uses diagnostic fields and event codes without raw log lines or local timestamps. */
-    fun cloudReport(context: Context, test: JSONObject? = null, receiverReports: List<JSONObject> = emptyList()): ByteArray {
+    fun cloudReport(context: Context, test: JSONObject? = null, receiverReports: List<JSONObject> = emptyList()): Payload {
         val allEntries = ConnectionJournal.entries(context)
         val entries = allEntries.filter { it.code != ConnectionJournal.Code.AUDIO_EVIDENCE && it.code != ConnectionJournal.Code.AUDIO_CALIBRATION }
         val component = runCatching { CallAudio.Setup.diagnostics(context) }.getOrNull()
@@ -111,14 +113,54 @@ internal object DeviceProfile {
             "event_details" to events,
             "audio_details" to audio
         )
+        report["audio_setup"] = AudioSetupDiagnostics.collect(context, component)
         AudioDiagnostics.component(component)?.let { report["audio_component"] = it }
         val attempts = ConnectionJournal.reportAudioAttempts(allEntries, since)
         if (attempts.isNotEmpty()) report["audio_attempts"] = attempts
         val probes = ConnectionJournal.reportCalibration(allEntries)
         if (probes.isNotEmpty()) report["audio_tests"] = probes
-        test?.let { report["connection_test"] = it }
-        if (receiverReports.isNotEmpty()) report["receiver_reports"] = receiverReports
-        return encodeCloudReport(report, events, audio)
+        test?.let { report["connection_test"] = boundedTest(it) }
+        if (receiverReports.isNotEmpty()) {
+            val latest = probes.lastOrNull()?.get("diagnostic_id") as? String
+            report["receiver_reports"] = receiverReports.take(2).sortedByDescending { receiver ->
+                val observed = receiver.optJSONArray("audio_probes")
+                latest != null && observed != null && (0 until observed.length()).any {
+                    observed.optJSONObject(it)?.optString("diagnostic_id") == latest
+                }
+            }.map(::boundedTest)
+        }
+        return payload(report, events, audio, attempts)
+    }
+
+    // Keep the same snapshot if an older server rejects the new allowlisted fields.
+    class Payload(val current: ByteArray, val legacy: () -> ByteArray)
+
+    internal fun payload(report: Map<String, Any?>, events: List<Map<String, Any>>, audio: List<Map<String, Any>>,
+                         attempts: List<Map<String, Any>>) = Payload(encodeCloudReport(report, events, audio)) {
+        fun oldEvents(items: List<Map<String, Any>>) = items.map {
+            val base = it - "direct" - "media" - "coc_close" - "handover"
+            if (base["selection"] == "manual_redirect") base - "selection" else base
+        }
+        val old = report.toMutableMap()
+        old.remove("audio_setup")
+        val general = oldEvents(events)
+        val timeline = oldEvents(audio)
+        old["event_details"] = general
+        old["audio_details"] = timeline
+        if (attempts.isNotEmpty()) old["audio_attempts"] = attempts.map { it - AudioDiagnostics.extendedFields }
+        encodeCloudReport(old, general, timeline)
+    }
+
+    private val invalidBuildChar = Regex("[^A-Za-z0-9 _.,:/()+-]")
+    internal fun buildLabel(value: String) = value.replace(invalidBuildChar, "_").trim().take(64).ifEmpty { "unknown" }
+
+    private fun boundedTest(test: JSONObject): JSONObject {
+        val copy = JSONObject(test.toString())
+        val info = copy.optJSONObject("test") ?: return copy
+        for (key in listOf("model", "os", "app", "app_build", "firmware")) {
+            (info.opt(key) as? String)?.let { info.put(key, buildLabel(it)) }
+        }
+        return copy
     }
 
     internal fun encodeCloudReport(report: Map<String, Any?>, events: List<Map<String, Any>>,
@@ -133,21 +175,30 @@ internal object DeviceProfile {
         var reduced = encode(fields)
         for ((key, timeline) in listOf("event_details" to general, "audio_details" to audio)) {
             var count = timeline.size
-            while (count > 0 && reduced.size > 16 * 1024) {
-                count /= 2
+            val minimum = if (key == "audio_details") minOf(count, 6) else 0
+            while (count > minimum && reduced.size > 16 * 1024) {
+                count = maxOf(minimum, count / 2)
                 fields[key] = timeline.takeLast(count)
                 reduced = encode(fields)
             }
         }
-        val receivers = fields["receiver_reports"] as? List<*>
-        if (reduced.size > 16 * 1024 && receivers != null) {
-            fields.remove("audio_attempts")
-            reduced = encode(fields)
-            var count = receivers.size
-            while (count > 1 && reduced.size > 16 * 1024) {
-                fields["receiver_reports"] = receivers.take(--count)
+        // Keep the latest attempt and the matching receiver even for large bundled reports.
+        fun trim(key: String, keep: Int, newest: Boolean = true) {
+            val items = fields[key] as? List<*> ?: return
+            var count = items.size
+            while (count > keep && reduced.size > 16 * 1024) {
+                count--
+                fields[key] = if (newest) items.takeLast(count) else items.take(count)
                 reduced = encode(fields)
             }
+        }
+        trim("receiver_reports", 1, newest = false)
+        trim("audio_attempts", 1)
+        trim("audio_tests", 1)
+        trim("recent_events", 0)
+        trim("audio_details", 1)
+        for (key in listOf("connection_test", "receiver_reports")) {
+            if (reduced.size > 16 * 1024 && fields.remove(key) != null) reduced = encode(fields)
         }
         return reduced
     }
@@ -186,6 +237,12 @@ internal object DeviceProfile {
         val xiaomi = XiaomiBackground.applies()
         val normalModeOnly = runCatching { CallAudio.Setup.normalCallMode(context) }.getOrNull()
         val rememberedRoute = UplinkHealth.lastAutomaticRouteIsNormal(context)
+        val peer = runCatching { PairedReceivers(context).records().singleOrNull { !it.paused }?.id }.getOrNull()
+        val manual = peer?.let { UplinkHealth.overrides(context, it).mode }
+        val next = CallAudioRoute.initial("report",
+            !supportsHandsetAudioIsolation() || (normalModeOnly == true && manual == null),
+            Build.MODEL, Build.VERSION.INCREMENTAL, UplinkHealth.preferredAutomaticRouteIsNormal(context, peer),
+            peer?.let { UplinkHealth.calibration(context, it)?.normal }, manual?.let { it == CallAudioMode.NORMAL })
 
         return linkedMapOf<String, Any?>(
             "device" to linkedMapOf(
@@ -194,7 +251,8 @@ internal object DeviceProfile {
                 "sdk" to Build.VERSION.SDK_INT, "release" to Build.VERSION.RELEASE,
                 "security_patch" to Build.VERSION.SECURITY_PATCH,
                 "soc" to if (Build.VERSION.SDK_INT >= 31) "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}" else Build.HARDWARE
-            ).apply { if (!forUpload) put("fingerprint", Build.FINGERPRINT) },
+            ).apply { if (!forUpload) put("fingerprint", Build.FINGERPRINT) }
+                .mapValues { (_, v) -> if (forUpload && v is String) buildLabel(v) else v },
             "app" to linkedMapOf(
                 "version" to info?.versionName,
                 "version_code" to info?.let(PackageInfoCompat::getLongVersionCode)
@@ -225,9 +283,7 @@ internal object DeviceProfile {
                 "remembered_route" to when (rememberedRoute) {
                     true -> "normal"; false -> "redirect"; null -> null
                 },
-                "next_route" to if (CallAudioRoute.initial("report", !supportsHandsetAudioIsolation() || normalModeOnly == true,
-                        Build.MODEL, Build.VERSION.INCREMENTAL, UplinkHealth.preferredAutomaticRouteIsNormal(context)).normal)
-                    "normal" else "redirect",
+                "next_route" to if (next.normal) "normal" else "redirect",
                 "uplink_confirmed_normal" to UplinkHealth.confirmed(context, redirect = false),
                 "uplink_confirmed_redirect" to UplinkHealth.confirmed(context, redirect = true)
             ),

@@ -81,6 +81,71 @@ struct SMSInbox: Sendable {
     }
 }
 
+/// Reuse one immutable conversation across draft edits, keyboard events and unrelated relay updates.
+struct SMSConversation: Sendable {
+    struct Row: Identifiable, Sendable {
+        let id: String
+        let body: String
+        let date: Date
+        let received: Bool
+        var pending = false
+        var separator = false
+        var reactions: [SMSReaction] = []
+    }
+
+    let ids: Set<String>
+    let rows: [Row]
+    let showsPending: Bool
+
+    init(data: RelayData, key: String, messageID: String?, outgoing: RelaySMS?, canStore: Bool) {
+        var keys: [String: String] = [:]
+        let thread = data.messages.filter { sms in
+            if let cached = keys[sms.address] { return cached == key }
+            let normalized = data.threadKey(sms.address)
+            keys[sms.address] = normalized
+            return normalized == key
+        }
+        ids = Set(thread.map(\.id))
+        let candidate = outgoing.flatMap { data.threadKey($0.address) == key ? $0 : nil }
+        let pending = candidate.flatMap { sms -> RelaySMS? in
+            guard sms.reactionTargetID == nil else { return nil }
+            if !canStore && thread.contains(where: {
+                $0.direction == "out" && $0.body == sms.body && $0.timestamp > sms.timestamp.addingTimeInterval(-300)
+            }) { return nil }
+            return sms
+        }
+        showsPending = pending != nil
+        let messages = thread.filter { sms in
+            guard let outgoing = candidate, outgoing.reactionTargetID != nil else { return true }
+            return sms.reactionTargetID != nil || sms.direction != "out" || sms.body != outgoing.body ||
+                !(-2...120).contains(sms.timestamp.timeIntervalSince(outgoing.timestamp))
+        }.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
+        var rows: [Row] = []
+        let targets = SMSReaction.targets(in: messages, showing: messageID)
+        var reactions: [String: [String: SMSReaction]] = [:]
+        for sms in messages {
+            if let target = targets[sms.id], let (reaction, _) = SMSReaction.parse(sms.body) {
+                reactions[target, default: [:]][sms.direction] = reaction
+            } else {
+                rows.append(Row(id: sms.id, body: sms.body, date: sms.timestamp, received: sms.direction == "in"))
+            }
+        }
+        for index in rows.indices {
+            if let group = reactions[rows[index].id] {
+                rows[index].reactions = ["in", "out"].compactMap { group[$0] }
+            }
+        }
+        if let pending {
+            rows.append(Row(id: "pending-" + pending.id, body: pending.body, date: pending.timestamp,
+                            received: false, pending: true))
+        }
+        for index in rows.indices {
+            rows[index].separator = index == 0 || rows[index].date.timeIntervalSince(rows[index - 1].date) > 3_600
+        }
+        self.rows = rows
+    }
+}
+
 struct RelayCall: Codable, Identifiable, Hashable, Sendable {
     static let historyLimit = 500
 

@@ -26,6 +26,7 @@ import androidx.core.app.Person
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
 import app.ezcall.android.CallMedia
+import app.ezcall.android.BleAudioChannel
 import app.ezcall.android.LanAudio
 import app.ezcall.android.LanPcm
 import app.ezcall.android.NativeCallOpus
@@ -270,7 +271,17 @@ internal class ReceiverService : Service() {
     private var lastReadyID = 0
     private var pendingReadyID = 0
     private var audioCommitted = false
+    private var digitalAudioTest = false
+    private var numberTest = false
+    fun numberSession(id: String): Pair<Int, Int>? {
+        if (!numberTest || audioID != id || !audioCommitted || pendingReadyID <= 0) return null
+        return (audioSession ?: return null) to pendingReadyID
+    }
     private var calibratingAudio = false
+    private var reportHealth = false
+    private var healthReceived = false
+    private var healthSent = 0
+    private var healthPlayed = false
     private val retryAudioReadiness = Runnable { updateAudioReadiness() }
     private var lanAudio: LanAudio? = null
     private var keepsWifiAudio = false
@@ -726,6 +737,11 @@ internal class ReceiverService : Service() {
 
     fun tone(callID: String, digit: Char): Boolean {
         if (digit !in "0123456789*#" || !canSendTone(callID)) return false
+        if (numberTest && audioID == callID) {
+            val (session, ready) = numberSession(callID) ?: return false
+            return digit in '0'..'9' && send("audio_number_digit", callID, JSONObject()
+                .put("audio_session", session).put("ready_id", ready).put("digit", digit.toString()))
+        }
         return send("call_dtmf", callID, JSONObject().put("digit", digit.toString()))
     }
 
@@ -1319,6 +1335,11 @@ internal class ReceiverService : Service() {
             "sms_status" -> if (id == pendingSmsID && message.optString("state") == "unknown") finishSms(SMS_UNCONFIRMED)
             LanAudio.PREPARE_MESSAGE -> prepareLanAudio(id, message)
             "audio_start" -> startAudio(id, message)
+            BleAudioChannel.SWITCH_REQUEST -> if (id == audioID && recovery == null && !calibratingAudio &&
+                audioCommitted && audioSession != null && message.optInt("audio_session") == audioSession &&
+                pendingReadyID > 0 && message.optInt("ready_id") == pendingReadyID && link?.switchToGatt() == true) {
+                send(BleAudioChannel.SWITCH_ACK, id, JSONObject().put("audio_session", audioSession).put("ready_id", pendingReadyID))
+            }
             LanAudio.REFRESH_MESSAGE -> if (id == audioID && recovery == null &&
                 audioSession != null && message.opt("audio_session") == audioSession) {
                 lanAudio?.updateOffer(message)
@@ -1328,14 +1349,21 @@ internal class ReceiverService : Service() {
                 message.optInt("ready_id") == pendingReadyID && playbackReady && state.microphoneAvailable) {
                 val mode = message.optString("mode")
                 if (mode != "normal" && mode != "redirect") return
+                if (reportHealth && !audioCommitted) startHealthReports(id, message.optInt("audio_session"), pendingReadyID)
                 audioCommitted = true
                 recordAudioProbe(audioDiagnosticId, "active")
                 realAudioLog()?.add("Sender call audio active in ${mode} mode")
-                show(if (calibratingAudio) getString(R.string.r_calibration_listen) else "Call audio is on this phone.")
+                show(when {
+                    numberTest -> getString(R.string.r_number_listen)
+                    digitalAudioTest -> getString(R.string.r_calibration_digital)
+                    calibratingAudio -> getString(R.string.r_calibration_listen)
+                    else -> "Call audio is on this phone."
+                })
             }
             "audio_calibration_speak", "audio_calibration_done" -> if (calibratingAudio && audioCommitted &&
                 id == audioID && message.optInt("audio_session") == audioSession &&
                 message.optInt("ready_id") == pendingReadyID) {
+                if (type == "audio_calibration_done") numberTest = false
                 show(getString(if (type == "audio_calibration_speak") R.string.r_calibration_speak else R.string.r_calibration_done))
             }
             "audio_retry", "audio_stop" -> if (id == audioID || audioID == null && audioIntentID == id) {
@@ -1914,6 +1942,9 @@ internal class ReceiverService : Service() {
         audioIntentID = id
         audioSession = session
         calibratingAudio = session != null && message.optBoolean("audio_calibration")
+        digitalAudioTest = calibratingAudio && message.optBoolean("audio_digital")
+        numberTest = calibratingAudio && !digitalAudioTest && message.optBoolean("audio_number")
+        reportHealth = !calibratingAudio && session != null && message.optBoolean("audio_health")
         keepsWifiAudio = session != null && media == CallMedia.WIFI && !calibratingAudio &&
             message.opt(LanAudio.KEEP_CAPABILITY) == true
         dtmfOffered = message.optBoolean("dtmf")
@@ -1998,13 +2029,16 @@ internal class ReceiverService : Service() {
                 }
             }
         }, onTestDetail = detail,
-            onCalibrationSpeech = if (calibratingAudio && session != null) {
+            onCalibrationSpeech = if ((calibratingAudio || reportHealth) && session != null) {
                 {
                     handler.post {
                         if (seal === cipher && audioCommitted && pendingReadyID > 0) {
-                            recordAudioProbe(diagnosticId, "downlink_played")
-                            send("audio_calibration_played", id,
-                                JSONObject().put("audio_session", session).put("ready_id", pendingReadyID))
+                            if (reportHealth) healthPlayed = true
+                            else {
+                                recordAudioProbe(diagnosticId, "downlink_played")
+                                send("audio_calibration_played", id,
+                                    JSONObject().put("audio_session", session).put("ready_id", pendingReadyID))
+                            }
                         }
                     }
                     Unit
@@ -2013,6 +2047,31 @@ internal class ReceiverService : Service() {
             paired = pairedAudio, directOpus = directOpus)
         if (state.microphoneOffered && microphoneDeferred) prepareMicrophone(requested = true)
         if (microphone) startMicrophone()
+    }
+
+    private fun startHealthReports(id: String, session: Int, ready: Int) {
+        val cipher = seal ?: return
+        var window = 0
+        fun reset() {
+            healthReceived = false
+            healthSent = 0
+            healthPlayed = false
+        }
+        reset()
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (!audioCommitted || seal !== cipher || audioID != id ||
+                    audioSession != session || pendingReadyID != ready) return
+                if (recovery == null) {
+                    send("audio_health", id, JSONObject().put("audio_session", session).put("ready_id", ready)
+                        .put("window", ++window).put("received", healthReceived).put("played", healthPlayed)
+                        .put("mic_expected", state.microphoneOffered && !muted)
+                        .put("sending", !muted && healthSent >= 20))
+                }
+                reset()
+                handler.postDelayed(this, 3_000)
+            }
+        }, 3_000)
     }
 
     private fun acceptsAudio(id: String): Boolean {
@@ -2041,7 +2100,7 @@ internal class ReceiverService : Service() {
                     val expires = minOf(SystemClock.elapsedRealtime() + LanPcm.QUEUE_MS, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
                     handler.post {
                         if (lanAudio === path && currentCapture() && mute.accepts(capture) && microphoneSending()) {
-                            path.send(cipher.seal(frame), expires)
+                            if (path.send(cipher.seal(frame), expires) && reportHealth) healthSent++
                         }
                     }
                     true
@@ -2066,6 +2125,7 @@ internal class ReceiverService : Service() {
                             link?.sendAudio(packet, expires, readyAt) == true
                     sent
                 }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
+                if (queued && reportHealth) healthSent++
                 diagnostics?.count(if (queued) AudioTestMetric.UPLINK_QUEUED else AudioTestMetric.UPLINK_QUEUE_REJECTED)
             }
         }, onRecording = {
@@ -2170,6 +2230,7 @@ internal class ReceiverService : Service() {
         val frame = cipher.open(packet)
         if (frame != null) {
             val sequence = Wire.AudioSeal.sequence(packet)
+            if (reportHealth) healthReceived = true
             downlinkReception.record(sequence, transport, raw, pairedAudio)?.let { realAudioLog()?.add(it) }
             if (raw) {
                 audio?.offer(frame, sequence, receivedAt, raw = true)
@@ -2219,6 +2280,7 @@ internal class ReceiverService : Service() {
         audioID = null
         audioSession = null
         dtmfOffered = false
+        numberTest = false
         lastReadyID = 0
         pairedAudio = false
         lanPcm = false

@@ -160,4 +160,9 @@
     <string name="s_connection_report_sent">گزارش اتصال ارسال شد.</string>
     <string name="s_connection_report_send_failed">گزارش اتصال ارسال نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.</string>
     <string name="s_connection_report_daily">هر ۲۴ ساعت می‌توانید یک گزارش اتصال بفرستید.</string>
+    <string name="s_report_save">ذخیرهٔ گزارش</string>
+    <string name="s_report_file_notice">نتایج فنی فرستنده و گیرنده‌های متصل در یک فایل JSON در محل انتخابی شما ذخیره می‌شود. فایل شامل صدای تماس، مخاطبان یا پیام‌ها نیست.</string>
+    <string name="s_report_saved">گزارش ذخیره شد</string>
+    <string name="s_report_save_failed">ذخیرهٔ گزارش انجام نشد</string>
+    <string name="s_mic_trial_passed">صدای دوطرفه فقط در تست میکروفون تأیید شد. تنظیمی ذخیره نشد.</string>
 </resources>

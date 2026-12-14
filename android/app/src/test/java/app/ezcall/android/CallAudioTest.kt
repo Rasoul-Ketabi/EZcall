@@ -21,10 +21,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
-    @Test fun nonzeroVoiceMinimumIsQuietAndUserChangesSurviveRestore() {
-        assertTrue(AudioBridge.quietCallPlayback(false, 1, 1))
-        assertTrue(AudioBridge.quietCallPlayback(true, 4, 1))
-        assertFalse(AudioBridge.quietCallPlayback(false, 2, 1))
+    @Test fun aMinimumIsNotMuteAndUserChangesSurviveRestore() {
+        assertEquals("minimum", AudioBridge.playbackState(false, 1, 1))
+        assertEquals("minimum", AudioBridge.playbackState(false, 0, 0))
+        assertEquals("muted", AudioBridge.playbackState(true, 4, 1))
+        assertEquals("audible", AudioBridge.playbackState(false, 2, 1))
         assertEquals(6, AudioBridge.restoreCallVolume(6, 1, 1))
         assertNull(AudioBridge.restoreCallVolume(6, 3, 1))
         assertNull(AudioBridge.restoreCallVolume(1, 1, 1))

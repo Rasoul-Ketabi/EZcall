@@ -336,12 +336,23 @@ internal class BleReceiver(
         audioMedia = media
     }
 
+    private fun gattLimit() = if (audioRx != null) (maxAudioWrite - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) else 0
+
+    fun switchToGatt(): Boolean {
+        if (internetConnected || !ready || audioMedia != CallMedia.COC || gattLimit() < BleAudioChannel.MIN_SWITCH_UPLINK) return false
+        selectMedia(CallMedia.GATT)
+        return true
+    }
+
     fun usesPinnedWifi() = audioMedia == CallMedia.WIFI
 
     fun audioPayloadLimit() = if (internetConnected) 480 else when (audioMedia) {
-        CallMedia.COC -> if (coc?.ready == true) BleAudioChannel.PAYLOAD_LIMIT else 0
+        CallMedia.COC -> if (coc?.ready == true) {
+            gattLimit().takeIf { it >= BleAudioChannel.MIN_SWITCH_UPLINK }?.coerceAtMost(BleAudioChannel.PAYLOAD_LIMIT)
+                ?: BleAudioChannel.PAYLOAD_LIMIT
+        } else 0
         CallMedia.WIFI -> BleAudioChannel.PAYLOAD_LIMIT
-        else -> if (audioRx != null) (maxAudioWrite - Wire.AudioSeal.OVERHEAD).coerceAtLeast(0) else 0
+        else -> gattLimit()
     }
 
     private fun writeNextMicrophonePacket() {
@@ -743,14 +754,19 @@ internal class BleReceiver(
             return
         }
         coc?.close()
+        val live = offer.optBoolean(BleAudioChannel.SWITCH)
         coc = BleAudioChannel(socket, handler, onReady = { channel ->
-            if (coc === channel && !send(JSONObject().put("type", BleAudioChannel.BOUND).put("id", id))) channel.close()
+            if (coc === channel && !send(JSONObject().put("type", BleAudioChannel.BOUND).put("id", id).put(BleAudioChannel.SWITCH, "1"))) channel.close()
         }, onPacket = { channel, packet, _ ->
             if (coc === channel && ready && audioMedia == CallMedia.COC) {
                 audio(packet)
             }
         }, onClosed = { channel ->
-            if (coc === channel) coc = null
+            if (coc === channel) {
+                coc = null
+                if (ready && live) send(JSONObject().put("type", BleAudioChannel.CLOSED)
+                    .put("id", id).put("reason", channel.failure.wire))
+            }
         }).also { it.start(token, initiator = true) }
     }
 

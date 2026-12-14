@@ -10,6 +10,7 @@ struct InCallView: View {
     @State private var speaker = false
     @State private var more = false
     @State private var keypad = false
+    @State private var numberDigits = 0
     @State private var outputError: String?
     @AppStorage(EzcallAppearance.preference) private var appearance = EzcallAppearance.system
     @Environment(\.colorScheme) private var colorScheme
@@ -115,7 +116,10 @@ struct InCallView: View {
         }
         .sheet(isPresented: $keypad) {
             VStack(spacing: 16) {
-                Text("Call keypad").font(.title2.bold())
+                Group {
+                    if relay.numberTest { Text("Enter the two digits you heard") }
+                    else { Text("Call keypad") }
+                }.font(.title2.bold()).multilineTextAlignment(.center)
                 Grid(horizontalSpacing: 16, verticalSpacing: 10) {
                     ForEach(["123", "456", "789", "*0#"], id: \.self) { row in
                         GridRow {
@@ -126,12 +130,17 @@ struct InCallView: View {
                                         keypad = false
                                         return
                                     }
+                                    if relay.numberTest {
+                                        numberDigits += 1
+                                        if numberDigits == 2 { keypad = false }
+                                    }
                                     UISelectionFeedbackGenerator().selectionChanged()
                                 } label: {
                                     Text(String(digit)).font(.title)
                                         .frame(width: 62, height: 48)
                                 }
                                 .buttonStyle(.bordered)
+                                .disabled(relay.numberTest && !digit.isNumber)
                             }
                         }
                     }
@@ -139,7 +148,9 @@ struct InCallView: View {
                 Button("Done") { keypad = false }.frame(minHeight: 44)
             }
             .presentationDetents([.medium, .large])
+            .onAppear { numberDigits = 0 }
         }
+        .onChange(of: relay.numberTest) { _ in keypad = false }
         .onChange(of: relay.canSendCallTones) { enabled in if !enabled { keypad = false } }
         .onAppear(perform: readRoute)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in readRoute() }

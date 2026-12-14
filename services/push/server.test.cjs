@@ -132,6 +132,8 @@ test('stores both observations of a connection attempt and bounded audio and dis
         audio_details: [
             {code: 'AUDIO_TRANSPORT', elapsed_ms: 100, route: 'normal', path: 'wifi', direction: 'downlink_sent', attempt: 3},
             {code: 'AUDIO_TRANSPORT', elapsed_ms: 120, route: 'normal', path: 'bluetooth', direction: 'downlink_sent', fallback: true, attempt: 3},
+            {code: 'AUDIO_TRANSPORT', elapsed_ms: 120, media: 'coc', source: 'peer', coc_close: 'write_timeout'},
+            {code: 'AUDIO_TRANSPORT', elapsed_ms: 120, media: 'gatt', handover: 'confirmed', attempt: 3},
             {code: 'AUDIO_INPUT', elapsed_ms: 121, attempt: 3, packets_received: 40, expired_before_helper: 2},
             {code: 'AUDIO_GUIDED_RESULT', elapsed_ms: 130, route: 'normal', result: 'both', guided: true, trial: 1},
         ]};
@@ -149,6 +151,8 @@ test('stores both observations of a connection attempt and bounded audio and dis
     ]}]}), 400);
     assert.equal(await send({...profile, event_details: [{...profile.event_details[0], reason: 'raw diagnostic text'}]}), 400);
     assert.equal(await send({...profile, audio_details: [{...profile.audio_details[0], audio_buffer: 'raw data'}]}), 400);
+    assert.equal(await send({...profile, audio_details: [{...profile.audio_details[0], coc_close: 'raw text'}]}), 400);
+    assert.equal(await send({...profile, audio_details: [{...profile.audio_details[0], handover: 'raw text'}]}), 400);
     assert.equal(await send({...enhanced, audio_attempts: [{...audioAttempt, voiced_ms: 801}]}), 400);
     assert.equal(await send({...enhanced, audio_attempts: [{...audioAttempt, stage: 'raw error message'}]}), 400);
     assert.equal(await send({...enhanced, audio_attempts: [{...audioAttempt, write_error: 0}]}), 400);
@@ -164,6 +168,37 @@ test('stores both observations of a connection attempt and bounded audio and dis
     const filtered = await get(`/v1/reports?attempt_id=${attemptId}&model=Sender&role=sender`);
     assert.deepEqual((await filtered.json()).reports.map(row => row.report), [initiator]);
     assert.equal((await get('/v1/reports?attempt_id=device-id')).status, 400);
+});
+
+test('wireless reports separate live permissions, previous snapshots and in-call paths', async t => {
+    const token = hex();
+    const client = await fixture(t, () => assert.fail('Unexpected call delivery'), undefined, undefined, token);
+    const send = async report => (await client.request('/v1/reports', {
+        method: 'POST', headers: {'Content-Type': 'application/json', 'X-Ezcall-Report-ID': randomUUID()},
+        body: JSON.stringify(report),
+    })).status;
+    const component = {identity: 'shell', bridge: 56, call_audio_interception: true, telephony_tx: false};
+    const setup = {state: 'unreachable', last_component: component, age_minutes: 5, wireless_paired: true,
+        wireless_enabled: false, last_wireless_error: 'port_not_found'};
+    const attempt = {attempt: 2, elapsed_ms: 500, stage: 'ended', route: 'redirect', received_ms: 350,
+        voiced_ms: 200, telephony_tx: true, telephony_rx: true, interceptable: true, direct: 'none',
+        rx_channels: 2, rx_hz: 16000, tx_hz: 48000, sim_path: 'both', handset_method: 'mute', playback: 'muted', mic_trial: false, uplink_check: 'reached',
+        tap_hz: 16000, tap_state: 'matched', tap_score: 9, reply_score: 0};
+    const report = {schema: 1, profile: {device: {model: 'Sender', sdk: 36}, call_audio: {method: 'WIRELESS'}},
+        journal: {}, recent_events: [], audio_setup: setup, audio_attempts: [attempt],
+        audio_details: [{elapsed_ms: 50, code: 'AUDIO_ATTEMPT', selection: 'manual_redirect', media: 'coc'},
+            {elapsed_ms: 400, code: 'UPLINK_CHECK', direct: 'none', result: 'reached'}]};
+    assert.equal(await send(report), 204);
+    assert.equal(await send({...report, audio_setup: {state: 'live'}, audio_component: component}), 204);
+    for (const change of [{age_minutes: 1440}, {age_minutes: null}, {state: 'live'}, {port: 5555},
+        {last_wireless_error: 'private text'}, {last_component: {...component, raw: 'private'}}]) {
+        assert.equal(await send({...report, audio_setup: {...setup, ...change}}), 400);
+    }
+    for (const change of [{tap_state: 'raw'}, {tap_score: 10}, {reply_score: -1}, {tap_hz: 99},
+        {rx_channels: 0}, {rx_channels: 3}, {rx_hz: 42}, {direct: 'address'}, {uplink_check: 'invalid'}, {playback: 'raw'},
+        {handset_method: 'private'}, {sim_path: 'unknown'}, {telephony_tx: 'true'}, {mic_trial: 1}]) {
+        assert.equal(await send({...report, audio_attempts: [{...attempt, ...change}]}), 400);
+    }
 });
 
 test('one Sender upload links Pong delivery and directional audio evidence to both phones', async t => {

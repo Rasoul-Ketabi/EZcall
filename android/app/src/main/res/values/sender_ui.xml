@@ -7,7 +7,6 @@
     <string name="s_ui_qr_expired">Pairing code expired</string>
     <string name="s_ui_new_qr">Show a new QR code</string>
     <string name="s_ui_bluetooth_off">Turn on Bluetooth to continue.</string>
-    <string name="s_ui_automatic_setup">Automatic setup</string>
     <string name="s_ui_sharing_tab">Sharing</string>
     <string name="s_ui_guide_pairing">Open ezcall on your other phone.\nTap Scan QR.</string>
     <string name="s_ui_finish_guide">Finish setup</string>

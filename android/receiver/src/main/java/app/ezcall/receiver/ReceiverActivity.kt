@@ -181,6 +181,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var sectionTitle: TextView
     private var smsFilter = ""
     private var smsQuery = ""
+    private val inboxThreads = InboxThreads()
     private var selectingSms = false
     private val selectedSmsThreads = mutableSetOf<String>()
     private lateinit var contactTools: View
@@ -1525,8 +1526,13 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private fun keypadControl(call: ReceivedCall, enabled: Boolean) =
         callTool(R.string.r_call_keypad, R.drawable.receiver_keypad, enabled) {
+            val session = ReceiverService.current?.numberSession(call.id)
+            val title = if (session != null) R.string.r_number_keypad else R.string.r_call_keypad
             ContextThemeWrapper(this, R.style.ThemeOverlay_ezcall_Receiver_CallKeypad)
-                .showCallKeypad(R.string.r_call_keypad) { ReceiverService.current?.tone(call.id, it) }
+                .showCallKeypad(title, numberTest = session != null) {
+                    val service = ReceiverService.current
+                    if (service != null && service.numberSession(call.id) == session) service.tone(call.id, it)
+                }
         }
 
     private fun microphoneControl(call: ReceivedCall): MaterialButton? {
@@ -1742,7 +1748,7 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun messageRows(): List<Row> {
         val data = state.data
         val local = data.smsLocal
-        val threads = state.visibleMessages().groupBy { conversationKey(it.address, data.country) }
+        val threads = inboxThreads.group(data.messages, state.attempts, data.country)
         return threads.entries.sortedByDescending { it.key in local.pinned }.mapNotNull { (key, messages) ->
             val unread = messages.any(local::unread)
             val allowed = when {

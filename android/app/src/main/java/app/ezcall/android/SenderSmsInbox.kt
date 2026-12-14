@@ -131,14 +131,25 @@ internal class SenderSmsInbox(private val context: Context) {
     }
 
     // The limit counts both received and sent messages. The pair (date, row) breaks timestamp ties.
-    data class Window(val floor: SmsCursor, val ceiling: SmsCursor, val unread: List<Long>)
+    data class Window(val floor: SmsCursor, val ceiling: SmsCursor, val unread: List<Long>?)
 
-    fun window(): Window {
+    fun window(since: SmsCursor? = null): Window {
         var floor = SmsCursor.START
         var ceiling = SmsCursor.START
         val unread = mutableListOf<Long>()
         val columns = arrayOf(Sms.DATE, Sms._ID, Sms.TYPE, Sms.READ)
+        var deferred = false
         query(null, null, ascending = false, columns = columns) { cursor ->
+            // Intermediate pages never transmit unread rows. Probe the first row beyond a page
+            // and seek to the history floor instead of materializing up to 5,000 read flags each time.
+            fun position() = SmsCursor(cursor.getLong(0), cursor.getLong(1))
+            if (since != null && cursor.moveToPosition(PAGE_SIZE) && position() > since &&
+                cursor.moveToPosition(minOf(cursor.count, HISTORY) - 1)) {
+                floor = position()
+                deferred = true
+                return@query
+            }
+            cursor.moveToPosition(-1)
             var count = 0
             while (count < HISTORY && cursor.moveToNext()) {
                 floor = SmsCursor(cursor.getLong(0), cursor.getLong(1))
@@ -147,7 +158,7 @@ internal class SenderSmsInbox(private val context: Context) {
                 count++
             }
         }
-        return Window(floor, ceiling, unread)
+        return Window(floor, ceiling, if (deferred) null else unread)
     }
 
     fun page(since: SmsCursor?, end: JSONObject, floor: SmsCursor?): List<JSONObject> {
@@ -161,7 +172,7 @@ internal class SenderSmsInbox(private val context: Context) {
         var after = since
         query(selection, args, ascending = since != null) { cursor ->
             while (cursor.moveToNext()) {
-                if (result.size == 100) {
+                if (result.size == PAGE_SIZE) {
                     if (since != null) end.put("moreSMS", true)
                     break
                 }
@@ -170,7 +181,7 @@ internal class SenderSmsInbox(private val context: Context) {
             }
         }
         val newerRows = result.size
-        if (since != null && floor != null && result.size < 100) {
+        if (since != null && floor != null && result.size < PAGE_SIZE) {
             val recent = SmsCursor(maxOf(0, System.currentTimeMillis() - SMS_RECHECK_WINDOW_MS), 0)
             val start = maxOf(floor, recent)
             if (start <= since) {
@@ -181,7 +192,7 @@ internal class SenderSmsInbox(private val context: Context) {
                     arrayOf(Sms.MESSAGE_TYPE_INBOX.toString(), start.date.toString(), start.date.toString(),
                         start.row.toString(), since.date.toString(), since.date.toString(), since.row.toString()),
                     ascending = false) { cursor ->
-                    while (result.size < 100 && cursor.moveToNext()) result.add(cursor.syncMessage(includeRow = true))
+                    while (result.size < PAGE_SIZE && cursor.moveToNext()) result.add(cursor.syncMessage(includeRow = true))
                 }
             }
         }
@@ -325,6 +336,7 @@ internal class SenderSmsInbox(private val context: Context) {
         }
 
         const val HISTORY = 5_000
+        private const val PAGE_SIZE = 100
         private val SMS_RECHECK_WINDOW_MS = TimeUnit.HOURS.toMillis(6)
         private val SMS_ID = Regex("[a-f0-9]{64}")
         private fun receiptDate(value: Any?): Long =

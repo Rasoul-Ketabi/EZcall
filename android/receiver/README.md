@@ -9,7 +9,7 @@ Install the receiver on the Android phone that will display calls and messages. 
 5. For call audio, complete the sender’s [audio setup](../README.md#call-audio). Grant microphone access when answering or dialing so both directions can move together. The call audio stays on the sender when two-way audio is unavailable.
 6. Keep Bluetooth on. The visible Android service reconnects when both phones are nearby. While connected, the link notification shows the sending phone's cellular signal when available. After a system Force Stop, reopen the receiver. To remove the pairing and synced data, open **Settings → Forget sending phone**. On the sender, **Forget receiving phone** opens a fresh QR for the next pairing.
 
-Choose **Settings → App preferences → Language** to switch among English, Persian, Arabic, Spanish, French, Turkish and Italian. The setting applies to this app.
+Choose **Settings → App preferences → Language** to switch between English and Persian. The setting applies to this app.
 
 Open **Messages** and tap a conversation to see its history and reply. For a new conversation, tap **New SMS** and enter a number or choose a synced contact. Enable SMS sending on the sender to send from its SIM. Android’s Phone app maintains its own call history for calls handled through the ezcall calling account.
 

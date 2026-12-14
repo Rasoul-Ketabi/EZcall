@@ -361,14 +361,14 @@ internal fun reportPreferences(context: Context) =
 internal fun reportCoolingDown(context: Context) =
     reportPreferences(context).getLong("next", 0L) > System.currentTimeMillis()
 
-internal fun uploadDiagnosticReport(context: Context, report: ByteArray): Boolean {
+internal fun uploadDiagnosticReport(context: Context, report: ByteArray, legacy: (() -> ByteArray)? = null): Boolean {
     if (reportCoolingDown(context)) return false
     val prefs = reportPreferences(context)
     val install = prefs.getString("install", null) ?: UUID.randomUUID().toString().also {
         prefs.edit().putString("install", it).apply()
     }
     val connection = URL("https://ezcall-push.chbkn.dev/v1/reports").openConnection() as HttpURLConnection
-    try {
+    val status = try {
         connection.requestMethod = "POST"
         connection.instanceFollowRedirects = false
         connection.connectTimeout = 5_000
@@ -386,8 +386,12 @@ internal fun uploadDiagnosticReport(context: Context, report: ByteArray): Boolea
             else -> 0
         }
         if (seconds > 0) prefs.edit().putLong("next", System.currentTimeMillis() + seconds * 1000L).apply()
-        return code == HttpURLConnection.HTTP_NO_CONTENT
+        code
     } finally {
         connection.disconnect()
     }
+    if (status == HttpURLConnection.HTTP_BAD_REQUEST && legacy != null) {
+        return uploadDiagnosticReport(context, legacy())
+    }
+    return status == HttpURLConnection.HTTP_NO_CONTENT
 }

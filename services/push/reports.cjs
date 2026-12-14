@@ -51,12 +51,16 @@ const eventDetails = {
     screen_on: flag,
     relay_running: flag,
     route,
-    selection: choices('calibration guided platform_normal manual_normal firmware_normal saved_calibration learned automatic fallback'),
+    selection: choices('calibration guided platform_normal manual_normal manual_redirect firmware_normal saved_calibration learned automatic fallback'),
+    media: choices('wifi gatt coc'),
+    direct: choices('unknown both playback microphone none'),
     guided: flag,
     path: choices('wifi bluetooth'),
     direction: choices('uplink_received downlink_sent'),
     result: choices('both receiver_only third_phone_only neither unavailable reached unknown'),
     fallback: flag,
+    coc_close: choices('setup_timeout binding frame end read write blocked write_timeout stream local'),
+    handover: choices('requested confirmed restart learned'),
     route_failed: flag,
     attempt: ordinal,
     trial: ordinal,
@@ -77,9 +81,35 @@ const audioAttempt = {
     open_error: choices('permission_denied unsupported invalid_format invalid_state api_missing not_initialized not_recording unknown'),
     ...fields('read_error write_error', value => Number.isInteger(value) && value >= -65_535 && value < 0),
     ...fields('microphone_muted mute_requested', flag),
+    ...fields('telephony_rx telephony_tx interceptable mic_trial', flag),
+    tap_state: choices('pending reading unavailable no_data silent weak unmatched matched capture_silenced tap_silenced read_error'),
+    ...fields('tap_score reply_score', value => Number.isInteger(value) && value >= 0 && value <= 9),
+    ...fields('rx_hz tx_hz tap_hz', value => [8000, 16000, 48000].includes(value)),
+    rx_channels: value => value === 1 || value === 2,
+    sim_path: choices('system rx tx both'),
+    handset_method: choices('default mute low gain'),
+    playback: choices('muted minimum audible'),
+    direct: eventDetails.direct,
+    uplink_check: choices('reached unknown'),
 };
 const componentIdentity = choices('shell root other');
 const bridgeVersion = value => ordinal(value) && value <= 255;
+const validComponent = value => validFields(value, {
+    identity: componentIdentity,
+    bridge: bridgeVersion,
+    ...fields(`telephony_tx telephony_rx capture_audio_output call_audio_interception
+        modify_audio_routing modify_phone_state read_privileged_phone_state`, flag),
+}) && componentIdentity(value.identity) && bridgeVersion(value.bridge);
+const setupState = choices('live invalid unconfigured unreachable');
+const validSetup = value => validFields(value, {
+    state: setupState,
+    last_component: validComponent,
+    age_minutes: age => integer(age) && age < 1440,
+    last_wireless_error: choices('port_not_found connect_failed identity_unverified timeout permission_denied component_not_ready other'),
+    ...fields('wireless_enabled wireless_paired', flag),
+}) && setupState(value.state) && (value.last_component == null
+    ? value.age_minutes == null
+    : value.state !== 'live' && integer(value.age_minutes));
 const profile = {
     device: {...fields('manufacturer brand model device incremental release security_patch soc', text), sdk: integer},
     app: {version: text, version_code: integer},
@@ -107,12 +137,8 @@ const reportFields = {
         eventCodes.has(entry.code) && eventDetails.elapsed_ms(entry.elapsed_ms)),
     audio_details: value => ordered(value, 40, entry => validFields(entry, eventDetails) &&
         eventCodes.has(entry.code) && eventDetails.elapsed_ms(entry.elapsed_ms)),
-    audio_component: value => validFields(value, {
-        identity: componentIdentity,
-        bridge: bridgeVersion,
-        ...fields(`telephony_tx telephony_rx capture_audio_output call_audio_interception
-            modify_audio_routing modify_phone_state read_privileged_phone_state`, flag),
-    }) && componentIdentity(value.identity) && bridgeVersion(value.bridge),
+    audio_component: validComponent,
+    audio_setup: validSetup,
     audio_attempts: value => ordered(value, 8, entry => validFields(entry, audioAttempt) &&
         ordinal(entry.attempt) && integer(entry.elapsed_ms) && route(entry.route) && audioStage(entry.stage) &&
         counter(entry.received_ms) && counter(entry.voiced_ms) && entry.voiced_ms <= entry.received_ms),

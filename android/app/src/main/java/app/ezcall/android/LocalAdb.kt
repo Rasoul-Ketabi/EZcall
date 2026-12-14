@@ -31,9 +31,12 @@ internal object LocalAdb {
 
     fun hasKey(): Boolean = runCatching { store().containsAlias(KEY) }.getOrDefault(false)
 
+    fun wirelessEnabled(context: Context): Boolean? =
+        runCatching { Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled") == 1 }.getOrNull()
+
     fun hasVerifiedSetup(context: Context): Boolean =
         context.getSharedPreferences("wireless_debugging", Context.MODE_PRIVATE).getInt(LAST_PORT, 0) in 1024..65535 &&
-            runCatching { Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1 }.getOrDefault(false)
+            wirelessEnabled(context) == true
 
     fun key(): KeyStore.PrivateKeyEntry {
         val store = store()

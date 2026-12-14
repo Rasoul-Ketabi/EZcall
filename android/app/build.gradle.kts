@@ -12,10 +12,16 @@ android {
 
     buildFeatures { aidl = true }
 
-    // The standalone APK includes every supported ABI. Extract only the device ABI at install time.
+    // Compress native libraries in standalone APKs. Keep emulator support in debug builds.
     packaging.jniLibs.useLegacyPackaging = true
     buildTypes {
         release {
+            when (providers.gradleProperty("senderAbi").getOrElse("arm")) {
+                "arm" -> ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+                "arm64" -> ndk.abiFilters.add("arm64-v8a")
+                "universal" -> Unit
+                else -> error("senderAbi must be arm, arm64 or universal")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -33,8 +39,8 @@ android {
         applicationId = "app.ezcall.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 77
-        versionName = "0.1.74"
+        versionCode = 78
+        versionName = "0.1.75"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -44,6 +50,8 @@ android {
     }
 }
 dependencies {
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okio:okio-jvm:3.15.0")
     implementation("io.github.webrtc-sdk:android:150.7871.10")

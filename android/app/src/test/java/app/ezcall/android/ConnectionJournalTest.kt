@@ -7,6 +7,41 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConnectionJournalTest {
+    @Test fun channelCloseAndHandoverOnlyExportKnownLabels() {
+        val events = ConnectionJournal.reportEvents(listOf(
+            Entry(456000, Code.AUDIO_TRANSPORT, "path=bluetooth, media=coc, source=peer, coc_close=write_timeout"),
+            Entry(456010, Code.AUDIO_TRANSPORT, "media=gatt, fallback=true, handover=confirmed, attempt=5"),
+            Entry(456020, Code.AUDIO_TRANSPORT, "source=private, coc_close=raw, handover=arbitrary")
+        ), since = 456000)
+        assertEquals("write_timeout", events[0]["coc_close"])
+        assertEquals("peer", events[0]["source"])
+        assertEquals("confirmed", events[1]["handover"])
+        assertEquals(setOf("code", "elapsed_ms"), events[2].keys)
+    }
+
+    @Test fun audioFailureRetainsAttemptAfterLongMessageWithoutExportingTheMessage() {
+        val failure = Entry(10, Code.AUDIO_FAILED, "a".repeat(160) + ", attempt=4, routeFailed=true, route=redirect")
+        val stored = requireNotNull(ConnectionJournal.decode(ConnectionJournal.encode(failure)))
+        assertEquals(mapOf("code" to "AUDIO_FAILED", "elapsed_ms" to 0L, "attempt" to 4, "route_failed" to true,
+            "route" to "redirect"), ConnectionJournal.reportEvents(listOf(stored), 10).single())
+    }
+
+    @Test fun comparisonKeepsSuccessAcrossStopAndOnlyExportsKnownRouteEvidence() {
+        val common = "diagnostic_id=10000000-0000-4000-8000-000000000001, attempt=2, mode=redirect, " +
+            "media=coc, active_mode=redirect, downlink_played=true, uplink_reached=true, state="
+        val result = ConnectionJournal.reportCalibration(listOf(
+            Entry(10, Code.AUDIO_CALIBRATION, common + "passed"),
+            Entry(20, Code.AUDIO_CALIBRATION, common + "ended")))
+        assertEquals("passed", result.single()["state"])
+        val events = ConnectionJournal.reportEvents(listOf(
+            Entry(10, Code.AUDIO_ATTEMPT, "selection=manual_redirect, media=gatt"),
+            Entry(20, Code.UPLINK_CHECK, "result=REACHED, direct=NONE"),
+            Entry(30, Code.UPLINK_CHECK, "direct=raw, media=private")), 10)
+        assertEquals("manual_redirect", events[0]["selection"])
+        assertEquals("none", events[1]["direct"])
+        assertEquals(setOf("code", "elapsed_ms"), events[2].keys)
+    }
+
     @Test fun encodesAndDecodesEntries() {
         val entry = Entry(1_700_000_000_000, Code.BLE_DROPPED, "Gatt closed by stack, status=8")
         assertEquals(entry, ConnectionJournal.decode(ConnectionJournal.encode(entry)))
@@ -80,7 +115,7 @@ class ConnectionJournalTest {
                 "source" to "stack", "status" to 8, "screen_on" to false, "relay_running" to true),
             mapOf("code" to "BLE_LINK_ENDED", "elapsed_ms" to 80L, "reason" to "frame_failed", "source" to "sender"),
             mapOf("code" to "AUDIO_TRANSPORT", "elapsed_ms" to 120L, "route" to "normal", "path" to "bluetooth",
-                "direction" to "downlink_sent", "fallback" to true),
+                "direction" to "downlink_sent", "fallback" to true, "media" to "coc"),
             mapOf("code" to "AUDIO_GUIDED_RESULT", "elapsed_ms" to 120L, "route" to "redirect", "guided" to true,
                 "result" to "receiver_only")
         ), events)
@@ -91,7 +126,8 @@ class ConnectionJournalTest {
         val detail = AudioDiagnostics.encode("attempt" to 4, "trial" to 2, "stage" to "inject",
             "route" to "normal", "active_route" to "normal", "duration_ms" to 5_000,
             "received_ms" to 800, "voiced_ms" to 500, "written_receiver_bytes" to 76_800L,
-            "write_error" to -6, "microphone_muted" to true)
+            "write_error" to -6, "microphone_muted" to true,
+            "playback" to "muted", "rx_hz" to 16_000, "tx_hz" to 8_000)
         val entries = (1..9).map { Entry(5_000 + it.toLong(), Code.AUDIO_EVIDENCE, detail) } +
             Entry(5_010, Code.AUDIO_EVIDENCE, "$detail audio=private")
         val persisted = entries.mapNotNull { ConnectionJournal.decode(ConnectionJournal.encode(it)) }
@@ -103,6 +139,21 @@ class ConnectionJournalTest {
         assertEquals(76_800L, reports.last()["written_receiver_bytes"])
         assertEquals(-6, reports.last()["write_error"])
         assertEquals(true, reports.last()["microphone_muted"])
+        assertEquals("muted", reports.last()["playback"])
+        assertEquals(16_000, reports.last()["rx_hz"])
+        assertEquals(8_000, reports.last()["tx_hz"])
+        val extra = " direct=none handset_method=mute uplink_check=reached mic_trial=false" +
+            " telephony_rx=true telephony_tx=true interceptable=true"
+        assertEquals("none", AudioDiagnostics.attempt(detail + extra)?.get("direct"))
+        assertNull(AudioDiagnostics.attempt("$detail direct=raw"))
+        assertNull(AudioDiagnostics.attempt("$detail handset_method=private"))
+        assertNull(AudioDiagnostics.attempt("$detail uplink_check=false"))
+        val digital = "$detail$extra tap_hz=16000 tap_state=matched tap_score=8 reply_score=0"
+        assertEquals(8, AudioDiagnostics.attempt(digital)?.get("tap_score"))
+        assertNull(AudioDiagnostics.attempt("$detail tap_state=private"))
+        assertNull(AudioDiagnostics.attempt("$detail reply_score=10"))
+        assertNull(AudioDiagnostics.attempt(detail.replace("playback=muted", "playback=private")))
+        assertNull(AudioDiagnostics.attempt(detail.replace("tx_hz=8000", "tx_hz=8888")))
         assertNull(AudioDiagnostics.attempt("$detail attempt=5"))
         assertNull(AudioDiagnostics.attempt(detail.replace("voiced_ms=500", "voiced_ms=900")))
     }

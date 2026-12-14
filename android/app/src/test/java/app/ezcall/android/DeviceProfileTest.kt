@@ -7,6 +7,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceProfileTest {
+    @Test fun reportSchemaFallbackPreservesOriginalDiagnosticsWithoutNewFields() {
+        val audio = listOf(mapOf("code" to "AUDIO_ATTEMPT", "elapsed_ms" to 0, "selection" to "manual_redirect",
+            "media" to "coc", "direct" to "none"),
+            mapOf("code" to "AUDIO_TRANSPORT", "elapsed_ms" to 10, "coc_close" to "read", "source" to "sender"),
+            mapOf("code" to "AUDIO_TRANSPORT", "elapsed_ms" to 20, "handover" to "restart"))
+        val attempts = listOf(mapOf("attempt" to 1, "direct" to "none", "handset_method" to "mute",
+            "interceptable" to true, "mic_trial" to false, "rx_hz" to 48000, "playback" to "muted",
+            "telephony_tx" to false, "uplink_check" to "reached"))
+        val report = mapOf("schema" to 1, "audio_setup" to mapOf("state" to "live"), "audio_details" to audio,
+            "event_details" to audio, "audio_attempts" to attempts, "audio_component" to mapOf("telephony_tx" to true))
+        val payload = DeviceProfile.payload(report, audio, audio, attempts)
+        assertEquals(DeviceProfile.json(report), payload.current.decodeToString())
+        val old = payload.legacy().decodeToString()
+        assertTrue("coc_close" !in old && "handover" !in old)
+        assertTrue("manual_redirect" !in old && "audio_setup" !in old && "media" !in old && "direct" !in old)
+        assertTrue(old.contains("\"audio_attempts\":[{\"attempt\":1}]"))
+        assertTrue(old.contains("\"audio_component\":{\"telephony_tx\":true}"))
+    }
+
+    @Test fun cacheAndWirelessErrorsAreBounded() {
+        assertTrue(AudioSetupDiagnostics.fresh(0, true))
+        assertTrue(!AudioSetupDiagnostics.fresh(-1, true))
+        assertTrue(!AudioSetupDiagnostics.fresh(86_400_000, true))
+        assertTrue(!AudioSetupDiagnostics.fresh(1, false))
+        assertEquals(AudioSetupDiagnostics.Failure.PORT_NOT_FOUND, AudioSetupDiagnostics.classify(LocalAdb.PortNotFound()))
+        assertEquals(AudioSetupDiagnostics.Failure.IDENTITY_UNVERIFIED, AudioSetupDiagnostics.classify(AdbIdentity.Unverified()))
+        assertEquals(AudioSetupDiagnostics.Failure.OTHER, AudioSetupDiagnostics.classify(Exception("private data")))
+        assertEquals("unknown", DeviceProfile.buildLabel(" "))
+        assertEquals(64, DeviceProfile.buildLabel("a".repeat(90)).length)
+        assertEquals("OEM_1_", DeviceProfile.buildLabel("OEM#1\n"))
+    }
+
+    @Test fun largeReceiverAttachmentsKeepRecentAudioWithinTheServerLimit() {
+        val attempts = (1..8).map { mapOf("attempt" to it, "fixture" to "x".repeat(700)) }
+        val report = mapOf("audio_attempts" to attempts, "receiver_reports" to List(2) { "r".repeat(7100) },
+            "connection_test" to "c".repeat(4000), "audio_tests" to List(6) { "t".repeat(220) })
+        val result = DeviceProfile.encodeCloudReport(report, emptyList(), emptyList())
+        assertTrue(result.size <= 16 * 1024)
+        assertTrue(result.decodeToString().contains("\"attempt\":8"))
+        assertTrue(result.decodeToString().contains("\"receiver_reports\""))
+    }
+
     @Test fun relaySupportNeedsBluetoothOnToJudgeAdvertising() {
         assertEquals(Support.UNSUPPORTED, DeviceProfile.relaySupport(false, null, null).support)
         assertEquals(Support.UNKNOWN, DeviceProfile.relaySupport(true, false, null).support)
@@ -17,7 +59,7 @@ class DeviceProfileTest {
     @Test fun callAudioSupportSeparatesFirmwareLimitsFromSetup() {
         assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(36, false, "ROOT", true).support)
         assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(32, true, "ROOT", null).support)
-        assertEquals(Support.UNSUPPORTED, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", false).support)
+        assertEquals(Support.UNKNOWN, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", false).support)
         assertEquals(Support.NEEDS_SETUP, DeviceProfile.callAudioSupport(34, true, null, null).support)
         assertEquals(Support.NEEDS_SETUP, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", null).support)
         assertEquals(Support.READY, DeviceProfile.callAudioSupport(34, true, "SHIZUKU", true).support)

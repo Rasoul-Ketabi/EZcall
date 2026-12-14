@@ -1,6 +1,9 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Listen to the caller. Enter the two digits they repeat on the call keypad.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "به تماس‌گیرنده گوش دهید. دو رقمی را که تکرار می‌کند روی صفحه‌کلید تماس وارد کنید."}}}},
+    "Enter the two digits you heard": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "دو رقمی را که شنیدید وارد کنید"}}}},
+    "Testing audio automatically. No speaking needed.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "صدا خودکار بررسی می‌شود. نیازی به صحبت نیست."}}}},
     "Connect Without Accessory Setup": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "اتصال بدون ثبت اکسسوری"}}}},
     "Couldn’t open Android’s Bluetooth service.": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "باز کردن سرویس بلوتوث اندروید ممکن نشد."}}}},
     "Select All": {"localizations": {"fa": {"stringUnit": {"state": "translated", "value": "انتخاب همه"}}}},

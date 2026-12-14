@@ -225,12 +225,16 @@ internal class RelayService : Service() {
     private val expireCalibration = Runnable {
         if (calibration.phase == CallAudioCalibration.Phase.WAITING) {
             calibration.cancel()
+            refreshTestOffer()
             RelayState.set(RelayState.current)
         }
     }
     private var routePlan: CallAudioRoute? = null
+    private var activeSimPath = SimPath.SYSTEM
+    private var completingCalibration: String? = null
     private var learningRoute: RouteStability? = null
     private var automaticUplinkConfirmed = false
+    private var liveHealth: LiveCallHealth? = null
     private var audioRetry: ScheduledAudioRetry? = null
     private val audioRetryBudget = AudioRetryBudget(maxRetries = 2)
     private var restartAudioAfterStop: Long? = null
@@ -254,6 +258,9 @@ internal class RelayService : Service() {
                              val sim: Int? = null, val direction: String? = null) {
         val isReceiverDialing get() = fromReceiver && state == "dialing"
         val canRecoverCallLink get() = state == "active" || isReceiverDialing
+
+        fun keepsReceiverControls(owned: Boolean, localAudioActive: Boolean) =
+            owned && !localAudioActive && canRecoverCallLink
 
         fun canRetryAudio(failedId: String, relayedId: String?, handsetId: String?) =
             state == "active" && id == failedId && id == relayedId && id != handsetId
@@ -309,7 +316,7 @@ internal class RelayService : Service() {
                 try {
                     val callId = audioCall ?: return@post
                     if (stopped || attempt != audioAttempt || relayedCall != callId ||
-                        handsetAudioCall == callId || recoveringCall != null || stoppingAudio) return@post
+                        !receiverHasAudio(callId) || recoveringCall != null || stoppingAudio) return@post
                     releaseCallSetupWakeLock()
                     Log.i("EzcallRelay", "Cellular audio streams opened; offering ${if (pairedDownlink) 40 else 20}ms downlink" +
                         " codec=${if (directOpus) "libopus" else "system"}")
@@ -353,7 +360,15 @@ internal class RelayService : Service() {
                         .apply { if (directOpus) put(NativeCallOpus.CAPABILITY, true) }
                         .apply { if (pairedDownlink) put("audio_pairs", true) }
                         .apply { if (lanPcmNegotiated) put(LanPcm.CAPABILITY, true) }
-                        .apply { if (calibration.running && calibration.callId == callId) put("audio_calibration", true) }
+                        .apply {
+                            // Acoustic mode uses ordinary full-duplex media without speech prompts.
+                            if (calibration.running && calibration.callId == callId) {
+                                if (!calibration.acoustic) put("audio_calibration", true)
+                                if (calibration.digital) put("audio_digital", true)
+                                if (calibration.guidedNumber) put("audio_number", true)
+                            } else if (completingCalibration == callId) put("audio_calibration", true)
+                            else if (audioRouteV2) put("audio_health", true)
+                        }
                         .apply { calibrationDiagnosticId?.let { put("diagnostic_id", it) } }
                         .apply { if (offeredPreparedWifi) put(LanAudio.PREPARED_FIELD, true) else lanOffer?.write(this) }
                         .apply { if (keepsWifi) put(LanAudio.KEEP_CAPABILITY, true) }
@@ -378,11 +393,23 @@ internal class RelayService : Service() {
             }
         }
 
+        override fun onNumberSpoken(attempt: Int, readiness: Int, probe: GuidedNumber, value: Int?, available: Boolean) {
+            handler.post {
+                val id = audioCall ?: return@post
+                val receiver = calibration.waitingFor ?: return@post
+                if (audioAttempt != attempt || audioReadiness != readiness || !audioCommitted || stoppingAudio ||
+                    !owner.owns(id, receiver) || !calibrationCallActive(id) || recoveringCall != null ||
+                    callAudio?.numberTest(attempt, readiness) !== probe ||
+                    !controlAllowed(permission.ANSWER_PHONE_CALLS)) return@post
+                handleNumberAnswer(id, probe, calibration.spokenNumber(id, probe, value, available, SystemClock.elapsedRealtime()))
+            }
+        }
+
         override fun onRouteActive(attempt: Int, readiness: Int, mode: Int) {
             handler.post {
                 val id = audioCall ?: return@post
                 if (attempt != audioAttempt || readiness != audioReadiness || readiness <= 0 ||
-                    !audioPublished || recoveringCall != null || relayedCall != id || handsetAudioCall == id) return@post
+                    !audioPublished || recoveringCall != null || relayedCall != id || !receiverHasAudio(id)) return@post
                 if (!audioMediaStillAvailable(id)) return@post
                 val route = when (mode) {
                     AudioBridge.MODE_IN_CALL -> "normal"
@@ -397,22 +424,45 @@ internal class RelayService : Service() {
                 audioCommitted = true
                 if (supportsHandsetAudioIsolation()) silentRecoveryCall = id
                 clearAudioPathEvidence()
-                if (cocRecovery?.call == id) cocRecovery = null
-                val stableAt = SystemClock.elapsedRealtime() + AUDIO_ROUTE_STABLE_MS
+                val recoveredGatt = cocRecovery?.takeIf { it.call == id }
+                if (recoveredGatt != null) cocRecovery = null
+                val stableAt = SystemClock.elapsedRealtime() + AUDIO_RETRY_RESET_MS
                 audioRetryBudget.routeActive(id, stableAt)
                 activeAudioRoute = route
                 recordCalibration("active")
                 val plan = routePlan
                 learningRoute = if (plan?.canRemember == true && plan.normal == (mode == AudioBridge.MODE_IN_CALL))
                     RouteStability(AUDIO_ROUTE_STABLE_MS) else null
-                automaticUplinkConfirmed = UplinkHealth.confirmed(this@RelayService, redirect = mode == AudioBridge.MODE_REDIRECT)
+                automaticUplinkConfirmed = false
+                liveHealth = if (audioRouteV2 && !(calibration.running && calibration.callId == id) && completingCalibration != id)
+                    LiveCallHealth(attempt, readiness, SystemClock.elapsedRealtime()) else null
                 clearAudioDeadline()
+                if (recoveredGatt != null && pinnedMedia == (id to CallMedia.GATT)) verifyGattLater(recoveredGatt)
                 reportAudioSetup("Call audio active in $route mode")
                 ConnectionJournal.record(this@RelayService, ConnectionJournal.Code.AUDIO_ACTIVE, "mode=$route, attempt=$attempt")
+                if (completingCalibration == id) {
+                    completingCalibration = null
+                    sendCalibrationDone(id)
+                }
                 if (calibration.running && calibration.callId == id) {
-                    calibration.active(id, SystemClock.elapsedRealtime())
+                    calibration.active(id, SystemClock.elapsedRealtime(), callAudio?.numberTest(attempt, readiness))
+                    calibration.number?.let { probe ->
+                        callAudio?.startNumberPlayback(attempt, readiness, probe)
+                        Log.i("EzcallRelay", "Number test active attempt=$attempt ready=$readiness")
+                    }
+                    if (calibration.digital) {
+                        val step = calibration.progress()
+                        Log.i("EzcallRelay", "Digital start attempt=$attempt ready=$readiness " +
+                            "step=${step?.number}/${step?.total} route=${calibration.route?.encode()}")
+                    }
                     RelayState.set(RelayState.current)
-                    handler.postDelayed({
+                    val timeout = when {
+                        calibration.guidedNumber -> GuidedNumber.TIMEOUT_MS
+                        calibration.digital -> DigitalCalibration.TIMEOUT_MS
+                        calibration.acoustic -> AcousticCalibration.TIMEOUT_MS
+                        else -> CallAudioCalibration.ATTEMPT_MS
+                    }
+                    if (!calibration.tonesOnly && !calibration.guidedNumber) handler.postDelayed({
                         if (audioCall == id && audioAttempt == attempt && audioReadiness == readiness && audioCommitted) {
                             calibration.speak(id)
                             if (calibration.running && calibration.callId == id) transport?.sendToAudio(
@@ -424,7 +474,7 @@ internal class RelayService : Service() {
                     handler.postDelayed({
                         if (audioCall == id && audioAttempt == attempt && audioReadiness == readiness &&
                             calibration.running && calibration.callId == id) stopAudio(reason = "Audio calibration timed out.")
-                    }, CallAudioCalibration.ATTEMPT_MS)
+                    }, timeout)
                 }
             }
         }
@@ -452,19 +502,34 @@ internal class RelayService : Service() {
                 transport?.setAudioActive(false)
                 if (calibration.running && calibration.callId == callId) {
                     val audioUnavailable = reason == AudioBridge.TELEPHONY_AUDIO_UNAVAILABLE
-                    if (calibrationCallActive(callId) && reason != AudioBridge.HANDSET_ISOLATION_FAILED &&
+                    // A calibration started immediately on answer can precede the modem publishing TX too.
+                    if (audioUnavailable && failed && recoveringCall == null && calibrationCallActive(callId) &&
+                        calibration.waitingFor == owner.claim?.receiver && audioRetryBudget.retryLateTx(callId)) {
+                        sendAudioState(callId, retrying = true)
+                        startAudio(callId)
+                        return@post
+                    }
+                    if (calibrationCallActive(callId) && calibration.waitingFor == owner.claim?.receiver &&
+                        (calibration.comparing || reason != AudioBridge.HANDSET_ISOLATION_FAILED) &&
                         recoveringCall == null && !audioUnavailable) {
                         calibration.advance()
                         if (calibration.running) {
                             pinnedMedia = null
                             routePlan = null
-                            sendAudioState(callId, retrying = true)
+                            if (!calibration.tonesOnly || calibration.route != null) sendAudioState(callId, retrying = true)
                             startAudio(callId)
-                        } else stopReceiverAudio(callId)
+                        } else if (calibration.digital) {
+                            stopReceiverAudio(callId, getString(R.string.s_digital_failed))
+                            finishDigitalCall(callId, calibration.waitingFor)
+                        } else stopReceiverAudio(callId, if (calibration.acoustic) getString(R.string.s_acoustic_failed)
+                            else HANDSET_AUDIO_MESSAGE)
                     } else {
+                        val receiver = calibration.waitingFor
+                        if (recoveringCall == null && audioUnavailable) finishDigitalCall(callId, receiver)
                         calibration.fail(callId, audioUnavailable)
                         if (recoveringCall == null) stopReceiverAudio(callId, reason ?: HANDSET_AUDIO_MESSAGE)
                     }
+                    if (!calibration.running) refreshTestOffer()
                     RelayState.set(RelayState.current)
                     return@post
                 }
@@ -481,6 +546,14 @@ internal class RelayService : Service() {
                         sendAudioState(callId)
                         refreshNativeCalls()
                     }
+                    return@post
+                }
+                // Some HALs publish TX well after MODE_IN_CALL. Retry the same mode once after answer.
+                if (failed && reason == AudioBridge.TELEPHONY_AUDIO_UNAVAILABLE && canRetryAudio(callId) &&
+                    audioRetryBudget.retryLateTx(callId)) {
+                    Log.i("EzcallRelay", "Waiting for late telephony TX before retrying call audio")
+                    sendAudioState(callId, retrying = true)
+                    scheduleAudioRetry(callId, 1_000)
                     return@post
                 }
                 if (reason == AudioBridge.HANDSET_ISOLATION_FAILED ||
@@ -534,7 +607,12 @@ internal class RelayService : Service() {
                 }
                 if ((restart != null || failed) && canRetryAudio(callId)) {
                     val plan = routePlan?.takeIf { failed && routeFailed && it.callId == callId }
-                    val alternate = plan?.alternate()
+                    val receiver = owner.claim?.takeIf { plan != null && it.call == callId }?.receiver
+                    val primary = receiver?.let { UplinkHealth.calibration(this@RelayService, it) }
+                        ?.takeIf { pinnedMedia == (callId to it.media) }
+                    val backup = if (receiver != null && primary != null)
+                        UplinkHealth.backup(this@RelayService, receiver, primary) else null
+                    val alternate = plan?.afterFailure(activeSimPath, primary, backup)
                     if (plan?.canRemember == true) {
                         owner.claim?.takeIf { it.call == callId }?.let {
                             UplinkHealth.recordFailedAutomaticRoute(this@RelayService, it.receiver, plan.normal, alternate != null)
@@ -546,7 +624,11 @@ internal class RelayService : Service() {
                     }
                     if (alternate != null) {
                         routePlan = alternate
-                        Log.i("EzcallRelay", "Trying the other SIM audio route after an Android route failure")
+                        Log.i("EzcallRelay", if (alternate.usingBackup)
+                            "Retrying the isolated backup verified during calibration"
+                        else if (plan.normal == alternate.normal)
+                            "Retrying the system audio API after a telephony port failure"
+                        else "Trying the other SIM audio route after an Android route failure")
                         ConnectionJournal.record(this@RelayService, ConnectionJournal.Code.AUDIO_ROUTE_SWITCH,
                             "to=${if (alternate.normal) "normal" else "redirect"}")
                     }
@@ -576,12 +658,13 @@ internal class RelayService : Service() {
                     val queued = if (pinnedMedia?.second == CallMedia.WIFI) {
                         if (lanPcmNegotiated && !lanPcm) false else lanAudio?.send(packet, expires) == true
                     } else sendBluetoothAudio(packet, expires)
+                    if (calibration.callId == id) calibration.packet(queued)
                     val learning = learningRoute
                     val stable = learning?.observe(readyAt, queued, transport?.gattLosses() ?: 0) == true
                     if (!queued) return@post
                     val downlinkSubmitted = audioPathEvidence.any { it.direction == "downlink_sent" }
                     if (downlinkSubmitted) audioRetryBudget.downlink(id, readyAt)
-                    if (stable && UplinkHealth.canLearnRoute(downlinkSubmitted,
+                    if (stable && liveHealth?.playbackObserved == true && UplinkHealth.canLearnRoute(downlinkSubmitted,
                             learning.authenticatedUplink, automaticUplinkConfirmed)) {
                         learningRoute = null
                         routePlan?.let { plan ->
@@ -595,25 +678,45 @@ internal class RelayService : Service() {
             }
         }
 
-        override fun onUplinkCheck(attempt: Int, result: Int, mode: Int) {
+        override fun onUplinkCheck(attempt: Int, readiness: Int, result: Int, mode: Int, paths: DirectCallPaths) {
             handler.post {
-                if (stopped || attempt != audioAttempt || !audioCommitted) return@post
-                val saved = UplinkHealth.save(this@RelayService, result, mode)
-                if (calibration.running && saved == UplinkHealth.Result.REACHED) {
-                    val id = audioCall ?: return@post
+                val id = audioCall ?: return@post
+                if (stopped || stoppingAudio || attempt != audioAttempt || readiness != audioReadiness ||
+                    !audioCommitted || !receiverHasAudio(id) || recoveringCall != null) return@post
+                val testing = calibration.running && calibration.callId == id
+                if (!testing && !canRetryAudio(id)) return@post
+                if (result == AudioBridge.CHECK_DIGITAL_LOCAL || result == AudioBridge.CHECK_DIGITAL_REMOTE) {
+                    if (testing && calibration.digital && calibration.route?.normal == (mode == AudioBridge.MODE_IN_CALL)) {
+                        Log.i("EzcallRelay", "Digital check attempt=$attempt result=$result playback=${calibration.downlinkPlayed} direct=$paths")
+                        if (calibration.digitalCheck(id, result, paths)) confirmCalibration(id)
+                    }
+                    return@post
+                }
+                if (result == AudioBridge.CHECK_ACOUSTIC) {
+                    if (testing && calibration.route?.normal == (mode == AudioBridge.MODE_IN_CALL) &&
+                        calibration.loopsMatched(id, paths)) {
+                        Log.i("EzcallRelay", "Acoustic loops verified attempt=$attempt direct=$paths")
+                        confirmCalibration(id)
+                    }
+                    return@post
+                }
+                if (testing && (calibration.tonesOnly || calibration.guidedNumber)) return@post
+                val trial = testing && (calibration.micTrial || calibration.comparing)
+                val saved = if (trial) UplinkHealth.result(result) else UplinkHealth.save(this@RelayService, result, mode)
+                if (testing && saved == UplinkHealth.Result.REACHED) {
                     if (calibration.route?.normal == (mode == AudioBridge.MODE_IN_CALL)) {
                         val reachedBefore = calibration.uplinkReached
-                        if (calibration.reached(id, SystemClock.elapsedRealtime())) confirmCalibration(id)
+                        if (calibration.reached(id, SystemClock.elapsedRealtime(), paths)) confirmCalibration(id)
                         else if (!reachedBefore && calibration.uplinkReached) recordCalibration("active")
                     }
                 }
-                if (saved == UplinkHealth.Result.REACHED &&
+                if (!trial && saved == UplinkHealth.Result.REACHED &&
                     activeAudioRoute == if (mode == AudioBridge.MODE_REDIRECT) "redirect" else "normal") {
                     automaticUplinkConfirmed = true
                 }
                 Log.i("EzcallRelay", "Uplink check: $saved")
                 ConnectionJournal.record(this@RelayService, ConnectionJournal.Code.UPLINK_CHECK,
-                    "result=$saved, mode=${if (mode == AudioBridge.MODE_REDIRECT) "redirect" else "normal"}, attempt=$attempt")
+                    "result=$saved, mode=${if (mode == AudioBridge.MODE_REDIRECT) "redirect" else "normal"}, attempt=$attempt, direct=$paths")
                 RelayState.setAudio(RelayState.audio)
             }
         }
@@ -1002,7 +1105,6 @@ internal class RelayService : Service() {
         if (answeringCall == id) answeringCall = null
         relayedCall = null
         if (recoveringCall?.id == id) recoveringCall = null
-        stopAudio(reason = HANDSET_AUDIO_MESSAGE)
         publishCall(current.copy(state = "ended"))
         startVisible(RelayState.current.connected)
         return true
@@ -1011,7 +1113,19 @@ internal class RelayService : Service() {
     private fun restoreHandsetAudio(id: String) {
         if (silentRecoveryCall == id) silentRecoveryCall = null
         if (recoveringCall?.id == id) recoveringCall = null
-        callAudio?.end(restoreHandset = true)
+        if (cocRecovery?.call == id) cocRecovery = null
+        if (completingCalibration == id) completingCalibration = null
+        if (calibration.running && calibration.callId == id) {
+            endCalibrationReport()
+            calibration.cancel()
+            refreshTestOffer()
+            RelayState.set(RelayState.current)
+        }
+        if (audioRetry?.callId == id) clearAudioRetry()
+        if (routePlan?.callId == id) routePlan = null
+        if (pinnedMedia?.first == id) pinnedMedia = null
+        if (audioCall == id) stopAudio(restoreHandset = true)
+        else if (audioCall == null) callAudio?.end(restoreHandset = true)
     }
 
     private fun replaceCredential(id: String, replacement: ReceiverCredential? = null) {
@@ -1238,6 +1352,7 @@ internal class RelayService : Service() {
 
     private fun releaseCall(id: String) {
         clearCallWifiPreparation(id)
+        if (completingCalibration == id) completingCalibration = null
         if (recoveringCall?.id == id) {
             if (audioCall == id && audioCommitted && lastAudioOffer?.keepsWifi == true) stopAudio()
             recoveringCall = null
@@ -1249,6 +1364,7 @@ internal class RelayService : Service() {
         if (calibration.running && calibration.callId == id) {
             endCalibrationReport()
             calibration.fail(id)
+            refreshTestOffer()
             RelayState.set(RelayState.current)
         }
         if (audioRetry?.callId == id) clearAudioRetry()
@@ -1299,7 +1415,7 @@ internal class RelayService : Service() {
             .put("audio_route_v2", true)
             .put("audio_retry", true)
             .put("active_call_id", call?.takeUnless { it.id == handsetAudioCall || it.state == "ended" }?.id.orEmpty())
-            .put("audio", advertisedAudioMode().wire)
+            .put("audio", advertisedAudioMode(receiver).wire)
             .put("texts", texts || liveSmsAllowed())
             .put("incremental_sync", true)
             .put("sms_status", true)
@@ -1807,12 +1923,41 @@ internal class RelayService : Service() {
             "call_end" -> hangUp(callId, receiver)
             "call_end_status" -> sendEndReceipt(receiver, callId)
             "audio_retry_support" -> link.supportsAudioRetry = true
+            BleAudioChannel.SWITCH_ACK -> {
+                val recovery = cocRecovery ?: return
+                if (callId != audioCall || callId != recovery.call || !owner.owns(callId, receiver) ||
+                    !receiverHasAudio(callId) || !audioCommitted || stoppingAudio || recoveringCall != null ||
+                    pinnedMedia != (callId to CallMedia.GATT) || transport?.audioLink() !== link ||
+                    !recovery.accepts(link, audioAttempt, audioReadiness, message.optInt("audio_session"),
+                        message.optInt("ready_id"), SystemClock.elapsedRealtime())) return
+                cocRecovery = null
+                handoverEvent("confirmed")
+                verifyGattLater(recovery)
+            }
+            "audio_health" -> {
+                if (owner.owns(callId, receiver) && callId == audioCall && audioCommitted && !stoppingAudio &&
+                    message.optInt("audio_session") == audioAttempt && message.optInt("ready_id") == audioReadiness &&
+                    canRetryAudio(callId)) receiveAudioHealth(callId, message)
+            }
             "audio_calibration_played" -> {
                 if (owner.owns(callId, receiver) && audioCall == callId && audioCommitted &&
                     message.optInt("audio_session") == audioAttempt && message.optInt("ready_id") == audioReadiness) {
                     val playedBefore = calibration.downlinkPlayed
-                    if (calibration.played(callId, SystemClock.elapsedRealtime())) confirmCalibration(callId)
-                    else if (!playedBefore && calibration.downlinkPlayed) recordCalibration("active")
+                    val now = SystemClock.elapsedRealtime()
+                    val complete = calibration.played(callId, now)
+                    if (!playedBefore && calibration.downlinkPlayed) {
+                        recordCalibration("active")
+                        if (calibration.guidedNumber) {
+                            Log.i("EzcallRelay", "Number test reply played attempt=$audioAttempt ready=$audioReadiness")
+                            RelayState.set(RelayState.current)
+                        }
+                        if (calibration.digital) {
+                            Log.i("EzcallRelay", "Digital playback attempt=$audioAttempt ready=$audioReadiness " +
+                                "ms=${calibration.pilotElapsed(now)}")
+                            RelayState.set(RelayState.current)
+                        }
+                    }
+                    if (complete) confirmCalibration(callId)
                 }
             }
             "call_resume" -> {
@@ -1834,6 +1979,10 @@ internal class RelayService : Service() {
                     if (ready && revision > lastAudioReadiness) {
                         readyAudioRoute(revision)
                     } else if (!ready && revision > 0 && revision == audioReadiness) {
+                        if (audioCommitted && cocRecovery?.call == callId) {
+                            restartGatt(callId)
+                            return
+                        }
                         pauseAudioRoute()
                         awaitAudioRoute(AUDIO_RECEIVER_TIMEOUT_MS)
                     }
@@ -1844,8 +1993,22 @@ internal class RelayService : Service() {
                     awaitAudioRoute(AUDIO_RECEIVER_TIMEOUT_MS)
                 }
             }
-            "call_dtmf" -> {
+            "audio_number_digit", "call_dtmf" -> {
                 val digit = (message.opt("digit") as? String)?.singleOrNull()
+                // Older Receivers send keypad events without a session tag. Consume them
+                // only during the explicitly armed call. Never dial an answer on the SIM.
+                if (type == "audio_number_digit" || calibration.handlesNumberKeys(callId)) {
+                    if (type == "audio_number_digit" && (message.optInt("audio_session") != audioAttempt ||
+                            message.optInt("ready_id") != audioReadiness)) return
+                    if (digit != null && calibration.guidedNumber && calibration.waitingFor == receiver &&
+                        owner.owns(callId, receiver) && callId == audioCall && audioCommitted && !stoppingAudio &&
+                        calibrationCallActive(callId) && recoveringCall == null && controlAllowed(permission.ANSWER_PHONE_CALLS)) {
+                        val current = callAudio?.numberTest(audioAttempt, audioReadiness) ?: return
+                        val answer = calibration.answerNumber(callId, current, digit, SystemClock.elapsedRealtime())
+                        handleNumberAnswer(callId, current, answer)
+                    }
+                    return
+                }
                 if (digit != null && digit in AudioBridge.DTMF_DIGITS && usingNativeCalls &&
                     controlAllowed(permission.ANSWER_PHONE_CALLS)) {
                     nativeCalls.tone(callId, receiver, digit)
@@ -2100,8 +2263,19 @@ internal class RelayService : Service() {
     private fun controlAllowed(name: String) =
         Feature.CALLS.active(this) && Feature.CONTROL.active(this) && hasPermission(name)
 
-    private fun advertisedAudioMode() =
-        callAudio?.status?.takeIf { CallAudio.Setup.enabled(this) } ?: CallAudio.Status.NONE
+    private fun advertisedAudioMode(receiver: String): CallAudio.Status {
+        val status = callAudio?.status?.takeIf { CallAudio.Setup.enabled(this) } ?: CallAudio.Status.NONE
+        // Some phones expose telephony TX only in a live call. Scope the offer to the selected peer.
+        if (status == CallAudio.Status.LISTEN && supportsPstnCallAudio() &&
+            (calibration.offersTestTo(receiver) || UplinkHealth.calibration(this, receiver) != null)) {
+            return CallAudio.Status.TWO_WAY
+        }
+        return status
+    }
+
+    private fun refreshTestOffer() {
+        if (callAudio?.status == CallAudio.Status.LISTEN) sendCapabilities()
+    }
 
     private fun sendCallError(id: String, message: String, receiver: String? = owner.claim?.takeIf { it.call == id }?.receiver) {
         transport?.sendTo(receiver, PhoneData.packet("call_error", id).put("message", message))
@@ -2273,9 +2447,9 @@ internal class RelayService : Service() {
 
     private fun startAudio(id: String) {
         val audio = callAudio ?: return
-        if (owner.claim?.call != id || audioRetry?.callId == id) return
+        if (audioRetry?.callId == id || !receiverHasAudio(id)) return
         clearAudioRetry()
-        if (!supportsPstnCallAudio() || !CallAudio.Setup.enabled(this) || handsetAudioCall == id) {
+        if (!supportsPstnCallAudio() || !CallAudio.Setup.enabled(this)) {
             transport?.sendToAudio(PhoneData.packet("audio_stop", id).put("message", HANDSET_AUDIO_MESSAGE))
             return
         }
@@ -2302,7 +2476,7 @@ internal class RelayService : Service() {
         if (preference.usesCoC || calibration.phase == CallAudioCalibration.Phase.WAITING) channel.offerCoC()
         if (peer != null && calibration.accepts(peer.id, call?.let { !it.fromReceiver && it.direction != "out" } == true) &&
             calibrationCallActive(id)) {
-            val paths = listOfNotNull(
+            val paths = if (channel.internetAudio()) listOf(CallMedia.GATT) else listOfNotNull(
                 CallMedia.COC.takeIf { channel.coCReady() },
                 CallMedia.GATT.takeIf { mediaPayloadLimit(channel, it) > 0 },
                 CallMedia.WIFI.takeIf { wifiMediaSupported(channel) }
@@ -2315,13 +2489,72 @@ internal class RelayService : Service() {
                 redirect = supportsHandsetAudioIsolation() && !firmware.automaticNormalOnly,
                 compareModesPerTransport = firmware.compareCalibrationModesPerTransport
             ) else emptyList()
-            calibration.bind(id, candidates, tryOtherModeOnMissingUplink = firmware.tryOtherCalibrationModeOnMissingUplink)
+            calibration.bind(id, candidates, testPorts = supportsHandsetAudioIsolation())
+            if (!calibration.running) {
+                refreshTestOffer()
+                stopReceiverAudio(id)
+                RelayState.set(RelayState.current)
+                return
+            }
+            if (calibration.guidedNumber) handler.postDelayed({
+                if (!stopped && calibration.guidedNumber && calibration.running && calibration.callId == id &&
+                    calibration.waitingFor == peer.id && owner.owns(id, peer.id)) {
+                    endCalibrationReport()
+                    calibration.fail(id)
+                    audioRetryBudget.stop(id)
+                    stopAudio(reason = getString(R.string.s_calibration_failed))
+                    refreshTestOffer()
+                    RelayState.set(RelayState.current)
+                }
+            }, GuidedNumber.CALL_LIMIT_MS)
+            if (calibration.digital) handler.postDelayed({
+                if (!stopped && calibration.digital && calibration.running && calibration.callId == id &&
+                    calibration.waitingFor == peer.id && owner.owns(id, peer.id)) {
+                    calibration.fail(id)
+                    audioRetryBudget.stop(id)
+                    stopAudio(reason = getString(R.string.s_digital_failed))
+                    finishDigitalCall(id, peer.id)
+                    refreshTestOffer()
+                    RelayState.set(RelayState.current)
+                }
+            }, DigitalCalibration.CALL_LIMIT_MS)
             RelayState.set(RelayState.current)
         }
-        val testing = calibration.callId == id
+        var testing = calibration.callId == id
         if (testing) {
+            if (peer == null || peer.id != calibration.waitingFor) {
+                calibration.fail(id)
+                refreshTestOffer()
+                stopReceiverAudio(id)
+                return
+            }
             while (calibration.route?.let { mediaPayloadLimit(channel, it.media) == 0 } == true) calibration.advance()
-            if (!calibration.running) {
+            if (calibration.route == null && calibration.hasWinner) {
+                // Only a speech comparison may reopen the winner as an ordinary relay.
+                val backup = calibration.backup()
+                val winner = checkNotNull(calibration.confirm())
+                val internalOnly = calibration.phase == CallAudioCalibration.Phase.INTERNAL
+                if (!internalOnly) {
+                    UplinkHealth.saveCalibration(this, peer.id, winner, backup)
+                    UplinkHealth.save(this, AudioBridge.CHECK_REACHED,
+                        if (winner.normal) AudioBridge.MODE_IN_CALL else AudioBridge.MODE_REDIRECT)
+                }
+                if (calibration.tonesOnly) {
+                    // A tone-only session must never reopen live microphone audio.
+                    audioRetryBudget.stop(id)
+                    sendAudioState(id, getString(if (internalOnly) R.string.s_digital_local else R.string.s_calibration_passed))
+                    finishDigitalCall(id, peer.id)
+                    refreshTestOffer()
+                    RelayState.set(RelayState.current)
+                    return
+                }
+                completingCalibration = id
+                testing = false
+                refreshTestOffer()
+                RelayState.set(RelayState.current)
+            } else if (!calibration.running) {
+                refreshTestOffer()
+                finishDigitalCall(id, peer.id)
                 stopReceiverAudio(id)
                 RelayState.set(RelayState.current)
                 return
@@ -2330,13 +2563,20 @@ internal class RelayService : Service() {
         val fixed = if (testing) calibration.route else peer?.let { UplinkHealth.calibration(this, it.id) }
         val allowHybridRecovery = peer != null && channel.supportsAudioRouteV2() && canRetryAudio(id)
         // A Wi-Fi switch picks Wi-Fi directly; the ring-time preparation would hold an incoming call on Bluetooth.
-        val prepareWifi = !testing && !useWifi && pinned == null &&
+        // Reopen the winner on its tested transport before resuming ordinary hybrid routing.
+        val reopening = completingCalibration == id && fixed != null && preference == CallMediaPreference.HYBRID &&
+            mediaPayloadLimit(channel, fixed.media) > 0 && !recoveringBluetooth && wifiFallbackCall != id
+        val prepareWifi = !testing && !reopening && !useWifi && pinned == null && fixed?.method?.reduced != true &&
             preference == CallMediaPreference.HYBRID && peer != null && channel.supportsLanAudioPrepare(peer.id) &&
             (call?.let { it.id == id && it.direction == "in" } == true || probing)
+        val preferGatt = !testing && !reopening && pinned == null && !useWifi && peer != null &&
+            preference == CallMediaPreference.HYBRID && fixed?.media != CallMedia.WIFI &&
+            fixed?.method?.reduced != true && (fixed == null || fixed.sim == SimPath.SYSTEM) &&
+            UplinkHealth.preferGatt(this, peer.id)
         // WebRTC carries the same Opus framing as GATT, independent of local route preferences.
-        fun selectMedia() = if (channel.internetAudio()) CallMedia.GATT else fixed?.media?.takeIf { testing } ?: CoCGattRecovery.selectForAttempt(preference, pinned, channel.coCReady(),
+        fun selectMedia() = if (channel.internetAudio()) CallMedia.GATT else fixed?.media?.takeIf { testing || reopening } ?: CoCGattRecovery.selectForAttempt(preference, pinned, channel.coCReady(),
             mediaPayloadLimit(channel, CallMedia.GATT), wifiMediaSupported(channel), allowHybridRecovery,
-            preferred = CallMedia.WIFI.takeIf { useWifi } ?: fixed?.media?.takeUnless {
+            preferred = CallMedia.WIFI.takeIf { useWifi } ?: CallMedia.GATT.takeIf { preferGatt } ?: fixed?.media?.takeUnless {
                 it == CallMedia.WIFI && (wifiFallbackCall == id || recoveringBluetooth)
             },
             prepareWifi = prepareWifi, wifiReady = prepareWifi && wifiFallbackCall != id && preparedWifi(id, peer) != null)
@@ -2354,7 +2594,10 @@ internal class RelayService : Service() {
         }
         // Proof can arrive while the cellular streams open. Never wait for it or change a pinned retry.
         tryPreparedWifi = prepareWifi && wifiFallbackCall != id && probing
-        if (pinned == CallMedia.COC && media == CallMedia.GATT && peer != null) recordGattRecovery(id, peer)
+        if (pinned == CallMedia.COC && media == CallMedia.GATT && peer != null) {
+            recordGattRecovery(id, peer)
+            handoverEvent("restart")
+        }
         pinnedMedia = id to media
         channel.selectMedia(media)
         val isolationSupported = supportsHandsetAudioIsolation()
@@ -2390,7 +2633,7 @@ internal class RelayService : Service() {
             manualMode == CallAudioMode.REDIRECT -> "manual_redirect"
             normalRequested || manualMode == CallAudioMode.NORMAL -> "manual_normal"
             firmware.automaticNormalOnly -> "firmware_normal"
-            !plan.canSwitch && plan.canRemember -> "fallback"
+            plan.usingBackup || plan.useSystem || (!plan.canSwitch && plan.canRemember) -> "fallback"
             fixed != null -> "saved_calibration"
             learnedNormal != null -> "learned"
             else -> "automatic"
@@ -2411,12 +2654,24 @@ internal class RelayService : Service() {
         // Check the same offer again on the codec thread after opening the SIM streams.
         // Never delay Bluetooth for a probe. A verified late path needs the shared system codec.
         val preparation = wifiPreparations[peer]?.takeIf { tryPreparedWifi && it.call == id }
-        val directOpus = NativeCallOpus.preferred(media, channel.supportsLibOpusDownlink(), guided = testing)
+        // The acoustic test uses regular media on the Receiver. Keep the guided speech codec unchanged.
+        val directOpus = NativeCallOpus.preferred(media, channel.supportsLibOpusDownlink(),
+            guided = testing && !calibration.tonesOnly)
         val pairedDownlink = !directOpus && channel.supportsAudioPairs() && firmware.allowsPairedDownlink(media)
+        val selected = if (plan.usingBackup) {
+            if (fixed != null && peer != null && !testing) UplinkHealth.backup(this, peer.id, fixed) else null
+        } else fixed
+        val method = selected?.methodFor(plan.normal, media) ?: HandsetMethod.DEFAULT
+        activeSimPath = if (plan.useSystem) SimPath.SYSTEM else selected?.simFor(plan.normal, media) ?: SimPath.SYSTEM
+        val isolate = isolationSupported || fixed != null && fixed.method != HandsetMethod.DEFAULT
+        if (isolate) silentRecoveryCall = id
         audio.begin(id, audioAttempt, payloadLimit, media, supportsPairs = pairedDownlink,
             normal = plan.normal, lanPcm = media == CallMedia.WIFI && !tryPreparedWifi && channel.supportsLanPcm(),
-            calibration = testing,
-            isolateHandset = isolationSupported,
+            calibration = testing, acoustic = testing && calibration.acoustic, digital = testing && calibration.digital,
+            guidedCall = if (testing) calibration.guidedCall else null,
+            micTrial = testing && calibration.micTrial && peer != null && calibration.waitingFor == peer.id,
+            isolateHandset = isolate, method = method,
+            sim = activeSimPath,
             directOpus = directOpus, preparedWifiReady = { preparation?.path?.ready() == true })
         startVisible(RelayState.current.connected)
     }
@@ -2434,6 +2689,21 @@ internal class RelayService : Service() {
 
     internal class CoCGattRecovery(val call: String, val peer: ReceiverLink, private val sourceAttempt: Int,
                                    val deadline: Long) {
+        private var pendingRevision = 0
+
+        fun requestLive(revision: Int, capable: Boolean, payload: Int, required: Int): Boolean {
+            if (!capable || revision <= 0 || required <= 0 || payload < required) return false
+            pendingRevision = revision
+            return true
+        }
+
+        fun waitingOn(link: ReceiverLink?, attempt: Int, revision: Int) =
+            pendingRevision > 0 && pendingRevision == revision && link === peer && attempt == sourceAttempt
+
+        fun accepts(link: ReceiverLink, attempt: Int, revision: Int, session: Int, ready: Int, now: Long) =
+            waitingOn(link, attempt, revision) && ready == revision && session == attempt &&
+                now < deadline - COC_RECOVERY_TIMEOUT_MS + GATT_ACK_MS
+
         fun invalidatesFallback(disconnected: ReceiverLink, pin: Pair<String, CallMedia>?) =
             peer === disconnected && pin == (call to CallMedia.GATT)
 
@@ -2497,14 +2767,33 @@ internal class RelayService : Service() {
             stopAudio(reason = reason)
             return
         }
-        pauseAudioRoute(id)
+        if (!receiverHasAudio(id)) return
         val preference = UplinkHealth.mediaPreference(this, peer.id)
-        if (canRetryAudio(id) && CoCGattRecovery.allowed(preference,
-                mediaPayloadLimit(channel, CallMedia.GATT), sessionAware = audioRouteV2)) {
-            recordGattRecovery(id, peer)
+        val payload = mediaPayloadLimit(channel, CallMedia.GATT)
+        if (canRetryAudio(id) && CoCGattRecovery.allowed(preference, payload, sessionAware = audioRouteV2)) {
+            val recovery = recordGattRecovery(id, peer)
             pinnedMedia = id to CallMedia.GATT
-            stopAudio()
-        } else if (preference == CallMediaPreference.COC && canRetryAudio(id)) {
+            // Only the packet carrier changes. Keep the seal, codec, SIM streams and isolation watchdog running.
+            val required = callAudio?.gattSwitchPayload(audioAttempt, audioReadiness) ?: 0
+            if (recovery.requestLive(audioReadiness, audioPublished && audioCommitted && channel.supportsLiveGatt(), payload, required) &&
+                channel.sendToAudio(PhoneData.packet(BleAudioChannel.SWITCH_REQUEST, id)
+                    .put("audio_session", audioAttempt).put("ready_id", audioReadiness))) {
+                channel.selectMedia(CallMedia.GATT)
+                clearAudioPathEvidence()
+                learningRoute = null
+                liveHealth?.transportChanged(SystemClock.elapsedRealtime())
+                handoverEvent("requested")
+                handler.postDelayed({
+                    if (cocRecovery === recovery && !stoppingAudio && audioCall == id && receiverHasAudio(id) &&
+                        recovery.waitingOn(transport?.audioLink(), audioAttempt, audioReadiness)) {
+                        restartGatt(id)
+                    }
+                }, GATT_ACK_MS)
+            } else restartGatt(id)
+            return
+        }
+        pauseAudioRoute(id)
+        if (preference == CallMediaPreference.COC && canRetryAudio(id)) {
             stopAudio(restart = true, reason = reason)
         } else {
             audioRetryBudget.stop(id)
@@ -2512,10 +2801,33 @@ internal class RelayService : Service() {
         }
     }
 
-    private fun recordGattRecovery(id: String, peer: ReceiverLink) {
-        cocRecovery = CoCGattRecovery(id, peer, audioAttempt, SystemClock.elapsedRealtime() + COC_RECOVERY_TIMEOUT_MS)
+    private fun restartGatt(id: String) {
+        handoverEvent("restart")
+        pauseAudioRoute(id)
+        stopAudio()
+    }
+
+    private fun recordGattRecovery(id: String, peer: ReceiverLink): CoCGattRecovery =
+        CoCGattRecovery(id, peer, audioAttempt, SystemClock.elapsedRealtime() + COC_RECOVERY_TIMEOUT_MS)
+            .also { cocRecovery = it }
+
+    private fun handoverEvent(stage: String) {
         ConnectionJournal.record(this, ConnectionJournal.Code.AUDIO_TRANSPORT,
-            "path=bluetooth, media=gatt, fallback=true, stage=fallback_started, attempt=$audioAttempt")
+            "path=bluetooth, media=gatt, fallback=true, handover=$stage, attempt=$audioAttempt")
+    }
+
+    private fun verifyGattLater(recovery: CoCGattRecovery) {
+        val health = liveHealth ?: return
+        val since = SystemClock.elapsedRealtime()
+        handler.postDelayed({
+            val id = recovery.call
+            if (liveHealth !== health || !audioCommitted || stoppingAudio || audioCall != id || !receiverHasAudio(id) ||
+                transport?.audioLink() !== recovery.peer || pinnedMedia != (id to CallMedia.GATT) ||
+                AudioPathEvidence.BLE_UPLINK !in audioPathEvidence || AudioPathEvidence.BLE_DOWNLINK !in audioPathEvidence ||
+                !health.verifiedSince(since, SystemClock.elapsedRealtime(),
+                    callAudio?.lastDecodedAt(audioAttempt, audioReadiness) ?: 0L)) return@postDelayed
+            if (UplinkHealth.verifiedGattRecovery(this, recovery.peer.id)) handoverEvent("learned")
+        }, 12_000L)
     }
 
     private fun audioMediaStillAvailable(id: String): Boolean {
@@ -2559,6 +2871,29 @@ internal class RelayService : Service() {
         }
     }
 
+    private fun receiveAudioHealth(id: String, message: JSONObject) {
+        val health = liveHealth ?: return
+        val playedBefore = health.playbackObserved
+        val gap = health.report(audioAttempt, audioReadiness, message.optInt("window"), SystemClock.elapsedRealtime(),
+            message.opt("received") as? Boolean ?: return, message.opt("sending") as? Boolean ?: return,
+            message.opt("played") as? Boolean ?: return, callAudio?.lastDecodedAt(audioAttempt, audioReadiness) ?: return,
+            message.opt("mic_expected") as? Boolean)
+        if (!playedBefore && health.playbackObserved) {
+            Log.i("EzcallRelay", "Receiver played downlink speech, attempt=$audioAttempt ready=$audioReadiness")
+        }
+        if (gap == null) return
+        val reason = "Live call audio gap: $gap"
+        if (!audioRetryBudget.repairMedia(id)) {
+            audioRetryBudget.stop(id)
+            stopAudio(reason = HANDSET_AUDIO_MESSAGE)
+            return
+        }
+        Log.w("EzcallRelay", "$reason, rebuilding media")
+        ConnectionJournal.record(this, ConnectionJournal.Code.AUDIO_FAILED, "$reason, attempt=$audioAttempt")
+        // A media gap is not a failed SIM mode. Keep the selected mode and handset isolation.
+        if (!retryWifiOnBluetooth(id)) stopAudio(restart = true, retryDelayMs = 250)
+    }
+
     private fun readyAudioRoute(revision: Int) {
         val id = audioCall ?: return
         if (!audioMediaStillAvailable(id)) return
@@ -2571,7 +2906,8 @@ internal class RelayService : Service() {
         val attempt = audioAttempt
         val readyAt = SystemClock.elapsedRealtime()
         fun activate() {
-            if (attempt != audioAttempt || audioReadiness != revision || !audioPublished || stoppingAudio) return
+            if (attempt != audioAttempt || audioReadiness != revision || !audioPublished || stoppingAudio ||
+                !receiverHasAudio(id)) return
             if (pinnedMedia?.second == CallMedia.WIFI && lanAudio?.ready() != true) {
                 // A working Wi-Fi path verifies within about 1.5 s of the receiver being ready; waiting for the
                 // 8 s setup timeout left the call silent when the iPhone never verified it.
@@ -2593,8 +2929,8 @@ internal class RelayService : Service() {
     }
 
     private fun pauseAudioRoute(recoveringId: String? = audioCall) {
-        val silenceHandset = recoveringId != null && call?.let { it.id == recoveringId && it.state == "active" } == true &&
-            supportsHandsetAudioIsolation() && CallAudio.Setup.enabled(this)
+        val silenceHandset = recoveringId != null && receiverHasAudio(recoveringId) && call?.let { it.id == recoveringId && it.state == "active" } == true &&
+            (supportsHandsetAudioIsolation() || silentRecoveryCall == recoveringId) && CallAudio.Setup.enabled(this)
         if (silenceHandset) silentRecoveryCall = recoveringId
         clearAudioDeadline()
         audioReadiness = 0
@@ -2741,23 +3077,90 @@ internal class RelayService : Service() {
         supportsPstnCallAudio() && CallAudio.Setup.enabled(this) &&
         !(calibration.running && calibration.callId == id)
 
+    private fun receiverHasAudio(id: String): Boolean {
+        val claim = owner.claim?.takeIf { it.call == id } ?: return false
+        return id != handsetAudioCall && if (usingNativeCalls) {
+            nativeCalls.receiverOwns(id, claim.receiver) && !nativeCalls.localAudioActive()
+        } else relayedCall == id
+    }
+
     private fun calibrationCallActive(id: String) =
-        owner.claim?.call == id && call?.canRetryAudio(id, relayedCall, handsetAudioCall) == true
+        receiverHasAudio(id) && call?.canRetryAudio(id, relayedCall, handsetAudioCall) == true
+
+    private fun finishDigitalCall(id: String, receiver: String?) {
+        if (!calibration.digital || !calibration.endAfterTest || receiver == null ||
+            !calibrationCallActive(id) || !owner.owns(id, receiver)) return
+        val current = call ?: return
+        if (current.id != id || current.fromReceiver || current.direction == "out" ||
+            SenderInCallService.emergency(this, current.address)) return
+        hangUp(id, receiver)
+    }
+
+    private fun handleNumberAnswer(id: String, probe: GuidedNumber, answer: GuidedNumber.Answer) {
+        if (answer == GuidedNumber.Answer.IGNORED || answer == GuidedNumber.Answer.FIRST) return
+        Log.i("EzcallRelay", "Number test result=$answer attempt=$audioAttempt ready=$audioReadiness")
+        when (answer) {
+            GuidedNumber.Answer.PENDING -> if (probe.checkingSpeech) RelayState.set(RelayState.current)
+            GuidedNumber.Answer.CORRECT -> confirmCalibration(id)
+            GuidedNumber.Answer.UNAVAILABLE -> {
+                endCalibrationReport()
+                calibration.speechUnavailable(id)
+                audioRetryBudget.stop(id)
+                stopAudio(reason = getString(R.string.s_calibration_speech_unavailable))
+                refreshTestOffer()
+                RelayState.set(RelayState.current)
+            }
+            GuidedNumber.Answer.WRONG, GuidedNumber.Answer.SPOKEN_WRONG, GuidedNumber.Answer.UNCLEAR -> {
+                if (probe.playback || answer != GuidedNumber.Answer.UNCLEAR) calibration.retryNumberOnce()
+                val duration = callAudio?.numberFeedback(probe, answer) ?: 0L
+                handler.postDelayed({
+                    if (audioCall == id && calibration.number === probe && !stoppingAudio &&
+                        callAudio?.numberTest(audioAttempt, audioReadiness) === probe) stopAudio()
+                }, if (duration > 0) duration + 350L else 0L)
+            }
+            else -> Unit
+        }
+    }
 
     private fun confirmCalibration(id: String) {
         val receiver = owner.claim?.takeIf { it.call == id }?.receiver ?: return
-        if (calibration.directionsVerified) recordCalibration("passed")
+        if (stoppingAudio || !calibrationCallActive(id) || calibration.waitingFor != receiver) return
+        if (calibration.directionsVerified) {
+            recordCalibration("passed")
+            // Stopping a successful candidate to compare the next one is not a failed/unfinished test.
+            calibrationDiagnosticId = null
+        }
+        if (calibration.comparing) {
+            if (calibration.verifiedCandidate()) stopAudio()
+            return
+        }
+        val number = calibration.number
         val route = calibration.confirm() ?: return
-        calibrationDiagnosticId = null
-        UplinkHealth.saveCalibration(this, receiver, route)
+        if (number != null) callAudio?.numberFeedback(number, GuidedNumber.Answer.CORRECT)
+        if (!calibration.passedMicTrial) UplinkHealth.saveCalibration(this, receiver, route)
+        sendCalibrationDone(id)
+        if (calibration.passedMicTrial) {
+            // End the one-time exception immediately, even if the caller stays on the line.
+            audioRetryBudget.stop(id)
+            stopAudio()
+        }
+        refreshTestOffer()
+        RelayState.set(RelayState.current)
+    }
+
+    private fun sendCalibrationDone(id: String) {
         transport?.sendToAudio(PhoneData.packet("audio_calibration_done", id)
             .put("audio_session", audioAttempt).put("ready_id", audioReadiness))
-        RelayState.set(RelayState.current)
     }
 
     private fun recordCalibration(state: String) {
         val id = calibrationDiagnosticId ?: return
         val route = calibration.route ?: return
+        if (calibration.digital && (state == "ended" || state == "passed")) {
+            Log.i("EzcallRelay", "Digital finish attempt=$audioAttempt route=${route.encode()} " +
+                "playback=${calibration.downlinkPlayed} reached=${calibration.uplinkReached} " +
+                "verified=${calibration.directionsVerified} ms=${calibration.pilotElapsed(SystemClock.elapsedRealtime())}")
+        }
         ConnectionJournal.record(this, ConnectionJournal.Code.AUDIO_CALIBRATION,
             "diagnostic_id=$id, attempt=$audioAttempt, mode=${if (route.normal) "normal" else "redirect"}, " +
                 "media=${route.media.wire}, state=$state, active_mode=${activeAudioRoute.orEmpty()}, " +
@@ -2781,6 +3184,8 @@ internal class RelayService : Service() {
     internal class AudioRetryBudget(private val maxRetries: Int) {
         private var callId: String? = null
         private var retries = 0
+        private var retriedTx = false
+        private var mediaRepairs = 0
         private var fellBack = false
         private var stableAt = Long.MAX_VALUE
 
@@ -2788,10 +3193,25 @@ internal class RelayService : Service() {
             if (callId != id) {
                 callId = id
                 retries = 0
+                retriedTx = false
+                mediaRepairs = 0
                 fellBack = false
                 stableAt = Long.MAX_VALUE
             }
             return !fellBack
+        }
+
+        fun retryLateTx(id: String): Boolean {
+            if (!start(id) || retriedTx || !reserve(id)) return false
+            retriedTx = true
+            return true
+        }
+
+        // Successful local submissions cannot replenish a budget for remote packet loss.
+        fun repairMedia(id: String): Boolean {
+            if (!start(id) || mediaRepairs >= maxRetries) return false
+            mediaRepairs++
+            return true
         }
 
         fun reserve(id: String): Boolean {
@@ -3148,7 +3568,7 @@ internal class RelayService : Service() {
     private fun canTakeNativeCall(receiver: String) = usingNativeCalls && controlAllowed(permission.ANSWER_PHONE_CALLS) &&
         transport?.supportsCallControls(receiver) == true &&
         transport?.audioReady(receiver, UplinkHealth.mediaPreference(this, receiver)) == true &&
-        advertisedAudioMode() == CallAudio.Status.TWO_WAY && supportsPstnCallAudio()
+        advertisedAudioMode(receiver) == CallAudio.Status.TWO_WAY && supportsPstnCallAudio()
 
     private fun controlNativeCall(id: String, receiver: String, action: String?) {
         if (!usingNativeCalls || transport?.supportsCallControls(receiver) != true ||
@@ -3196,7 +3616,8 @@ internal class RelayService : Service() {
             handsetAudioCall = null
             relayedCall = null
             nativeAudioDesired = null
-            stopAudio()
+            silentRecoveryCall = null
+            stopAudio(restoreHandset = true)
             cancelAnonymousRing()
             stopOutgoingAnswerMonitor()
             usingNativeCalls = enabled
@@ -3277,14 +3698,15 @@ internal class RelayService : Service() {
         }
         val primary = controlled.firstOrNull { it.call.id == previous?.id && it.call.state != "held" }
             ?: rows.firstOrNull { it.call.state == "ringing" }
+        val localAudio = enabled && nativeCalls.localAudioActive()
         val releasedAudio = silentRecoveryCall?.takeIf { id ->
-            rows.none { it.call.id == id && it.call.canRecoverCallLink }
+            rows.none { it.call.id == id && it.call.keepsReceiverControls(it.owner != null, localAudio) }
         }
-        if (releasedAudio != null) silentRecoveryCall = null
+        if (releasedAudio != null) restoreHandsetAudio(releasedAudio)
         call = active?.call ?: primary?.call ?: controlled.firstOrNull()?.call
             ?: rows.firstOrNull { it.call.id == silentRecoveryCall && it.call.state == "active" }?.call
         // A dialing call carries the network's ringback tone, so its audio opens before the answer.
-        nativeAudioDesired = (active ?: controlled.firstOrNull {
+        nativeAudioDesired = if (localAudio) null else (active ?: controlled.firstOrNull {
             it.call.state == "dialing" && it.call.id != ringbackFailedCall && nativeCalls.carriesRingback(it.call.id)
         })?.call?.id
         relayedCall = active?.call?.id ?: controlled.firstOrNull()?.call?.id
@@ -3317,7 +3739,7 @@ internal class RelayService : Service() {
             }
         }
         val offered = nativeAudioDesired
-        if (enabled && offered == null && (releasedAudio != null || (audioCall != null && !stoppingAudio))) {
+        if (enabled && offered == null && audioCall != null && !stoppingAudio) {
             stopAudio(restoreHandset = true)
         }
         audioRetry?.callId?.takeIf { it != offered }?.let { stopAudio() }
@@ -3341,7 +3763,7 @@ internal class RelayService : Service() {
         }
         if (!Feature.CALLS.active(this)) {
             stopOutgoingAnswerMonitor()
-            call?.let { releaseCall(it.id) }
+            call?.let { restoreHandsetAudio(it.id); releaseCall(it.id) }
             call = null
             return
         }
@@ -3697,14 +4119,18 @@ internal class RelayService : Service() {
 
         fun calibrationReceivers() = instance?.transport?.links().orEmpty().filter { it.supportsCalibration }.map { it.id }
 
-        fun armAudioCalibration(receiver: String?) {
+        fun armAudioCalibration(receiver: String?, micTrial: Boolean = false, compare: Boolean = false,
+                                acoustic: Boolean = false, digital: Boolean = false, endAfterTest: Boolean = false) {
             val service = instance
             if (receiver == null || receiver !in calibrationReceivers() || service == null) {
                 RelayState.calibration.requireReceiverUpdate()
                 RelayState.set(RelayState.current)
                 return
             }
-            RelayState.calibration.arm(receiver)
+            if ((digital || acoustic) && (!supportsHandsetAudioIsolation() || micTrial)) return
+            RelayState.calibration.arm(receiver, micTrial, compare, acoustic, digital, endAfterTest,
+                guidedNumber = !micTrial && !compare && !acoustic && !digital)
+            service.refreshTestOffer()
             service.transport?.prepareCoC()
             service.handler.removeCallbacks(service.expireCalibration)
             service.handler.postDelayed(service.expireCalibration, PAIRING_DURATION_MS)
@@ -3717,6 +4143,7 @@ internal class RelayService : Service() {
             val service = instance?.takeIf { id != null && it.audioCall == id }
             service?.endCalibrationReport()
             RelayState.calibration.cancel()
+            instance?.refreshTestOffer()
             if (service != null && id != null) {
                 service.audioRetryBudget.stop(id)
                 service.stopAudio(reason = HANDSET_AUDIO_MESSAGE)
@@ -3790,8 +4217,11 @@ internal class RelayService : Service() {
         private const val AUDIO_ROUTE_TIMEOUT_MS = 8_000L
         private const val AUDIO_RETRY_MS = 3_000L
         private const val COC_RECOVERY_TIMEOUT_MS = 8_000L
+        private const val GATT_ACK_MS = 1_500L
         private const val AUDIO_ALTERNATE_ROUTE_RETRY_MS = 250L
         private const val AUDIO_ROUTE_STABLE_MS = 2_000L
+        // Wait beyond the stream watchdog and two receiver report windows before replenishing retries.
+        private const val AUDIO_RETRY_RESET_MS = 10_000L
         private val DIALABLE = Regex("[+]?[0-9*#][0-9*#,;]{0,63}")
         private val SMS_ADDRESS = Regex("[+]?[0-9]{7,15}")
 

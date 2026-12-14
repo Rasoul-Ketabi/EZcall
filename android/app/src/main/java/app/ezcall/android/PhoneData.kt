@@ -72,12 +72,14 @@ internal class PhoneData(private val context: Context, private val batchBytes: I
         if (sharing.first) {
             check(Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS))
             val inbox = SenderSmsInbox(context)
-            val window = if (smsWorkflow && since != null) inbox.window() else null
+            val window = if (smsWorkflow && since != null) inbox.window(since) else null
             batch("sms_batch", id, inbox.page(since, end, window?.floor), result)
             if (window != null && !end.optBoolean("moreSMS")) {
-                end.put("smsReadFloor", window.floor.encode())
-                end.put("smsReadCeiling", window.ceiling.encode())
-                window.unread.chunked(250).forEach {
+                // Rows may have been removed between the boundary probe and the page query.
+                val complete = if (window.unread == null) inbox.window() else window
+                end.put("smsReadFloor", complete.floor.encode())
+                end.put("smsReadCeiling", complete.ceiling.encode())
+                checkNotNull(complete.unread).chunked(250).forEach {
                     result.add(packet("sms_unread_batch", id).put("rows", JSONArray(it)))
                 }
             }

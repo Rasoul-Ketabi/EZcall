@@ -16,12 +16,16 @@ android {
         language { enableSplit = false }
     }
 
+    androidResources {
+        localeFilters += listOf("en", "fa")
+    }
+
     defaultConfig {
         applicationId = "app.ezcall.receiver"
         minSdk = 29
         targetSdk = 36
-        versionCode = 52
-        versionName = "0.1.51"
+        versionCode = 53
+        versionName = "0.1.52"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
     }
@@ -32,6 +36,15 @@ android {
             initWith(getByName("release"))
             matchingFallbacks += "release"
             buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
+        }
+        // Apply standalone APK filters after playRelease has copied the unrestricted defaults.
+        release {
+            when (providers.gradleProperty("receiverAbi").getOrElse("arm")) {
+                "arm" -> ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+                "arm64" -> ndk.abiFilters.add("arm64-v8a")
+                "universal" -> Unit
+                else -> error("receiverAbi must be arm, arm64 or universal")
+            }
         }
     }
 

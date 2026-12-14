@@ -45,7 +45,7 @@ internal object ConnectionJournal {
         val limit = when (entry.code) {
             Code.AUDIO_EVIDENCE -> AudioDiagnostics.MAX_DETAIL
             Code.AUDIO_TRANSPORT -> 140
-            Code.AUDIO_CALIBRATION -> 256
+            Code.AUDIO_CALIBRATION, Code.AUDIO_FAILED -> 256
             else -> 96
         }
         return "${entry.at}\t${entry.code.name}\t${clean(entry.detail, limit)}"
@@ -121,12 +121,19 @@ internal object ConnectionJournal {
             if (entry.code in audioCodes) {
                 choice("route", setOf("normal", "redirect"), "route", "mode", "to")
                 choice("path", setOf("wifi", "bluetooth"), "path")
+                choice("media", setOf("wifi", "gatt", "coc"), "media")
+                choice("direct", AudioDiagnostics.directValues, "direct")
                 choice("direction", setOf("uplink_received", "downlink_sent"), "direction")
                 choice("result", setOf("both", "receiver_only", "third_phone_only", "neither", "unavailable", "reached", "unknown"), "result")
                 flag("guided")
                 flag("route_failed", "routeFailed")
                 flag("fallback")
-                choice("selection", setOf("calibration", "guided", "platform_normal", "manual_normal", "firmware_normal",
+                if (entry.code == Code.AUDIO_TRANSPORT) {
+                    choice("coc_close", BleAudioChannel.Failure.entries.map { it.wire }.toSet(), "coc_close")
+                    choice("source", setOf("peer", "sender"), "source")
+                    choice("handover", setOf("requested", "confirmed", "restart", "learned"), "handover")
+                }
+                choice("selection", setOf("calibration", "guided", "platform_normal", "manual_normal", "manual_redirect", "firmware_normal",
                     "saved_calibration", "learned", "automatic", "fallback"), "selection")
                 for (number in listOf("attempt", "trial", "packets_received", "expired_before_helper")) {
                     val min = if (number == "attempt" || number == "trial") 1 else 0
@@ -169,7 +176,10 @@ internal object ConnectionJournal {
                     fields[key]?.toBooleanStrictOrNull()?.let { put(key, it) }
                 }
             }
-        }.distinctBy { it["diagnostic_id"] }.take(6).toList().asReversed()
+        }.groupBy { it["diagnostic_id"] }.values.take(6).map { entriesForTest ->
+            // Older versions logged "ended" after a successful comparison step, too.
+            entriesForTest.firstOrNull { it["state"] == "passed" } ?: entriesForTest.first()
+        }.asReversed()
 
     val audioCodes = setOf(Code.AUDIO_ATTEMPT, Code.AUDIO_OFFERED, Code.AUDIO_ACTIVE, Code.AUDIO_FAILED,
         Code.AUDIO_ROUTE_SWITCH, Code.AUDIO_ENDED, Code.AUDIO_TRANSPORT, Code.AUDIO_GUIDED_RESULT, Code.AUDIO_INPUT,

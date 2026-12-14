@@ -138,6 +138,9 @@ jobs:
           mkdir "$RUNNER_TEMP/ezcall-apks"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-sender-unsigned.apk"
           cp receiver/build/outputs/apk/release/receiver-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-receiver-unsigned.apk"
+          bash ./gradlew --no-daemon :app:assembleRelease :receiver:assembleRelease -PsenderAbi=arm64 -PreceiverAbi=arm64
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-sender-arm64-unsigned.apk"
+          cp receiver/build/outputs/apk/release/receiver-release-unsigned.apk "$RUNNER_TEMP/ezcall-apks/ezcall-receiver-arm64-unsigned.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ezcall-android-unsigned

@@ -25,7 +25,7 @@ class SenderStabilityTest {
         val uploads = LinkedBlockingQueue<JSONObject>()
         val finishUpload = Semaphore(0)
         fun upload(context: Context, test: JSONObject?, receivers: List<JSONObject>): Boolean {
-            uploads.add(JSONObject(DeviceProfile.cloudReport(context, test, receivers).toString(Charsets.UTF_8)))
+            uploads.add(JSONObject(DeviceProfile.cloudReport(context, test, receivers).current.toString(Charsets.UTF_8)))
             return finishUpload.tryAcquire(12, TimeUnit.SECONDS)
         }
         val key = "shared_connection_report_upload_accepted"

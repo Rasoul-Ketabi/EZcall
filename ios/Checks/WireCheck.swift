@@ -460,6 +460,17 @@ struct WireCheck {
                   "Provider reconciliation and a second sync preserve the selected reaction without a duplicate SMS row")
         try check(SMSInbox(messages: reactionInbox.messages, settings: nil)?.threads.first?.latest.id == newerReactionTarget.id,
                   "An attached reaction does not replace the conversation's SMS preview")
+        let threadKey = reactionInbox.threadKey(olderReactionTarget.address)
+        let threadSnapshot = SMSConversation(data: reactionInbox, key: threadKey, messageID: nil,
+                                             outgoing: nil, canStore: false)
+        try check(threadSnapshot.ids.contains(providerReaction.id) &&
+                  !threadSnapshot.rows.contains(where: { $0.id == providerReaction.id }) &&
+                  threadSnapshot.rows.first(where: { $0.id == olderReactionTarget.id })?.reactions.count == 1,
+                  "A cached conversation retains the read ID of an attached reaction")
+        let linkedSnapshot = SMSConversation(data: reactionInbox, key: threadKey, messageID: providerReaction.id,
+                                             outgoing: nil, canStore: false)
+        try check(linkedSnapshot.rows.contains(where: { $0.id == providerReaction.id }),
+                  "Opening a linked reaction exposes its own message")
         let deleteRequest = SMSDeleteRequest(id: "delete-test", items: [.init(id: "sms", row: 9)])
         let deleteJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(deleteRequest)) as? [String: Any]
         precondition(deleteJSON?["type"] as? String == "sms_delete")
