@@ -1488,7 +1488,7 @@ final class RelayController: NSObject, ObservableObject {
             compactReadyPeer = nil
             syncPushRoutes()
             isPaired = false
-            cancelHealthAlerts()
+            // The full notification reset below also removes both health alerts.
             batteryTier = 0
             refreshPasscodes()
             sharesContacts = false
@@ -1514,9 +1514,11 @@ final class RelayController: NSObject, ObservableObject {
             outgoingSMS = nil
             smsImportStartedAt = nil
             openedSMSNotifications.removeAll()
-            let notifications = UNUserNotificationCenter.current()
-            notifications.removeAllPendingNotificationRequests()
-            notifications.removeAllDeliveredNotifications()
+            notificationQueue.async {
+                let center = UNUserNotificationCenter.current()
+                center.removeAllPendingNotificationRequests()
+                center.removeAllDeliveredNotifications()
+            }
             status = .unlinked
             feedback = nil
             testDeadline?.invalidate()
@@ -1959,9 +1961,7 @@ final class RelayController: NSObject, ObservableObject {
     func resolveDialSIM(_ id: UUID, placingCall: Bool, sim: Int? = nil) {
         guard let request = dialSIMChoice, request.id == id else { return }
         dialSIMChoice = nil
-        let notifications = UNUserNotificationCenter.current()
-        notifications.removePendingNotificationRequests(withIdentifiers: ["dial-sim-choice"])
-        notifications.removeDeliveredNotifications(withIdentifiers: ["dial-sim-choice"])
+        removeNotifications(["dial-sim-choice"])
         guard placingCall, request.deadline.map({ ContinuousClock.now < $0 }) ?? true else { return }
         submitDial(request.number, sim: sim, prefersSystemUI: request.prefersSystemUI, sceneID: request.sceneID)
     }
@@ -3434,10 +3434,21 @@ final class RelayController: NSObject, ObservableObject {
     private var monitorLink = false
     private var batteryTier = 0
 
+    // UserNotifications can synchronously wait for a daemon reply. Keep those waits off the
+    // main actor and preserve enqueue order when a new message follows a clear or re-pair.
+    private let notificationQueue = DispatchQueue(label: "app.xcall.relay.notifications", qos: .userInitiated)
+
+    private func removeNotifications(_ ids: [String], deliveredOnly: Bool = false) {
+        guard !ids.isEmpty else { return }
+        notificationQueue.async {
+            let center = UNUserNotificationCenter.current()
+            if !deliveredOnly { center.removePendingNotificationRequests(withIdentifiers: ids) }
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
+    }
+
     private func cancelHealthAlerts(_ ids: [String] = ["health-link", "health-battery"]) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ids)
-        center.removeDeliveredNotifications(withIdentifiers: ids)
+        removeNotifications(ids)
     }
 
     private func healthAlert(_ id: String, _ text: String, delay: TimeInterval = 0) {
@@ -3446,7 +3457,8 @@ final class RelayController: NSObject, ObservableObject {
         content.body = text
         content.sound = .default
         let trigger = delay > 0 ? UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false) : nil
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { _ in }
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        notificationQueue.async { UNUserNotificationCenter.current().add(request) { _ in } }
     }
 
     private func clearSession(allowCallRecovery: Bool = true, allowWiFiContinuation: Bool = true) {
@@ -3524,9 +3536,7 @@ final class RelayController: NSObject, ObservableObject {
         finishSMSDeletion(false)
         if !callReplyNotifications.isEmpty {
             let identifiers = callReplyNotifications.map { notificationID("call", $0) }
-            let center = UNUserNotificationCenter.current()
-            center.removePendingNotificationRequests(withIdentifiers: identifiers)
-            center.removeDeliveredNotifications(withIdentifiers: identifiers)
+            removeNotifications(identifiers)
             callReplyNotifications.removeAll()
         }
         canWriteContacts = false
@@ -4241,10 +4251,7 @@ final class RelayController: NSObject, ObservableObject {
                 if call.state == .ended || call.call_control == false { resumeSyncAfterCall() }
             }
             if call.state != .ringing && callReplyNotifications.remove(call.id) != nil {
-                let center = UNUserNotificationCenter.current()
-                let identifiers = [notificationID("call", call.id)]
-                center.removePendingNotificationRequests(withIdentifiers: identifiers)
-                center.removeDeliveredNotifications(withIdentifiers: identifiers)
+                removeNotifications([notificationID("call", call.id)])
             }
             defer { if receivedCallTransport != nil { refreshLiveStatus() } }
             if call.managed == true {
@@ -4282,7 +4289,7 @@ final class RelayController: NSObject, ObservableObject {
                 if queuedAnswer == id { queuedAnswer = nil }
                 if audioCallID == id { stopAudio() }
                 calls.ended(id, reason: .answeredElsewhere)
-                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [notificationID("call", call.id)])
+                removeNotifications([notificationID("call", call.id)], deliveredOnly: true)
                 return
             }
             if wasRingingDuringRecovery, let id = UUID(uuidString: call.id) {
@@ -5563,13 +5570,16 @@ final class RelayController: NSObject, ObservableObject {
         }
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         let logger = self.logger
-        UNUserNotificationCenter.current().add(request) { @Sendable error in
-            if error != nil {
-                logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
-            } else if messageID != nil {
-                logger.info("SMS notification accepted by iOS")
-            } else if id.hasPrefix("call-") {
-                logger.info("Call notification accepted by iOS")
+        notificationQueue.async {
+            if let codeExpiry, codeExpiry <= Date() { return }
+            UNUserNotificationCenter.current().add(request) { @Sendable error in
+                if error != nil {
+                    logger.warning("Could not schedule ezcall notification sms=\(messageID != nil, privacy: .public)")
+                } else if messageID != nil {
+                    logger.info("SMS notification accepted by iOS")
+                } else if id.hasPrefix("call-") {
+                    logger.info("Call notification accepted by iOS")
+                }
             }
         }
     }
@@ -5701,7 +5711,7 @@ final class RelayController: NSObject, ObservableObject {
             if expiry <= now { expired.append(notification.request.identifier) }
             else { scheduleSMSCodeNotificationExpiry(expiry) }
         }
-        if !expired.isEmpty { center.removeDeliveredNotifications(withIdentifiers: expired) }
+        removeNotifications(expired, deliveredOnly: true)
     }
 
     func enqueueSMSNotification(_ identifier: String) {
@@ -5724,9 +5734,7 @@ final class RelayController: NSObject, ObservableObject {
         let requestIDs = messageIDs.map { notificationID("message", $0) }
         let identifiers = messageIDs.union(requestIDs)
         openedSMSNotifications.removeAll { identifiers.contains($0) }
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: requestIDs)
-        center.removeDeliveredNotifications(withIdentifiers: requestIDs)
+        removeNotifications(requestIDs)
     }
 
     private func removeDeletedPasscodes(_ ids: Set<String>) {
