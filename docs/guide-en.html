@@ -15,6 +15,22 @@
   <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body>
+  <!-- Inline symbols from assets/guide-art.svg for offline previews. Outline icons from IconMCP. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="art-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="8" y1="2.25" x2="8" y2="9.25"/>
+      <path d="M4.75 6 L8 9.25 L11.25 6"/>
+      <path d="M2.5 10.5 L2.5 12 C2.5 12.828 3.172 13.5 4 13.5 L12 13.5 C12.828 13.5 13.5 12.828 13.5 12 L13.5 10.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>
+      <line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>
+    </g>
+  </symbol>
+  </svg>
   <a class="skip" href="#main">Skip to the guide</a>
   <header class="site-header" id="top">
     <div class="header wrap">
@@ -22,7 +38,7 @@
         <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>EZcall</span>
       </a>
       <button class="menu-toggle" type="button" aria-label="Main menu" aria-controls="site-nav" aria-expanded="false" hidden>
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="#art-close"/></svg>
       </button>
       <nav id="site-nav" aria-label="Main menu">
         <a href="en.html#features">Features</a>
@@ -33,7 +49,7 @@
       </nav>
       <div class="header-actions">
         <a class="header-action" lang="fa" hreflang="fa" href="guide.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>فارسی</a>
-        <a class="header-action header-download" href="en.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Download</a>
+        <a class="header-action header-download" href="en.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>Download</a>
       </div>
     </div>
   </header>
@@ -60,8 +76,10 @@
         <ul role="list">
           <li><a href="#install">Set up Sender</a></li>
           <li><a href="#pairing">Pair the phones</a></li>
+          <li><a href="#internet">Internet connection</a></li>
           <li><a href="#audio">Call audio</a></li>
           <li><a href="#sender">Sender tools and settings</a></li>
+          <li><a href="#sms">Conversations and scheduled SMS</a></li>
           <li><a href="#iphone">Receive on iPhone</a></li>
           <li><a href="#android">Receive on Android</a></li>
           <li><a href="#help">Troubleshooting</a></li>
@@ -115,6 +133,41 @@
             </div>
           </article>
         </section>
+        <section class="guide-chapter" id="internet" aria-labelledby="internet-title">
+          <h2 id="internet-title">Internet connection</h2>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>Choose a connection</h3>
+              <p>Pair over Bluetooth first. Keep the Sender service running and get both phones online. In newer builds, open <strong>Settings → Internet connection</strong> on Android or <strong>Settings → Android → Internet connection</strong> on iPhone. Some released versions do not yet show this option.</p>
+              <p>Under <strong>Connection preference</strong>, leave Automatic selected to let the app choose, or select Prefer Bluetooth or Prefer Internet. The change applies to the next connection and leaves the current call alone.</p>
+              <p>When <strong>Try Internet now</strong> is available, tap it outside a call. Look for Connected via Internet and send a test text. This route uses internet data.</p>
+            </div>
+            <div class="guide-shots">
+              <figure class="guide-shot">
+                <a class="guide-screen" href="assets/guide/internet-route.png" aria-label="View full size · Direct WebRTC connection using a VPN on Sender">
+                  <img src="assets/guide/internet-route.png" width="1080" height="2340" loading="lazy" decoding="async" alt="Direct WebRTC connection using a VPN on Sender">
+                </a>
+                <figcaption>Direct WebRTC connection using a VPN on Sender</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>Check the route and servers</h3>
+              <p>Direct connection means the phones exchange data directly. Relayed via TURN means a server forwards encrypted packets when that option is enabled. Round-trip time measures the delay to the other phone and back, in milliseconds.</p>
+              <p>If the link fails, tap <strong>Check servers</strong>. Primary and Backup timings only measure signaling server responses. Even if they respond, make a <a href="#pezhvak">test call</a> to verify audio.</p>
+              <p><a href="faq-en.html#internet">Waiting for the other phone, server errors and VPN settings</a></p>
+            </div>
+            <div class="guide-shots">
+              <figure class="guide-shot">
+                <a class="guide-screen" href="assets/guide/internet-servers.png" aria-label="View full size · Results for the primary and two backup servers">
+                  <img src="assets/guide/internet-servers.png" width="1080" height="2340" loading="lazy" decoding="async" alt="Results for the primary and two backup servers">
+                </a>
+                <figcaption>Results for the primary and two backup servers</figcaption>
+              </figure>
+            </div>
+          </article>
+        </section>
         <section class="guide-chapter" id="audio" aria-labelledby="audio-title">
           <h2 id="audio-title">Call audio</h2>
           <article class="guide-row">
@@ -142,15 +195,17 @@
             <p>For USB, install <a href="https://developer.android.com/tools/releases/platform-tools">Platform-Tools</a> on a computer. Enable and approve USB debugging, open <strong>USB</strong> in Sender and run the command shown there. Repeat if the service stops after a reboot.</p>
             <p>On an already rooted Sender, select <strong>Direct root</strong> if shown and approve the root manager prompt.</p>
           </details>
-          <article class="guide-row">
+          <article class="guide-row" id="pezhvak">
             <div class="guide-row-text">
-              <h3>Test a call and check the audio path</h3>
-              <p>When Sender shows <strong>Ready for calls</strong>, tap <strong>Automatic setup</strong>. Call the Sender SIM from a third phone, answer on the receiver, and follow its listening and speaking prompts.</p>
+              <h3>Test both directions with Pezhvak</h3>
+              <p>Once audio is ready, open <strong>Pezhvak audio test</strong> under Audio on Sender. Select the receiver if prompted. On older versions, follow the Automatic setup prompts instead.</p>
+              <ol>
+                <li>Leave Sender in a private room. Arrange a test with someone on a third phone, then tap <strong>Start Pezhvak test</strong>.</li>
+                <li>Have them call the Sender SIM. Answer only that agreed call in EZcall on the receiver.</li>
+                <li>Ask the caller to repeat the two digits aloud in Persian, one at a time and in order. Enter what you hear on the receiver’s in-call keypad. No # is needed.</li>
+                <li>Stay on the line for the result, up to two minutes. Both the spoken and typed digits must match. A successful test saves the route for this pair of phones. Each retry uses new digits.</li>
+              </ol>
               <p>For a local path, join the same Wi-Fi on both phones or connect the receiver to the Sender’s hotspot. Allow <strong>Local Network</strong> on iPhone. Bluetooth can carry audio when the local path is unavailable.</p>
-            </div>
-            <div class="guide-shots">
-              <figure class="guide-shot"><a class="guide-screen" href="assets/guide/audio.webp" aria-label="View full size · Automatic setup in Call audio"><img src="assets/guide/audio.webp" width="1080" height="2340" loading="lazy" decoding="async" alt="Automatic setup in Call audio"><span class="guide-mark" aria-hidden="true" style="--x:6.30%;--y:30.64%;--w:87.41%;--h:5.90%"></span></a><figcaption>Automatic setup in Call audio</figcaption></figure>
-              <figure class="guide-shot"><a class="guide-screen" href="assets/guide/audio-calibration.webp" aria-label="View full size · Sender waiting for a test call"><img src="assets/guide/audio-calibration.webp" width="1080" height="2340" loading="lazy" decoding="async" alt="Sender waiting for a test call"><span class="guide-mark" aria-hidden="true" style="--x:6.39%;--y:21.79%;--w:87.31%;--h:26.37%"></span></a><figcaption>Sender waiting for a test call</figcaption></figure>
             </div>
           </article>
           <details>
@@ -186,13 +241,30 @@
             <p>On builds with these options, <strong>Sharing</strong> can give the paired receiver permission to edit contacts or delete SMS. SMS deletion on the Sender is permanent.</p>
           </details>
         </section>
+        <section class="guide-chapter" id="sms" aria-labelledby="sms-title">
+          <h2 id="sms-title">Conversations and scheduled SMS</h2>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>Find a conversation</h3>
+              <p>Enable text sharing and SMS read access on Sender. In Messages, search for a name, number or phrase. If a conversation is missing, clear filters such as Unread or Starred and <a href="faq-en.html#sync">sync again</a>.</p>
+              <p>Compatible versions sync up to 5,000 recent messages. Read the confirmation before deleting. Deleting SMS from Sender is permanent.</p>
+            </div>
+          </article>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>Send later</h3>
+              <p>Enable Send SMS on Sender. On the receiver, choose a recipient and SIM if offered, then type the message. In supported builds, tap Schedule SMS (the clock on iPhone), choose a time and wait for confirmation from Sender.</p>
+              <p>Open Scheduled SMS to check or cancel pending messages. If confirmation is missing, refresh the list before trying again. Keep Sender powered on with cellular service. Android may delay delivery.</p>
+            </div>
+          </article>
+        </section>
         <section class="guide-chapter" id="iphone" aria-labelledby="iphone-title">
           <h2 id="iphone-title">Receive on iPhone</h2>
           <article class="guide-row">
             <div class="guide-row-text">
               <h3>Calls, messages and contacts</h3>
               <p>Install from <a href="en.html#download">Downloads</a> on iOS 16 or later. After pairing, use <strong>Calls</strong> or <strong>Keypad</strong> to dial from the Sender SIM. Open <strong>Messages</strong> and <strong>Contacts</strong> from their tabs. Enable <strong>Send SMS</strong> on Sender to send from iPhone.</p>
-              <p>Use <strong>Test Connection</strong> from the gear in Calls to check the link. If you swipe EasyCall out of the app switcher, reopen it to resume background delivery.</p>
+              <p>Open the gear in Calls and choose <strong>Android → Test Connection</strong> to check the link. If you swipe EasyCall out of the app switcher, reopen it to resume background delivery.</p>
             </div>
             <div class="guide-shots">
               <figure class="guide-shot"><a class="guide-screen" href="assets/guide/iphone-calls.webp" aria-label="View full size · iPhone Calls with sample call history"><img src="assets/guide/iphone-calls.webp" width="1320" height="2868" loading="lazy" decoding="async" alt="iPhone Calls with sample call history"></a><figcaption>iPhone Calls with sample call history</figcaption></figure>
@@ -241,7 +313,7 @@
           </details>
           <details>
             <summary>The receiver rings but there is no audio</summary>
-            <p>Check Sender’s audio status and the receiver’s microphone, mute and output settings. <a href="#audio">Run a test call</a>.</p>
+            <p>Check Sender’s audio status and the receiver’s microphone, mute and output settings. <a href="#pezhvak">Run a test call</a>.</p>
           </details>
           <details>
             <summary>Texts, contacts or caller numbers are missing</summary>

@@ -15,6 +15,22 @@
   <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body>
+  <!-- Inline symbols from assets/guide-art.svg for offline previews. Outline icons from IconMCP. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="art-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="8" y1="2.25" x2="8" y2="9.25"/>
+      <path d="M4.75 6 L8 9.25 L11.25 6"/>
+      <path d="M2.5 10.5 L2.5 12 C2.5 12.828 3.172 13.5 4 13.5 L12 13.5 C12.828 13.5 13.5 12.828 13.5 12 L13.5 10.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>
+      <line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>
+    </g>
+  </symbol>
+  </svg>
   <a class="skip" href="#main">رفتن به متن راهنما</a>
   <header class="site-header" id="top">
     <div class="header wrap">
@@ -22,7 +38,7 @@
         <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>ایزی‌کال</span>
       </a>
       <button class="menu-toggle" type="button" aria-label="منوی اصلی" aria-controls="site-nav" aria-expanded="false" hidden>
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="#art-close"/></svg>
       </button>
       <nav id="site-nav" aria-label="منوی اصلی">
         <a href="index.html#features">امکانات</a>
@@ -33,7 +49,7 @@
       </nav>
       <div class="header-actions">
         <a class="header-action" lang="en" hreflang="en" href="guide-en.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>English</a>
-        <a class="header-action header-download" href="index.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>دانلود</a>
+        <a class="header-action header-download" href="index.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>دانلود</a>
       </div>
     </div>
   </header>
@@ -60,8 +76,10 @@
         <ul role="list">
           <li><a href="#install">راه‌اندازی فرستنده</a></li>
           <li><a href="#pairing">جفت‌سازی گوشی‌ها</a></li>
+          <li><a href="#internet">اتصال اینترنتی</a></li>
           <li><a href="#audio">صدای تماس</a></li>
           <li><a href="#sender">ابزارها و تنظیمات فرستنده</a></li>
+          <li><a href="#sms">گفتگوها و زمان‌بندی پیامک</a></li>
           <li><a href="#iphone">گیرندهٔ آیفون</a></li>
           <li><a href="#android">گیرندهٔ اندروید</a></li>
           <li><a href="#help">رفع اشکال</a></li>
@@ -115,6 +133,41 @@
             </div>
           </article>
         </section>
+        <section class="guide-chapter" id="internet" aria-labelledby="internet-title">
+          <h2 id="internet-title">اتصال اینترنتی</h2>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>انتخاب مسیر اتصال</h3>
+              <p>ابتدا گوشی‌ها را با بلوتوث جفت کنید. مطمئن شوید سرویس فرستنده روشن است و هر دو گوشی به اینترنت دسترسی دارند. در نسخه‌های جدید اندروید، <strong>تنظیمات ← اتصال اینترنتی</strong> را باز کنید. در آیفون از <strong>تنظیمات ← Android ← اتصال اینترنتی</strong> وارد شوید. اگر این گزینه را نمی‌بینید، ممکن است نسخهٔ نصب‌شده هنوز آن را نداشته باشد.</p>
+              <p>در <strong>اولویت اتصال</strong>، «خودکار» را برای انتخاب مسیر توسط برنامه نگه دارید یا «اولویت با بلوتوث» یا «اولویت با اینترنت» را انتخاب کنید. تغییر از اتصال بعدی اعمال می‌شود و تماس فعلی را قطع نمی‌کند.</p>
+              <p>اگر دکمهٔ <strong>تلاش برای اتصال اینترنتی</strong> فعال است، بیرون از تماس آن را بزنید. وضعیت «متصل از طریق اینترنت» را بررسی کنید و یک پیامک آزمایشی بفرستید. این مسیر از حجم اینترنت استفاده می‌کند.</p>
+            </div>
+            <div class="guide-shots">
+              <figure class="guide-shot">
+                <a class="guide-screen" href="assets/guide/internet-route.png" aria-label="نمایش اندازهٔ اصلی · مسیر مستقیم WebRTC با VPN در فرستنده">
+                  <img src="assets/guide/internet-route.png" width="1080" height="2340" loading="lazy" decoding="async" alt="مسیر مستقیم WebRTC با VPN در فرستنده">
+                </a>
+                <figcaption>مسیر مستقیم WebRTC با VPN در فرستنده</figcaption>
+              </figure>
+            </div>
+          </article>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>بررسی مسیر و سرورها</h3>
+              <p>«اتصال مستقیم» یعنی دو گوشی داده‌ها را مستقیم ردوبدل می‌کنند. «از طریق سرور TURN» یعنی در صورت فعال بودن این قابلیت، سرور بسته‌های رمزگذاری‌شده را عبور می‌دهد. زمان رفت‌وبرگشت، تأخیر مسیر بین دو گوشی را به میلی‌ثانیه نشان می‌دهد.</p>
+              <p>اگر اتصال برقرار نشد، <strong>بررسی سرورها</strong> را بزنید. عددهای کنار «اصلی» و «پشتیبان» فقط زمان پاسخ سرورها هستند. حتی با پاسخ موفق، برای اطمینان از انتقال صدا باید <a href="#pezhvak">تماس آزمایشی</a> بگیرید.</p>
+              <p><a href="FAQ.html#internet">انتظار برای گوشی مقابل، خطای سرور و تنظیمات VPN</a></p>
+            </div>
+            <div class="guide-shots">
+              <figure class="guide-shot">
+                <a class="guide-screen" href="assets/guide/internet-servers.png" aria-label="نمایش اندازهٔ اصلی · نتیجهٔ بررسی سرور اصلی و دو سرور پشتیبان">
+                  <img src="assets/guide/internet-servers.png" width="1080" height="2340" loading="lazy" decoding="async" alt="نتیجهٔ بررسی سرور اصلی و دو سرور پشتیبان">
+                </a>
+                <figcaption>نتیجهٔ بررسی سرور اصلی و دو سرور پشتیبان</figcaption>
+              </figure>
+            </div>
+          </article>
+        </section>
         <section class="guide-chapter" id="audio" aria-labelledby="audio-title">
           <h2 id="audio-title">صدای تماس</h2>
           <article class="guide-row">
@@ -142,15 +195,17 @@
             <p>برای USB، <a href="https://developer.android.com/tools/releases/platform-tools">Platform-Tools</a> را روی کامپیوتر نصب کنید. اشکال‌زدایی USB را فعال و تأیید کنید، <strong>USB</strong> را در فرستنده باز کنید و فرمان همان صفحه را در ترمینال اجرا کنید. اگر پس از راه‌اندازی مجدد سرویس متوقف شد، این مراحل را تکرار کنید.</p>
             <p>روی دستگاهی که از قبل روت شده، اگر <strong>روت مستقیم</strong> در فهرست بود، آن را انتخاب و درخواست مدیر روت را تأیید کنید.</p>
           </details>
-          <article class="guide-row">
+          <article class="guide-row" id="pezhvak">
             <div class="guide-row-text">
-              <h3>تماس آزمایشی و مسیر صدا</h3>
-              <p>وقتی وضعیت <strong>آمادهٔ تماس</strong> است، <strong>راه‌اندازی خودکار</strong> را بزنید. با گوشی سوم به سیم‌کارت فرستنده زنگ بزنید، در گیرنده پاسخ دهید و مرحله‌های شنیدن و صحبت کردن را انجام دهید.</p>
+              <h3>آزمایش صدای دوطرفه با پژواک</h3>
+              <p>وقتی صدا آماده شد، در بخش «صدا» فرستنده <strong>تست صدای پژواک</strong> را باز کنید. اگر چند گیرنده دارید، گوشی موردنظر را انتخاب کنید. در نسخه‌های قدیمی‌تر، گزینهٔ «راه‌اندازی خودکار» را دنبال کنید.</p>
+              <ol>
+                <li>فرستنده را در اتاقی خصوصی بگذارید و با کسی که گوشی سوم را دارد هماهنگ کنید. <strong>شروع تست پژواک</strong> را بزنید.</li>
+                <li>با گوشی سوم به سیم‌کارت فرستنده زنگ بزنید. فقط به همین تماس در ایزی‌کال گیرنده پاسخ دهید.</li>
+                <li>تماس‌گیرنده دو رقمی را که می‌شنود، جداگانه و به‌ترتیب به فارسی تکرار کند. شما همان دو رقم را روی صفحه‌کلید تماس در گوشی گیرنده وارد کنید. نیازی به زدن # نیست.</li>
+                <li>تا نمایش نتیجه، حداکثر دو دقیقه، تماس را باز نگه دارید. هر دو پاسخ صوتی و عددی باید درست باشند. با تأیید هر دو جهت، مسیر برای همین جفت گوشی ذخیره می‌شود. در تلاش بعدی رقم‌ها عوض می‌شوند.</li>
+              </ol>
               <p>برای مسیر محلی، هر دو گوشی را به یک وای‌فای وصل کنید یا گیرنده را به هات‌اسپات فرستنده وصل کنید. در آیفون اجازهٔ <strong>شبکهٔ محلی</strong> را بدهید. اگر مسیر محلی در دسترس نباشد، صدا می‌تواند از بلوتوث عبور کند.</p>
-            </div>
-            <div class="guide-shots">
-              <figure class="guide-shot"><a class="guide-screen" href="assets/guide/audio.webp" aria-label="نمایش اندازهٔ اصلی · دکمهٔ راه‌اندازی خودکار در بخش صدا"><img src="assets/guide/audio.webp" width="1080" height="2340" loading="lazy" decoding="async" alt="دکمهٔ راه‌اندازی خودکار در بخش صدا"><span class="guide-mark" aria-hidden="true" style="--x:6.30%;--y:30.64%;--w:87.41%;--h:5.90%"></span></a><figcaption>دکمهٔ راه‌اندازی خودکار در بخش صدا</figcaption></figure>
-              <figure class="guide-shot"><a class="guide-screen" href="assets/guide/audio-calibration.webp" aria-label="نمایش اندازهٔ اصلی · انتظار برای تماس آزمایشی"><img src="assets/guide/audio-calibration.webp" width="1080" height="2340" loading="lazy" decoding="async" alt="انتظار برای تماس آزمایشی"><span class="guide-mark" aria-hidden="true" style="--x:6.39%;--y:21.79%;--w:87.31%;--h:26.37%"></span></a><figcaption>انتظار برای تماس آزمایشی</figcaption></figure>
             </div>
           </article>
           <details>
@@ -186,13 +241,30 @@
             <p>در نسخه‌های دارای گزینه، می‌توانید در <strong>اشتراک‌گذاری</strong> به گیرندهٔ جفت‌شده اجازهٔ ویرایش مخاطبان یا حذف پیامک‌ها را بدهید. حذف پیامک از فرستنده دائمی است.</p>
           </details>
         </section>
+        <section class="guide-chapter" id="sms" aria-labelledby="sms-title">
+          <h2 id="sms-title">گفتگوها و زمان‌بندی پیامک</h2>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>پیدا کردن پیام‌ها</h3>
+              <p>در «اشتراک‌گذاری» فرستنده، پیامک و مجوز خواندن را فعال کنید. پس از اتصال، در «پیام‌ها» نام، شماره یا بخشی از متن را جست‌وجو کنید. اگر گفتگویی پیدا نشد، فیلتر خوانده‌نشده یا ستاره‌دار را بردارید و <a href="FAQ.html#sync">دوباره همگام کنید</a>.</p>
+              <p>در نسخه‌های سازگار تا ۵٬۰۰۰ پیامک اخیر همگام می‌شود. پیش از حذف، متن تأیید را بخوانید. حذف پیامک از گوشی فرستنده دائمی است.</p>
+            </div>
+          </article>
+          <article class="guide-row">
+            <div class="guide-row-text">
+              <h3>ارسال در زمان دلخواه</h3>
+              <p>«ارسال پیامک» را روی فرستنده روشن کنید. در گیرنده، مخاطب و در صورت نمایش، سیم‌کارت را انتخاب کنید و متن را بنویسید. در نسخه‌های سازگار «زمان‌بندی پیامک» (در آیفون، نماد ساعت) را بزنید، زمان را انتخاب کنید و منتظر تأیید فرستنده بمانید.</p>
+              <p>برای لغو یا بررسی وضعیت، «پیامک‌های زمان‌بندی‌شده» را باز کنید. اگر تأیید نگرفتید، قبل از ثبت دوباره فهرست را تازه کنید. فرستنده باید روشن و خط فعال باشد. اندروید ممکن است پیام را با تأخیر بفرستد.</p>
+            </div>
+          </article>
+        </section>
         <section class="guide-chapter" id="iphone" aria-labelledby="iphone-title">
           <h2 id="iphone-title">گیرندهٔ آیفون</h2>
           <article class="guide-row">
             <div class="guide-row-text">
               <h3>تماس، پیامک و مخاطبان</h3>
               <p>در آیفون با iOS ۱۶ یا بالاتر از <a href="index.html#download">بخش دانلود</a> نصب کنید. بعد از جفت‌سازی، از <strong>تماس‌ها</strong> یا <strong>شماره‌گیر</strong> با سیم‌کارت فرستنده تماس بگیرید. <strong>پیام‌ها</strong> و <strong>مخاطبان</strong> تب‌های جدا دارند. برای ارسال، <strong>ارسال پیامک</strong> را در فرستنده روشن کنید.</p>
-              <p>برای بررسی پیوند، از چرخ‌دندهٔ تب تماس‌ها <strong>آزمایش اتصال</strong> را اجرا کنید. اگر اپ را از فهرست برنامه‌های باز بیرون انداختید، دوباره آن را باز کنید تا دریافت در پس‌زمینه از سر گرفته شود.</p>
+              <p>برای بررسی پیوند، از چرخ‌دندهٔ بخش تماس‌ها، <strong>Android ← آزمایش اتصال</strong> را اجرا کنید. اگر اپ را از فهرست برنامه‌های باز بیرون انداختید، دوباره آن را باز کنید تا دریافت در پس‌زمینه از سر گرفته شود.</p>
             </div>
             <div class="guide-shots">
               <figure class="guide-shot"><a class="guide-screen" href="assets/guide/iphone-calls.webp" aria-label="نمایش اندازهٔ اصلی · تماس‌های آیفون با سابقهٔ نمونه"><img src="assets/guide/iphone-calls.webp" width="1320" height="2868" loading="lazy" decoding="async" alt="تماس‌های آیفون با سابقهٔ نمونه"></a><figcaption>تماس‌های آیفون با سابقهٔ نمونه</figcaption></figure>
@@ -241,7 +313,7 @@
           </details>
           <details>
             <summary>گیرنده زنگ می‌خورد ولی صدا ندارم</summary>
-            <p>وضعیت صدا در فرستنده، مجوز میکروفون، بی‌صدا نبودن و خروجی صدا در گیرنده را بررسی کنید. <a href="#audio">تماس آزمایشی</a> بگیرید.</p>
+            <p>وضعیت صدا در فرستنده، مجوز میکروفون، بی‌صدا نبودن و خروجی صدا در گیرنده را بررسی کنید. <a href="#pezhvak">تماس آزمایشی</a> بگیرید.</p>
           </details>
           <details>
             <summary>پیامک، نام یا شمارهٔ تماس‌گیرنده نمی‌رسد</summary>
