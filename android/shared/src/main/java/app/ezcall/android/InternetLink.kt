@@ -214,6 +214,7 @@ internal class InternetLink(
         usedHubs.add(index)
         val request = Request.Builder().url("wss://${InternetRoutes.host(index)}/v1/link")
             .header("Authorization", authorization).header("X-EZ-Ticket", checkNotNull(ticket))
+            .apply { if (index == 0) header("X-EZ-Turn", "1") }
             .apply { if (useRelay) header("X-EZ-Relay", "retry") }.build()
         if (!sender) {
             receiverIndex = index
@@ -322,6 +323,19 @@ internal class InternetLink(
             servers += PeerConnection.IceServer.builder(listOf("turn:$host:3478?transport=udp",
                 "turns:$host:5349?transport=tcp", fallback))
                 .setUsername(config.getString("username")).setPassword(config.getString("credential")).createIceServer()
+            if (independent) config.optJSONArray("relays")?.let { relays ->
+                for (i in 0 until minOf(3, relays.length())) {
+                    val relay = relays.optJSONObject(i) ?: continue
+                    val ip = relay.optString("ip")
+                    val parts = ip.split('.')
+                    if (parts.size != 4 || parts.any { it.toUByteOrNull()?.toString() != it }) continue
+                    val password = relay.optString("credential")
+                    if (!password.matches(Regex("[A-Za-z0-9+/]{27}="))) continue
+                    servers += PeerConnection.IceServer.builder(listOf("turn:$ip:3478?transport=udp",
+                        "turn:$ip:3478?transport=tcp")).setUsername(config.getString("username"))
+                        .setPassword(password).createIceServer()
+                }
+            }
         }
         val rtc = PeerConnection.RTCConfiguration(servers)
         // Prefer the app's active VPN without binding sockets to a physical network.

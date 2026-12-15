@@ -90,6 +90,15 @@ test('device admission and eight leases survive repeated requests without duplic
   assert.equal(g.get("SELECT n FROM daily WHERE metric='calls_turn'").n,1)
   assert.equal(g.get("SELECT n FROM daily WHERE metric='turn_issued_pairs'").n,8)
 })
+test('TURN burst protection follows the verified pair across rooms and never offers overflow',t=>{
+  const g=fixture(t)
+  g.usage=()=>({udp:0,stream:64,busy:false,at:Math.floor(Date.now()/1000)})
+  for(let i=0;i<12;i++) assert.equal(g.lease('r'+i,'a','b'),0)
+  assert.equal(g.lease('next','a','b'),null)
+  assert.equal(g.lease('next','a','c'),0)
+  g.run('UPDATE limits SET expires=0')
+  assert.equal(g.lease('next','a','b'),0)
+})
 test('live capacity follows coturn allocations, not the credential lifetime',t=>{
   const g=fixture(t),meter=require('./meter.cjs')
   const now=Math.floor(Date.now()/1000)

@@ -125,6 +125,11 @@ class Access {
     const old=this.get('SELECT * FROM leases WHERE room=? AND expires>?',key,now)
     if(old && (old.a!==a || old.b!==b || old.expires<=now+90))return null
     if(!old && this.get('SELECT room FROM leases WHERE expires>? AND (a=? OR b=?)',now,a,b))return null
+    // Throttle bursts before capacity checks so denial cannot trigger paid overflow.
+    if(!this.take('turn-retry:'+a+':'+b,12,60)){
+      this.count('turn_retry_throttled')
+      return null
+    }
     if(this.usage){
       const live=this.usage()
       const current=this.get('SELECT expires FROM holds WHERE room=? AND expires>?',key,now)

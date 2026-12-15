@@ -1,5 +1,6 @@
 import CryptoKit
 import DeviceCheck
+import Darwin
 import Foundation
 @preconcurrency import WebRTC
 
@@ -58,12 +59,18 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
         Data(HMAC<SHA256>.authenticationCode(for: Data(label.utf8), using: SymmetricKey(data: key)))
     }
 
+    private struct Relay: Decodable {
+        let ip: String
+        let credential: String
+    }
+
     private struct Welcome: Decodable {
         let id: String
         let key: String
         let username: String?
         let credential: String?
         let provider: String?
+        let relays: [Relay]?
     }
 
     // Never transmit a pairing identifier to an unverified domain.
@@ -207,6 +214,7 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
         var request = URLRequest(url: URL(string: "wss://\(host)/v1/link")!)
         request.setValue("EZ r " + rooms.joined(separator: " "), forHTTPHeaderField: "Authorization")
         request.setValue(ticket, forHTTPHeaderField: "X-EZ-Ticket")
+        if hub == 0 { request.setValue("1", forHTTPHeaderField: "X-EZ-Turn") }
         if hub == 0 && requestRelay {
             request.setValue("retry", forHTTPHeaderField: "X-EZ-Relay")
         }
@@ -318,6 +326,15 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
             servers.append(RTCIceServer(urlStrings: ["turn:\(host):3478?transport=udp",
                 "turns:\(host):5349?transport=tcp", fallback],
                 username: username, credential: password))
+            if independent {
+                for relay in (hello.relays ?? []).prefix(3) {
+                    var address = in_addr()
+                    guard !relay.ip.utf8.contains(0), inet_pton(AF_INET, relay.ip, &address) == 1,
+                          Data(base64Encoded: relay.credential)?.count == 20 else { continue }
+                    servers.append(RTCIceServer(urlStrings: ["turn:\(relay.ip):3478?transport=udp",
+                        "turn:\(relay.ip):3478?transport=tcp"], username: username, credential: relay.credential))
+                }
+            }
         }
         config.iceServers = servers
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
