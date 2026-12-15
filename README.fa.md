@@ -1,12 +1,14 @@
 <div align="center" dir="rtl">
 
-<img src="docs/assets/ezcall-landing-phones.webp" width="270" alt="سه گوشی متصل به هم با ایزی‌کال">
-
 # ایزی‌کال
 
 **از سیم‌کارت گوشی اندرویدی‌تان روی آیفون یا یک گوشی اندرویدی دیگر استفاده کنید.**
 
 با همان شماره تماس بگیرید، به تماس پاسخ بدهید، پیامک بفرستید و بگیرید و مخاطبان را همگام کنید.
+
+[<img src="docs/assets/readme/telegram.png" width="205" alt="کانال تلگرام ایزی‌کال">][telegram] [<img src="docs/assets/readme/youtube.png" width="205" alt="کانال یوتیوب">][youtube] [<img src="docs/assets/readme/instagram.png" width="205" alt="صفحهٔ اینستاگرام ایزی‌کال">][instagram]
+
+[<img src="docs/assets/readme/fa-sender.png" width="151" alt="دانلود فرستندهٔ اندروید">][download-sender] [<img src="docs/assets/readme/fa-receiver.png" width="151" alt="دانلود گیرندهٔ اندروید">][download-receiver] [<img src="docs/assets/readme/app-store.png" width="151" alt="دانلود ایزی‌کال از اپ‌استور">][app-store]
 
 **[دانلود](#دانلود) · [راه‌اندازی سریع](#راهاندازی-سریع) · [وب‌سایت][website] · [English](README.md)**
 
@@ -93,12 +95,6 @@ JDK ۲۱ و Android SDK ۳۶ را نصب کنید و این فرمان را در
 برای گزارش مشکل، مدل هر دو گوشی، نسخهٔ سیستم‌عامل و برنامه‌ها و مراحل تکرار مشکل را بنویسید. شمارهٔ تلفن، متن پیامک و کد جفت‌سازی را حذف کنید. در Pull Request بنویسید کدام برنامه یا سرویس تغییر کرده و چطور آن را آزمایش کرده‌اید. [ثبت مشکل در گیت‌هاب][issues]
 
 [پرسش‌های متداول][faq] · [حمایت از ایزی‌کال][support] · [مجوز MIT](LICENSE) · [مجوزهای اجزای شخص ثالث](THIRD_PARTY.md)
-
-### ایزی‌کال در شبکه‌های اجتماعی
-
-- [کانال تلگرام][telegram]
-- [کانال یوتیوب][youtube]
-- [صفحهٔ اینستاگرام][instagram]
 
 </div>
 
