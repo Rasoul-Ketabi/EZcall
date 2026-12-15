@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="پاسخ مشکلات نصب، اتصال بلوتوث، تماس، صدا، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
+  <meta name="description" content="پاسخ مشکلات نصب، اتصال بلوتوث و اینترنت، تست پژواک، تماس، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
   <meta name="theme-color" content="#0b1b5e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="پرسش‌های متداول ایزی‌کال">
-  <meta property="og:description" content="پاسخ مشکلات نصب، اتصال بلوتوث، تماس، صدا، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
+  <meta property="og:description" content="پاسخ مشکلات نصب، اتصال بلوتوث و اینترنت، تست پژواک، تماس، پیامک و تنظیمات ایزی‌کال در اندروید و آیفون.">
   <meta property="og:url" content="https://ehsatn.github.io/EZcall/FAQ.html">
   <meta property="og:image" content="https://ehsatn.github.io/EZcall/assets/ezcall-app-icon.png">
   <link rel="canonical" href="https://ehsatn.github.io/EZcall/FAQ.html">
@@ -21,6 +21,60 @@
   <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body class="faq-page" id="top">
+  <!-- Inline symbols from assets/guide-art.svg for offline previews. Outline icons from IconMCP. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="art-wifi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M2.05 5.75 A9 9 0 0 1 13.95 5.75"/>
+      <path d="M3.53 8.5 A6 6 0 0 1 12.47 8.5"/>
+      <path d="M5.56 10.75 A3 3 0 0 1 10.44 10.75"/>
+      <circle cx="8" cy="12.5" r="0.825" fill="currentColor" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="art-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="8" y1="2.25" x2="8" y2="9.25"/>
+      <path d="M4.75 6 L8 9.25 L11.25 6"/>
+      <path d="M2.5 10.5 L2.5 12 C2.5 12.828 3.172 13.5 4 13.5 L12 13.5 C12.828 13.5 13.5 12.828 13.5 12 L13.5 10.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-phone-call" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M5.25 2.25 H3.5 A1.25 1.25 0 0 0 2.25 3.6 C2.75 9.25 6.75 13.25 12.4 13.75 A1.25 1.25 0 0 0 13.75 12.5 V10.75 L10.75 9.5 L9.25 11 C7.4 10.15 5.85 8.6 5 6.75 L6.5 5.25 Z"/>
+      <path d="M9 4.75 A2.25 2.25 0 0 1 11.25 7"/>
+      <path d="M9 2 A5 5 0 0 1 14 7"/>
+    </g>
+  </symbol>
+  <symbol id="art-message-text" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M4.25 3 L11.75 3 C12.855 3 13.75 3.895 13.75 5 L13.75 9.25 C13.75 10.355 12.855 11.25 11.75 11.25 L7.25 11.25 L4.25 13.75 L4.25 11.25 L3.25 11.25 C2.698 11.25 2.25 10.802 2.25 10.25 L2.25 5 C2.25 3.895 3.145 3 4.25 3 Z"/>
+      <line x1="5.25" y1="5.75" x2="10.75" y2="5.75"/>
+      <line x1="5.25" y1="8.5" x2="8.75" y2="8.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-bluetooth" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M4.5 5 L11.25 10.75 L8 13.5 L8 2.5 L11.25 5.25 L4.5 11"/>
+    </g>
+  </symbol>
+  <symbol id="art-shield-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 2.5 L11 2.5 A2 2 0 0 1 13 4.5 L13 6.525 C13 8.02 13 9.805 8 14 C3 9.805 3 8.02 3 6.525 L3 4.5 A2 2 0 0 1 5 2.5 Z"/>
+    <path d="M5.5 7.75 L7.25 9.5 L10.5 6.25"/>
+  </symbol>
+  <symbol id="art-notch-display-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <rect x="4" y="1.75" width="8" height="12.5" rx="2"/>
+      <path d="M6 1.75 H10 V3 H6 Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>
+      <line x1="7" y1="11.75" x2="9" y2="11.75"/>
+    </g>
+  </symbol>
+  <symbol id="art-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>
+      <line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>
+    </g>
+  </symbol>
+  </svg>
   <a class="skip" href="#main">رفتن به محتوا</a>
   <header class="site-header">
     <div class="header wrap">
@@ -28,7 +82,7 @@
         <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>ایزی‌کال</span>
       </a>
       <button class="menu-toggle" type="button" aria-label="منوی اصلی" aria-controls="site-nav" aria-expanded="false" hidden>
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="#art-close"/></svg>
       </button>
       <nav id="site-nav" aria-label="منوی اصلی">
         <a href="index.html#features">امکانات</a>
@@ -39,7 +93,7 @@
       </nav>
       <div class="header-actions">
         <a class="header-action" lang="en" hreflang="en" href="faq-en.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>English</a>
-        <a class="header-action header-download" href="index.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>دانلود</a>
+        <a class="header-action header-download" href="index.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>دانلود</a>
       </div>
     </div>
   </header>
@@ -63,14 +117,15 @@
       <aside class="faq-sidebar" aria-labelledby="topics-title">
         <h2 id="topics-title">موضوع‌ها</h2>
         <nav class="faq-topics" aria-labelledby="topics-title">
-          <a href="#install"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>نصب و سازگاری</a>
-          <a href="#connection"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg>جفت‌سازی و اتصال</a>
-          <a href="#calls"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>تماس و سیم‌کارت</a>
-          <a href="#audio"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>صدا و میکروفون</a>
-          <a href="#messaging"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg>پیامک و مخاطبان</a>
-          <a href="#apple"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg>قابلیت‌های آیفون و آیپد</a>
-          <a href="#network"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg>اینترنت و ابزارهای گوشی</a>
-          <a href="#privacy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg>حریم خصوصی و پشتیبانی</a>
+          <a href="#install"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>نصب و سازگاری</a>
+          <a href="#connection"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-bluetooth"/></svg>جفت‌سازی و اتصال</a>
+          <a href="#internet"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg>اتصال اینترنتی</a>
+          <a href="#calls"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg>تماس و سیم‌کارت</a>
+          <a href="#audio"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg>صدا و میکروفون</a>
+          <a href="#messaging"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-message-text"/></svg>پیامک و مخاطبان</a>
+          <a href="#apple"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-notch-display-phone"/></svg>قابلیت‌های آیفون و آیپد</a>
+          <a href="#network"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg>هات‌اسپات و ابزارهای گوشی</a>
+          <a href="#privacy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-shield-check"/></svg>حریم خصوصی و پشتیبانی</a>
         </nav>
       </aside>
       <div class="faq-content">
@@ -81,7 +136,7 @@
         </div>
         <div id="questions">
         <section class="faq-list" id="install" aria-labelledby="install-title">
-          <h2 id="install-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg></span>نصب و سازگاری</h2>
+          <h2 id="install-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg></span>نصب و سازگاری</h2>
           <details id="roles" data-keywords="Sender Receiver نصب دانلود فرستنده گیرنده">
             <summary>ایزی‌کال چطور کار می‌کند و روی هر گوشی چه برنامه‌ای نصب کنم؟</summary>
             <div class="faq-answer">
@@ -147,11 +202,11 @@
           </details>
         </section>
         <section class="faq-list" id="connection" aria-labelledby="connection-title">
-          <h2 id="connection-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>جفت‌سازی و اتصال</h2>
+          <h2 id="connection-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-bluetooth"/></svg></span>جفت‌سازی و اتصال</h2>
           <details id="pair" data-keywords="QR code pair connect scan کیو آر کد qr وصل شدن">
             <summary>چطور دو گوشی را با QR جفت کنم؟</summary>
             <div class="faq-answer">
-              <p>بلوتوث دو گوشی را روشن کنید و گوشی‌ها را نزدیک هم بگذارید. در فرستنده <strong>اتصال ← شروع جفت‌سازی / نمایش کد QR</strong> را بزنید. در برنامهٔ گیرنده <strong>اسکن کد QR</strong> را باز کنید. مجوز دوربین و بلوتوث یا دستگاه‌های نزدیک را بدهید و هر دو برنامه را تا پایان باز نگه دارید. <a href="guide.html#pairing">راهنمای تصویری جفت‌سازی</a></p>
+              <p>بلوتوث دو گوشی را روشن کنید و گوشی‌ها را نزدیک هم بگذارید. در فرستنده <strong>اتصال ← افزودن دستگاه گیرنده</strong> را بزنید. در برنامهٔ گیرنده <strong>اسکن کد QR</strong> را باز کنید. مجوز دوربین و بلوتوث یا دستگاه‌های نزدیک را بدهید و هر دو برنامه را تا پایان باز نگه دارید. <a href="guide.html#pairing">راهنمای تصویری جفت‌سازی</a></p>
               <a class="faq-link" href="#pair">پیوند این پرسش</a>
             </div>
           </details>
@@ -183,7 +238,7 @@
           <details id="range" data-keywords="برد مسافت قطع فاصله راه دور اینترنت خانه cloud remote range">
             <summary>برد بلوتوث چقدر است؟ بیرون از خانه یا شهر دیگر کار می‌کند؟</summary>
             <div class="faq-answer">
-              <p>برای مسیر محلی، گوشی‌ها باید در برد بلوتوث هم باشند. دیوار، فاصله و تداخل بی‌سیم روی برد اثر دارند. اگر ارتباط قطع شود، گوشی‌ها پس از برگشت به برد دوباره تلاش می‌کنند وصل شوند. برای تماس یا پیامک زنده روی اتصال خارج از برد حساب نکنید. تماس سیم‌کارت می‌تواند روی فرستنده ادامه پیدا کند.</p>
+              <p>برد بلوتوث به فاصله، دیوار و تداخل بستگی دارد. بعد از جفت‌سازی حضوری، نسخه‌های سازگار می‌توانند از دو شبکه یا حتی دو شهر مختلف تماس و پیامک را منتقل کنند. هر دو گوشی باید آنلاین باشند و فرستنده آنتن داشته باشد. قبل از دور شدن، <a href="guide.html#internet">اتصال اینترنتی</a> را امتحان کنید. محدودیت شبکه ممکن است مانع اتصال شود.</p>
               <a class="faq-link" href="#range">پیوند این پرسش</a>
             </div>
           </details>
@@ -234,8 +289,53 @@
             </div>
           </details>
         </section>
+        <section class="faq-list" id="internet" aria-labelledby="internet-title">
+          <h2 id="internet-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg></span>اتصال اینترنتی</h2>
+          <details id="preference" data-keywords="WebRTC Bluetooth priority automatic اتصال اینترنتی اولویت">
+            <summary>چرا با انتخاب «اولویت با اینترنت» هنوز به بلوتوث وصلم؟</summary>
+            <div class="faq-answer">
+              <p>اولویت در اتصال بعدی اعمال می‌شود. وضعیت را در «اتصال اینترنتی» ببینید. این گزینه در تنظیمات برنامه و در آیفون زیر «Android» است. اگر تماس یا تلاش برای اتصال در جریان نیست و گزینه فعال است، «تلاش برای اتصال اینترنتی» را بزنید. اتصال هم‌زمان بلوتوث و اینترنت هم ممکن است. <a href="guide.html#internet">تصویر تنظیمات</a></p>
+              <a class="faq-link" href="#preference">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="waiting" data-keywords="waiting offline disconnected در انتظار گوشی مقابل قطع">
+            <summary>وضعیت «در انتظار گوشی مقابل» چه معنایی دارد؟</summary>
+            <div class="faq-answer">
+              <p>گوشی دیگر هنوز به این اتصال نپیوسته است. اینترنت هر دو را بررسی کنید، سرویس فرستنده را روشن نگه دارید و هر دو برنامه را باز کنید. اگر قبلاً جفت شده‌اند، ابتدا تا پایان شمارش معکوس تلاش مجدد صبر کنید. برای این پیام نیازی به حذف جفت‌سازی نیست.</p>
+              <a class="faq-link" href="#waiting">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="servers" data-keywords="signaling check servers backup server busy unreachable WebRTC خطای سرور اصلی پشتیبان مشغول">
+            <summary>سرور پاسخ می‌دهد ولی مسیر WebRTC برقرار نمی‌شود. چه کنم؟</summary>
+            <div class="faq-answer">
+              <p>«بررسی سرورها» فقط ارتباط با سرویس برقراری اتصال را می‌سنجد. اگر سرور مشغول است، بعداً دوباره امتحان کنید. اگر در دسترس نیست یا با وجود پاسخ سرور مسیری پیدا نمی‌شود، یکی از گوشی‌ها را از وای‌فای به دیتای موبایل ببرید و دوباره امتحان کنید. پس از اتصال، صدا را با <a href="#audio-test">تست پژواک</a> بررسی کنید.</p>
+              <a class="faq-link" href="#servers">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="route" data-keywords="WebRTC TURN RTT relay latency ping direct پینگ تأخیر مسیر مستقیم">
+            <summary>تفاوت «اتصال مستقیم» و «از طریق سرور TURN» چیست؟</summary>
+            <div class="faq-answer">
+              <p>در مسیر مستقیم، بسته‌ها بین دو گوشی ردوبدل می‌شوند. اگر مسیر مستقیم برقرار نشود و TURN برای این جفت فعال باشد، یک سرور بسته‌های رمزگذاری‌شده را عبور می‌دهد. زمان رفت‌وبرگشت، تأخیر بین دو گوشی است. عدد کمتر معمولاً یعنی تأخیر کمتر، اما کیفیت میکروفون و صدای دوطرفه را تأیید نمی‌کند.</p>
+              <a class="faq-link" href="#route">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="vpn" data-keywords="VPN system routing وی پی ان فیلترشکن">
+            <summary>آیا برای اتصال به VPN نیاز دارم؟</summary>
+            <div class="faq-answer">
+              <p>خیر. ابتدا مسیر پیش‌فرض گوشی امتحان می‌شود. در نسخه‌های جدید اندروید، اگر مسیر مستقیم برقرار نشود، برنامه در تلاش مجدد به VPN در دسترس اولویت می‌دهد. «در دسترس» یعنی امکان استفاده وجود دارد. «اتصال از طریق VPN» یعنی مسیر فعلی از آن استفاده می‌کند. در آیفون انتخاب مسیر با سیستم است.</p>
+              <a class="faq-link" href="#vpn">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="verification" data-keywords="App Attest Play Integrity app verified اصالت برنامه تأیید نصب">
+            <summary>اگر اصالت نصب تأیید نشد چه کنم؟</summary>
+            <div class="faq-answer">
+              <p>برای اتصال اینترنتی، ایزی‌کال اصالت نصب را بررسی می‌کند. اتصال اینترنت را بررسی کنید و از <a href="index.html#download">نسخهٔ رسمی</a> استفاده کنید. اگر خطا تکرار شد، مدل گوشی، نسخهٔ برنامه و متن خطا را بدون کد جفت‌سازی برای پشتیبانی بفرستید.</p>
+              <a class="faq-link" href="#verification">پیوند این پرسش</a>
+            </div>
+          </details>
+        </section>
         <section class="faq-list" id="calls" aria-labelledby="calls-title">
-          <h2 id="calls-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>تماس و سیم‌کارت</h2>
+          <h2 id="calls-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg></span>تماس و سیم‌کارت</h2>
           <details id="no-ring" data-keywords="incoming missed call alert no ring قفل زنگ نمیخوره تماس ورودی نیومد">
             <summary>تماس روی فرستنده زنگ می‌خورد اما گیرنده زنگ نمی‌زند. چه کنم؟</summary>
             <div class="faq-answer">
@@ -306,22 +406,18 @@
           </details>
         </section>
         <section class="faq-list" id="audio" aria-labelledby="audio-title">
-          <h2 id="audio-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>صدا و میکروفون</h2>
+          <h2 id="audio-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg></span>صدا و میکروفون</h2>
           <details id="audio-setup" data-keywords="audio setup call audio شیزوکو shizuku wireless debugging adb usb راه اندازی تنظیم صدا">
             <summary>انتقال صدای تماس را چطور راه بیندازم؟</summary>
             <div class="faq-answer">
-              <p>روی فرستندهٔ سازگار با اندروید ۱۳ یا جدیدتر، <strong>تنظیمات ← صدای تماس ← روش‌های راه‌اندازی صدا</strong> را باز کنید. یکی از روش‌های <strong>اشکال‌زدایی بی‌سیم، Shizuku یا USB</strong> را دنبال کنید. بعد از آماده‌شدن صدا، یک آزمایش شبیه‌سازی‌شده و یک تماس واقعی انجام دهید و مجوز میکروفون گیرنده را برای صدای دوطرفه بدهید. <a href="guide.html#audio">مراحل تصویری هر روش</a></p>
-              <figure class="faq-figure">
-                <img src="assets/guide/audio.webp" width="392" height="850" loading="lazy" decoding="async" alt="روش‌های راه‌اندازی صدای تماس روی فرستنده">
-                <figcaption>روش‌های راه‌اندازی صدای تماس روی فرستنده</figcaption>
-              </figure>
+              <p>روی فرستندهٔ سازگار با اندروید ۱۳ به بالا، «کنترل تماس» را روشن کنید و به <strong>صدا ← روش‌های راه‌اندازی</strong> بروید. از Shizuku، اشکال‌زدایی بی‌سیم یا USB استفاده کنید. در گیرنده مجوز میکروفون بدهید و <a href="#audio-test">تست صدا</a> را انجام دهید. <a href="guide.html#audio">راهنمای تصویری روش‌ها</a></p>
               <a class="faq-link" href="#audio-setup">پیوند این پرسش</a>
             </div>
           </details>
           <details id="silent" data-keywords="no audio silent can't hear صدای تماس نمیاد صدای طرف مقابل قطع بی صدا">
             <summary>تماس وصل است اما هیچ صدایی روی گیرنده نمی‌شنوم. چه کنم؟</summary>
             <div class="faq-answer">
-              <p>در فرستنده وضعیت زبانهٔ <strong>صدا</strong> را ببینید. در گیرنده خروجی صدا (گوشی، بلندگو یا هدفون) و بلندی صدای تماس را بررسی کنید. برای تشخیص، اول <a href="#audio-test">آزمایش صدای شبیه‌سازی‌شده</a> و بعد یک تماس واقعی انجام دهید. اگر نیاز دارید همان تماس را ادامه بدهید، <strong>استفاده از صدا روی این گوشی</strong> را در فرستنده بزنید.</p>
+              <p>در فرستنده وضعیت زبانهٔ <strong>صدا</strong> را ببینید. در گیرنده خروجی صدا (گوشی، بلندگو یا هدفون) و بلندی صدای تماس را بررسی کنید. برای تشخیص، <a href="#audio-test">تست صدای پژواک</a> را انجام دهید. اگر نیاز دارید همان تماس را ادامه بدهید، <strong>استفاده از صدا روی این گوشی</strong> را در فرستنده بزنید.</p>
               <a class="faq-link" href="#silent">پیوند این پرسش</a>
             </div>
           </details>
@@ -332,11 +428,19 @@
               <a class="faq-link" href="#microphone">پیوند این پرسش</a>
             </div>
           </details>
-          <details id="audio-test" data-keywords="test call audio loopback beep normal redirect automatic تست صدا بوق اکو">
-            <summary>تفاوت تست صدای شبیه‌سازی‌شده و تست تماس واقعی چیست؟</summary>
+          <details id="audio-test" data-keywords="Pezhvak calibration guided audio test پژواک کالیبراسیون تست صدای دوطرفه">
+            <summary>تست صدای پژواک چطور کار می‌کند؟</summary>
             <div class="faq-answer">
-              <p>در فرستنده <strong>صدا ← شروع آزمایش</strong> را بزنید. در تست شبیه‌سازی، روی گیرنده پاسخ دهید، بوق‌ها را گوش کنید و برای آزمون میکروفون حرف بزنید. این تست از خط سیم‌کارت استفاده نمی‌کند. برای تست واقعی، با گوشی سوم تماس بگیرید و بررسی کنید هر دو طرف چه می‌شنوند. اگر تست شبیه‌سازی موفق است ولی تماس واقعی مشکل دارد، نتیجهٔ تماس واقعی و پیشنهاد <strong>Normal</strong> یا <strong>Redirect</strong> را ملاک قرار دهید.</p>
+              <p>در نسخه‌های دارای پژواک، «صدا ← تست صدای پژواک» را باز کنید و «شروع تست پژواک» را بزنید. با گوشی سوم به سیم‌کارت فرستنده زنگ بزنید و روی گیرنده پاسخ دهید. تماس‌گیرنده دو رقم را جداگانه و به‌ترتیب به فارسی تکرار کند. همان دو رقم را روی صفحه‌کلید تماس در گیرنده وارد کنید. گفتار و رقم‌ها هر دو بررسی می‌شوند. تا اعلام نتیجه تماس را قطع نکنید. <a href="guide.html#pezhvak">مراحل کامل پژواک</a></p>
               <a class="faq-link" href="#audio-test">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="pezhvak-help" data-keywords="Pezhvak offline speech recognition two-way failed کالیبراسیون پژواک تشخیص گفتار آفلاین ناموفق">
+            <summary>چرا پژواک صدای دوطرفه را تأیید نمی‌کند؟</summary>
+            <div class="faq-answer">
+              <p>مجوز میکروفون و بی‌صدا نبودن گیرنده را بررسی کنید. در هر تلاش، تماس‌گیرنده باید دو رقم جدید را به فارسی تکرار کند و شما همان‌ها را به‌ترتیب وارد کنید. اگر برنامه درخواست به‌روزرسانی گیرنده را نشان داد، ابتدا گیرنده را به‌روز کنید.</p>
+              <p>اگر تشخیص گفتار آفلاین در دسترس نیست، فضای خالی فرستنده را بررسی کنید. اگر اندروید مسیر صدای تماس را در اختیار برنامه نمی‌گذارد، <a href="#report">گزارش فنی بفرستید</a>.</p>
+              <a class="faq-link" href="#pezhvak-help">پیوند این پرسش</a>
             </div>
           </details>
           <details id="wireless-debugging" data-keywords="wireless debugging adb pairing port connection port اشکال زدایی بی سیم وایرلس پورت شش رقمی">
@@ -363,14 +467,14 @@
           <details id="wifi-audio" data-keywords="LAN local network wifi wi fi وایفای وای‌فای تاخیر fallback bluetooth">
             <summary>چطور صدا از وای‌فای منتقل می‌شود و چرا به بلوتوث برمی‌گردد؟</summary>
             <div class="faq-answer">
-              <p>هر دو گوشی را به یک شبکهٔ وای‌فای وصل کنید یا گیرنده را به هات‌اسپات فرستنده وصل کنید. روی آیفون مجوز <strong>Local Network</strong> را بدهید. شبکهٔ مهمان ممکن است ارتباط دستگاه‌ها با هم را محدود کند. اگر مسیر محلی در دسترس نباشد، صدا می‌تواند به بلوتوث برگردد. فرمان تماس همچنان از بلوتوث عبور می‌کند. <a href="guide.html#audio">راهنمای مسیر صدا</a></p>
+              <p>هر دو گوشی را به یک شبکهٔ وای‌فای وصل کنید یا گیرنده را به هات‌اسپات فرستنده وصل کنید. روی آیفون مجوز <strong>Local Network</strong> را بدهید. شبکهٔ مهمان ممکن است ارتباط دستگاه‌ها با هم را محدود کند. اگر مسیر محلی در دسترس نباشد، صدا می‌تواند به بلوتوث برگردد. برای ارتباط از راه دور، <a href="#internet">مسیر اینترنتی</a> را بررسی کنید. <a href="guide.html#audio">راهنمای مسیر صدا</a></p>
               <a class="faq-link" href="#wifi-audio">پیوند این پرسش</a>
             </div>
           </details>
           <details id="audio-breakup" data-keywords="lag echo delay break-up Bluetooth قطع و وصل تاخیر اکو خش خش">
             <summary>صدا مکث دارد، اکو می‌شود یا وسط تماس قطع می‌شود. چه کنم؟</summary>
             <div class="faq-answer">
-              <p>گوشی‌ها را نزدیک هم بیاورید و یک‌بار بدون هدفون آزمایش کنید. اگر شبکهٔ محلی پایدار در دسترس دارید، <a href="#wifi-audio">مسیر وای‌فای</a> را امتحان کنید. اگر صدا برنگشت، روی فرستنده <strong>استفاده از صدا روی این گوشی</strong> را بزنید و تماس را همان‌جا ادامه دهید. برای مشکل تکرارشونده، نتیجهٔ تست شبیه‌سازی و تماس واقعی را همراه گزارش بفرستید.</p>
+              <p>گوشی‌ها را نزدیک هم بیاورید و یک‌بار بدون هدفون آزمایش کنید. اگر شبکهٔ محلی پایدار در دسترس دارید، <a href="#wifi-audio">مسیر وای‌فای</a> را امتحان کنید. اگر صدا برنگشت، روی فرستنده <strong>استفاده از صدا روی این گوشی</strong> را بزنید و تماس را همان‌جا ادامه دهید. برای مشکل تکرارشونده، نتیجهٔ تست پژواک و مسیر اتصال را همراه گزارش بفرستید.</p>
               <a class="faq-link" href="#audio-breakup">پیوند این پرسش</a>
             </div>
           </details>
@@ -390,7 +494,7 @@
           </details>
         </section>
         <section class="faq-list" id="messaging" aria-labelledby="messaging-title">
-          <h2 id="messaging-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg></span>پیامک و مخاطبان</h2>
+          <h2 id="messaging-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-message-text"/></svg></span>پیامک و مخاطبان</h2>
           <details id="receive-sms" data-keywords="sms text message missing receive نمیاد دریافت پیام اس ام اس">
             <summary>چرا پیامک اندروید در ایزی‌کال دیده نمی‌شود؟</summary>
             <div class="faq-answer">
@@ -403,6 +507,13 @@
             <div class="faq-answer">
               <p>در فرستنده <strong>ارسال پیامک (Send SMS)</strong> را فعال کنید. در گیرنده در <strong>پیام‌ها (Messages)</strong> یک گفت‌وگو را باز کنید یا دکمهٔ پیام جدید را بزنید و شماره یا مخاطب را انتخاب کنید. پیام از سیم‌کارت فرستنده ارسال می‌شود. در آیفون می‌توانید از دکمهٔ پیام در صفحهٔ <strong>Calls</strong> هم وارد پیام‌ها شوید.</p>
               <a class="faq-link" href="#send-sms">پیوند این پرسش</a>
+            </div>
+          </details>
+          <details id="scheduled-sms" data-keywords="schedule sms cancel delay زمان بندی پیامک لغو تأخیر">
+            <summary>چطور پیامک را زمان‌بندی یا لغو کنم؟</summary>
+            <div class="faq-answer">
+              <p>در نسخه‌های سازگار، «ارسال پیامک» را روی فرستنده فعال کنید. در گیرنده بعد از نوشتن متن، «زمان‌بندی پیامک» را بزنید. تا تأیید فرستنده صبر کنید. برای لغو یا بررسی، «پیامک‌های زمان‌بندی‌شده» را تازه کنید. فرستنده باید روشن و دارای آنتن باشد. اندروید ممکن است ارسال را به تعویق بیندازد. <a href="guide.html#sms">راهنمای پیامک</a></p>
+              <a class="faq-link" href="#scheduled-sms">پیوند این پرسش</a>
             </div>
           </details>
           <details id="send-fails" data-keywords="not sent failed sending not delivered retry ارسال نشد عدم تحویل پیامک نمیفرسته">
@@ -467,7 +578,7 @@
           </details>
         </section>
         <section class="faq-list" id="apple" aria-labelledby="apple-title">
-          <h2 id="apple-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg></span>قابلیت‌های آیفون و آیپد</h2>
+          <h2 id="apple-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-notch-display-phone"/></svg></span>قابلیت‌های آیفون و آیپد</h2>
           <details id="callkit" data-keywords="callkit phone recents system full screen تاریخچه آیفون لاک اسکرین">
             <summary>چرا تماس ایزی‌کال روی صفحهٔ تماس یا در Recents آیفون دیده می‌شود؟</summary>
             <div class="faq-answer">
@@ -534,7 +645,7 @@
           </details>
         </section>
         <section class="faq-list" id="network" aria-labelledby="network-title">
-          <h2 id="network-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg></span>اینترنت و ابزارهای گوشی</h2>
+          <h2 id="network-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg></span>هات‌اسپات و ابزارهای گوشی</h2>
           <details id="phone-tools" data-keywords="remote network control phone tools battery ringer bluetooth tethering wifi ابزار گوشی کنترل راه دور وای فای زنگ باتری">
             <summary>Phone Tools چیست و چه چیزهایی را روی فرستنده کنترل می‌کند؟</summary>
             <div class="faq-answer">
@@ -549,14 +660,14 @@
           <details id="enable-internet" data-keywords="enable internet hotspot mobile data share tethering دیتای موبایل هات اسپات اینترنت گوشی دوم">
             <summary>چطور اینترنت سیم‌کارت فرستنده را روی گوشی دوم استفاده کنم؟</summary>
             <div class="faq-answer">
-              <p>در <strong>اشتراک‌گذاری</strong> فرستنده، <strong>اجازهٔ کنترل شبکه از راه دور</strong> را روشن کنید و مطمئن شوید مؤلفهٔ موردنیاز فعال است. در گیرنده <strong>Phone Tools → Enable Internet</strong> را بزنید و سپس از تنظیمات وای‌فای گیرنده به هات‌اسپات فرستنده وصل شوید. مصرف اینترنت از بسته یا تعرفهٔ سیم‌کارت فرستنده محاسبه می‌شود. <a href="guide.html#sender">راهنمای تصویری</a></p>
+              <p>در <strong>اشتراک‌گذاری</strong> فرستنده، <strong>اینترنت</strong> را روشن کنید و در صورت درخواست، «راه‌اندازی کنترل‌های شبکه» را انجام دهید. در گیرنده <strong>Phone Tools → Enable Internet</strong> را بزنید و سپس از تنظیمات وای‌فای گیرنده به هات‌اسپات فرستنده وصل شوید. مصرف اینترنت از بسته یا تعرفهٔ سیم‌کارت فرستنده محاسبه می‌شود. <a href="guide.html#sender">راهنمای تصویری</a></p>
               <a class="faq-link" href="#enable-internet">پیوند این پرسش</a>
             </div>
           </details>
           <details id="network-unavailable" data-keywords="unavailable network controls hotspot data tethering هات اسپات روشن نمیشه اینترنت وصل نیست">
             <summary>چرا هات‌اسپات یا Enable Internet در دسترس نیست یا روی انتظار می‌ماند؟</summary>
             <div class="faq-answer">
-              <p>فعال‌بودن بلوتوث، به‌روز بودن هر دو برنامه و گزینهٔ <strong>اجازهٔ کنترل شبکه از راه دور</strong> را بررسی کنید. بعضی فرمان‌های شبکه به مؤلفه‌ای نیاز دارند که در فرستنده با راه‌اندازی صدا نصب و اجرا می‌شود. اگر نتیجه تأیید نشد، قبل از تلاش دوباره وضعیت واقعی را روی فرستنده ببینید. در صورت ناسازگاری، هات‌اسپات را مستقیم از تنظیمات اندروید روشن کنید.</p>
+              <p>فعال‌بودن بلوتوث، به‌روز بودن هر دو برنامه و گزینهٔ <strong>اینترنت</strong> را بررسی کنید. بعضی فرمان‌ها به «راه‌اندازی کنترل‌های شبکه» روی فرستنده نیاز دارند. اگر نتیجه تأیید نشد، قبل از تلاش دوباره وضعیت واقعی را روی فرستنده ببینید. در صورت ناسازگاری، هات‌اسپات را مستقیم از تنظیمات اندروید روشن کنید.</p>
               <a class="faq-link" href="#network-unavailable">پیوند این پرسش</a>
             </div>
           </details>
@@ -570,7 +681,7 @@
           <details id="find-phone" data-keywords="find my phone ringer locate alarm پیدا کردن گوشی آلارم زنگ">
             <summary>چرا Find phone صدا پخش نمی‌کند؟</summary>
             <div class="faq-answer">
-              <p>ابتدا اتصال بلوتوث را آزمایش کنید. بلندی صدای زنگ هشدار و <strong>مزاحم نشوید</strong> را روی فرستنده بررسی کنید. گزینهٔ <strong>Find phone</strong> برای به صدا درآوردن فرستندهٔ متصل است. اگر گوشی خارج از برد یا خاموش است، روی این دکمه برای یافتن آن حساب نکنید.</p>
+              <p>ابتدا اتصال دو گوشی و مجوز «ابزارهای گوشی» را بررسی کنید. بلندی صدای زنگ هشدار و <strong>مزاحم نشوید</strong> را روی فرستنده بررسی کنید. گزینهٔ <strong>Find phone</strong> برای به صدا درآوردن فرستندهٔ متصل است. اگر گوشی قطع یا خاموش است، روی این دکمه برای یافتن آن حساب نکنید.</p>
               <a class="faq-link" href="#find-phone">پیوند این پرسش</a>
             </div>
           </details>
@@ -583,7 +694,7 @@
           </details>
         </section>
         <section class="faq-list" id="privacy" aria-labelledby="privacy-title">
-          <h2 id="privacy-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg></span>حریم خصوصی و پشتیبانی</h2>
+          <h2 id="privacy-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-shield-check"/></svg></span>حریم خصوصی و پشتیبانی</h2>
           <details id="encryption" data-keywords="privacy encryption AES-256-GCM end to end security امنیت رمزنگاری سرور">
             <summary>تماس، پیامک و مخاطبان چطور محافظت می‌شوند؟</summary>
             <div class="faq-answer">
@@ -594,12 +705,8 @@
           <details id="server-use" data-keywords="server cloud pushkit apns diagnostics report logs سرور پوش کیت اعلان گزارش لاگ">
             <summary>ایزی‌کال برای چه کارهایی از سرور استفاده می‌کند؟</summary>
             <div class="faq-answer">
-              <ol>
-                <li>برای برقراری ارتباط رمزگذاری‌شدهٔ اینترنتی بین گوشی‌های جفت‌شده در صورت قطع بلوتوث. بعضی شبکه‌ها اجازهٔ اتصال مستقیم نمی‌دهند.</li>
-                <li>برای اینکه وقتی اتصال بلوتوث برقرار نیست، <bdi dir="ltr" lang="en">PushKit</bdi> اپل بتواند آیفونِ جفت‌شده را هنگام تماس ورودی بیدار کند.</li>
-                <li>برای دریافت گزارش فنی با تأیید شما. در نسخه‌های جدید، هر نصب می‌تواند در هر ۲۴ ساعت یک گزارش موفق ارسال کند. تست محلی محدودیتی ندارد. گزارش‌ها شامل جزئیات فنی مثل مدل گوشی، نسخهٔ سیستم‌عامل و وضعیت اتصال هستند.</li>
-              </ol>
-              <p>صدای تماس، محتوای پیامک و مخاطبان از مسیر مستقیم بین گوشی‌های جفت‌شده منتقل می‌شوند.</p>
+              <p>سرورها به برقراری اتصال اینترنتی و تشخیص آدرس شبکه کمک می‌کنند و می‌توانند آدرس IP و زمان تلاش را ببینند. اگر TURN فعال باشد، بسته‌های رمزگذاری‌شده را هم عبور می‌دهند. برای تماس ورودی، سرور می‌تواند از طریق PushKit آیفون را بیدار کند.</p>
+              <p>در نسخه‌های جدید، اصالت نصب بررسی می‌شود و فرستنده می‌تواند نوع مسیر تماس اینترنتی را برای سنجش ظرفیت به‌صورت خودکار گزارش کند. این آمار شامل شماره، صدا، متن پیام یا مخاطبان نیست. گزارش فنی اتصال را جداگانه با انتخاب خودتان می‌فرستید. <a href="privacy.html">جزئیات حریم خصوصی (انگلیسی)</a></p>
               <a class="faq-link" href="#server-use">پیوند این پرسش</a>
             </div>
           </details>
@@ -641,7 +748,7 @@
           <details id="report" data-keywords="report log bug support telegram github share last call audio report connection report گزارش خطا پشتیبانی گزارش اتصال">
             <summary>برای گزارش باگ یا مشکل صدا چه چیزهایی بفرستم؟</summary>
             <div class="faq-answer">
-              <p>مدل هر دو گوشی، نسخهٔ سیستم‌عامل و برنامه‌ها، مراحل بازتولید، متن خطا و نتیجهٔ <strong>آزمایش اتصال</strong> را بنویسید. برای صدا، بگویید کدام طرف صدا را می‌شنود و تست شبیه‌سازی یا تماس واقعی چه نتیجه‌ای داشته است. در فرستندهٔ اندروید، <strong>Connection → Send connection report</strong> را بزنید. در آیفون می‌توانید <strong>Settings → Share Last Call Audio Report</strong> را بررسی کنید. هر شماره، نام، متن پیام، رمز و QR را پیش از ارسال حذف کنید. <a href="https://github.com/ehsatn/EZcall/issues">گزارش در GitHub</a></p>
+              <p>مدل هر دو گوشی، نسخهٔ سیستم‌عامل و برنامه‌ها، مراحل بازتولید، متن خطا و نتیجهٔ <strong>آزمایش اتصال</strong> را بنویسید. برای صدا، بگویید کدام طرف صدا را می‌شنود و تست پژواک چه نتیجه‌ای داشته است. در فرستندهٔ اندروید، <strong>Settings → Send connection report</strong> را بزنید. در آیفون می‌توانید <strong>Settings → Share Last Call Audio Report</strong> را بررسی کنید. هر شماره، نام، متن پیام، رمز و QR را پیش از ارسال حذف کنید. <a href="https://github.com/ehsatn/EZcall/issues">گزارش در GitHub</a></p>
               <a class="faq-link" href="#report">پیوند این پرسش</a>
             </div>
           </details>

@@ -4,11 +4,11 @@
 <head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1" name="viewport"/>
-<meta content="Use an Android SIM for calls, SMS and contacts on a nearby iPhone or second Android over encrypted Bluetooth." name="description"/>
+<meta content="Make calls and send texts from your Android SIM on an iPhone or second Android. Learn how to pair over Bluetooth, reconnect online and test call audio." name="description"/>
 <meta content="#0b1b5e" name="theme-color"/>
 <meta content="website" property="og:type"/>
 <meta content="ezcall | Android calls and SMS on a second phone" property="og:title"/>
-<meta content="Use an Android SIM for calls, SMS and contacts on a nearby iPhone or second Android over encrypted Bluetooth." property="og:description"/>
+<meta content="Make calls and send texts from your Android SIM on an iPhone or second Android. Learn how to pair over Bluetooth, reconnect online and test call audio." property="og:description"/>
 <meta content="https://ehsatn.github.io/EZcall/en.html" property="og:url"/>
 <meta content="https://ehsatn.github.io/EZcall/assets/ezcall-app-icon.png?v=vector" property="og:image"/>
 <link href="https://ehsatn.github.io/EZcall/" hreflang="fa" rel="alternate"/>
@@ -17,11 +17,233 @@
 <title>ezcall | Android calls and SMS on a second phone</title>
 <link href="assets/ezcall-app-icon.svg" rel="icon" sizes="any" type="image/svg+xml"/>
 <link href="assets/ezcall-app-icon.png?v=vector" rel="apple-touch-icon"/>
-<link href="site.css?v=20261213.2" rel="stylesheet"/>
+<link href="site.css?v=20261215" rel="stylesheet"/>
 <script src="landing.js?v=20261213" defer></script>
   <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body class="landing" id="top">
+  <!-- Inline symbols from assets/guide-art.svg for offline previews. Outline icons from IconMCP. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="art-wifi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M2.05 5.75 A9 9 0 0 1 13.95 5.75"/>
+      <path d="M3.53 8.5 A6 6 0 0 1 12.47 8.5"/>
+      <path d="M5.56 10.75 A3 3 0 0 1 10.44 10.75"/>
+      <circle cx="8" cy="12.5" r="0.825" fill="currentColor" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="art-cable" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <rect x="2" y="3.5" width="3.5" height="3.5" rx="1"/>
+      <line x1="3.75" y1="1.75" x2="3.75" y2="3.5"/>
+      <path d="M3.75 7 V10.75 A2.125 2.125 0 0 0 8 10.75 V5.25 A2.125 2.125 0 0 1 12.25 5.25 V9"/>
+      <rect x="10.5" y="9" width="3.5" height="3.5" rx="1"/>
+      <line x1="12.25" y1="12.5" x2="12.25" y2="14.25"/>
+    </g>
+  </symbol>
+  <symbol id="art-arrow-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="2.75" y1="8" x2="13.25" y2="8"/>
+      <path d="M8.5 3.25 L13.25 8 L8.5 12.75"/>
+    </g>
+  </symbol>
+  <symbol id="art-arrow-up-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="3.5" y1="12.5" x2="12.5" y2="3.5"/>
+    <path d="M6 3.5 L12.5 3.5 L12.5 10"/>
+  </symbol>
+  <symbol id="art-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="8" y1="2.25" x2="8" y2="9.25"/>
+      <path d="M4.75 6 L8 9.25 L11.25 6"/>
+      <path d="M2.5 10.5 L2.5 12 C2.5 12.828 3.172 13.5 4 13.5 L12 13.5 C12.828 13.5 13.5 12.828 13.5 12 L13.5 10.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-message-text" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M4.25 3 L11.75 3 C12.855 3 13.75 3.895 13.75 5 L13.75 9.25 C13.75 10.355 12.855 11.25 11.75 11.25 L7.25 11.25 L4.25 13.75 L4.25 11.25 L3.25 11.25 C2.698 11.25 2.25 10.802 2.25 10.25 L2.25 5 C2.25 3.895 3.145 3 4.25 3 Z"/>
+      <line x1="5.25" y1="5.75" x2="10.75" y2="5.75"/>
+      <line x1="5.25" y1="8.5" x2="8.75" y2="8.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-notch-display-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <rect x="4" y="1.75" width="8" height="12.5" rx="2"/>
+      <path d="M6 1.75 H10 V3 H6 Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>
+      <line x1="7" y1="11.75" x2="9" y2="11.75"/>
+    </g>
+  </symbol>
+  <symbol id="art-code" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M5.25 4 L1.75 8 L5.25 12"/>
+      <path d="M10.75 4 L14.25 8 L10.75 12"/>
+      <line x1="9.25" y1="2.75" x2="6.75" y2="13.25"/>
+    </g>
+  </symbol>
+  <symbol id="art-heart" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M8 13.25 C5.5 11.75 2 9.25 2 5.75 C2 3.9 3.4 2.5 5.15 2.5 C6.45 2.5 7.45 3.25 8 4.35 C8.55 3.25 9.55 2.5 10.85 2.5 C12.6 2.5 14 3.9 14 5.75 C14 9.25 10.5 11.75 8 13.25 Z"/>
+    </g>
+  </symbol>
+  <symbol id="art-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>
+      <line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>
+    </g>
+  </symbol>
+  <symbol id="art-chevron-right" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M5.875 3.75 L10.125 8 L5.875 12.25"/>
+    </g>
+  </symbol>
+  <symbol id="art-copy" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="5.25" y="5.25" width="8.5" height="8.5" rx="2"/>
+    <path d="M3.5 10.75 L2.875 10.75 C2.53 10.75 2.25 10.47 2.25 10.125 L2.25 4.25 C2.25 3.145 3.145 2.25 4.25 2.25 L10.125 2.25 C10.47 2.25 10.75 2.53 10.75 2.875 L10.75 3.5"/>
+  </symbol>
+  <symbol id="art-share" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="5.77" y1="7.14" x2="10.23" y2="4.61"/>
+    <line x1="5.77" y1="8.86" x2="10.23" y2="11.39"/>
+    <circle cx="11.75" cy="3.75" r="1.75"/>
+    <circle cx="4.25" cy="8" r="1.75"/>
+    <circle cx="11.75" cy="12.25" r="1.75"/>
+  </symbol>
+  <symbol id="art-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8.454 3.234 L9.646 5.819 C9.719 5.977 9.869 6.085 10.041 6.106 L12.868 6.441 C13.291 6.491 13.461 7.015 13.148 7.305 L11.059 9.237 C10.931 9.355 10.874 9.531 10.908 9.702 L11.462 12.493 C11.546 12.912 11.1 13.235 10.728 13.027 L8.244 11.637 C8.092 11.552 7.908 11.552 7.756 11.637 L5.272 13.027 C4.9 13.235 4.454 12.912 4.538 12.493 L5.092 9.702 C5.126 9.531 5.069 9.355 4.941 9.237 L2.852 7.305 C2.539 7.015 2.709 6.491 3.132 6.441 L5.959 6.106 C6.131 6.085 6.281 5.977 6.354 5.819 L7.546 3.234 C7.725 2.847 8.275 2.847 8.454 3.234 Z"/>
+  </symbol>
+  <symbol id="art-wallet" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="12" height="9.5" rx="2"/>
+    <path d="M4 4 L10.5 2.25 C11.2 2.05 11.75 2.5 11.75 3.25 V4"/>
+    <circle cx="11" cy="8.75" r="0.825" fill="currentColor" stroke="none"/>
+  </symbol>
+  <symbol id="art-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.75 8.5 L6.25 12 L13.25 4.5"/>
+  </symbol>
+  <symbol id="art-bell" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.75 10.75 V6.5 A4.25 4.25 0 0 1 12.25 6.5 V10.75 L13.25 11.75 H2.75 Z"/>
+    <line x1="6.5" y1="13.75" x2="9.5" y2="13.75"/>
+  </symbol>
+  <symbol id="art-terminal" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/>
+    <path d="M4.5 6 L6.5 8 L4.5 10"/>
+    <line x1="8" y1="10" x2="11" y2="10"/>
+  </symbol>
+  <symbol id="art-mark-android" viewBox="0 0 152 89">
+    <clipPath id="art-mark-android-clip"><path fill="#fff" d="M.459.555h151v88h-151z"/></clipPath>
+    <g clip-path="url(#art-mark-android-clip)">
+      <path fill="#34A853" d="M151.025 85.224q-.071-.464-.147-.92a75.665 75.665 0 0 0-7.546-22.597 76.5 76.5 0 0 0-5.511-8.995 76 76 0 0 0-8.322-9.808 76.034 76.034 0 0 0-13.398-10.626q.042-.074.085-.148 2.286-3.948 4.572-7.897l4.47-7.712a3946 3946 0 0 0 3.208-5.54q.38-.658.604-1.355a6.97 6.97 0 0 0-.652-5.702 6.9 6.9 0 0 0-2.406-2.398 7 7 0 0 0-2.954-.95 7 7 0 0 0-2.376.206 6.93 6.93 0 0 0-4.22 3.227q-1.606 2.77-3.208 5.54l-4.47 7.712c-1.523 2.634-3.05 5.263-4.573 7.897q-.25.43-.5.865c-.232-.092-.46-.184-.692-.272-8.398-3.205-17.511-4.958-27.036-4.958q-.39-.001-.78.004A75.7 75.7 0 0 0 50.977 25q-1.317.46-2.608.968-.234-.404-.467-.806-2.286-3.95-4.573-7.897l-4.47-7.713a4385 4385 0 0 1-3.208-5.54A6.93 6.93 0 0 0 29.055.58a6.9 6.9 0 0 0-2.954.95 6.92 6.92 0 0 0-3.157 4.185 6.96 6.96 0 0 0 .703 5.27l3.208 5.54 4.47 7.713c1.523 2.634 3.05 5.263 4.573 7.897.01.022.025.044.036.066a76.3 76.3 0 0 0-13.527 10.711 76.5 76.5 0 0 0-8.322 9.808 75.4 75.4 0 0 0-5.51 8.995 75.7 75.7 0 0 0-7.546 22.597 76.038 76.038 0 0 0-.581 4.247h151a77 77 0 0 0-.434-3.327z"/>
+      <path fill="#202124" d="M115.225 67.663c3.022-2.012 3.461-6.668.981-10.4-2.48-3.73-6.939-5.123-9.96-3.11-3.021 2.012-3.46 6.668-.98 10.4 2.479 3.73 6.938 5.123 9.959 3.11M46.762 64.564c2.48-3.73 2.04-8.387-.98-10.4-3.022-2.012-7.481-.619-9.96 3.112s-2.041 8.387.98 10.4 7.48.62 9.96-3.112"/>
+    </g>
+  </symbol>
+  <symbol id="art-mark-apple" viewBox="0 12 17 20" fill="currentColor">
+    <path d="m15.5752 19.0792a4.2055 4.2055 0 0 0 -2.01 3.5376 4.0931 4.0931 0 0 0 2.4908 3.7542 9.7779 9.7779 0 0 1 -1.2755 2.6351c-.7941 1.1431-1.6244 2.2862-2.8878 2.2862s-1.5883-.734-3.0443-.734c-1.42 0-1.9252.7581-3.08.7581s-1.9611-1.0589-2.8876-2.3584a11.3987 11.3987 0 0 1 -1.9373-6.1487c0-3.61 2.3464-5.523 4.6566-5.523 1.2274 0 2.25.8062 3.02.8062.734 0 1.8771-.8543 3.2729-.8543a4.3778 4.3778 0 0 1 3.6822 1.841zm-6.8586-2.0456a1.3865 1.3865 0 0 1 -.2527-.024 1.6557 1.6557 0 0 1 -.0361-.337 4.0341 4.0341 0 0 1 1.0228-2.5148 4.1571 4.1571 0 0 1 2.7314-1.4078 1.7815 1.7815 0 0 1 .0361.373 4.1487 4.1487 0 0 1 -.9867 2.587 3.6039 3.6039 0 0 1 -2.5148 1.3236z"/>
+  </symbol>
+  <symbol id="art-mark-github" viewBox="0 0 24 24" fill="currentColor">
+    <path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/>
+  </symbol>
+  <symbol id="art-android-frame" viewBox="0 0 166 250">
+    <rect x="7" y="6" width="151" height="241" rx="25" fill="#253758" opacity=".2"/>
+    <rect x="2" y="1" width="154" height="243" rx="25" fill="#1f2c46"/>
+    <rect x="3" y="2" width="152" height="241" rx="24" fill="none" stroke="#566583"/>
+    <rect x="8" y="7" width="142" height="231" rx="19" fill="#f8faff"/>
+    <circle cx="79" cy="16" r="3" fill="#1c2b48"/>
+    <rect x="64" y="230" width="30" height="2.5" rx="1.25" fill="#8a98b5"/>
+    <text x="19" y="21" font-size="8" font-weight="700" fill="#2b3955">9:41</text>
+    <use href="#art-wifi" x="124" y="11" width="12" height="12" color="#2b3955"/>
+  </symbol>
+  <symbol id="art-wireless-screen" viewBox="0 0 360 264">
+    <ellipse cx="155" cy="241" rx="138" ry="16" fill="#cbdbfc" opacity=".67"/>
+    <use href="#art-android-frame" x="14" y="6" width="166" height="250"/>
+    <g fill="#213255">
+      <use href="#art-wifi" x="34" y="44" width="24" height="24" color="#315ed1"/>
+      <text x="35" y="88" font-size="12" font-weight="800">Wireless debugging</text>
+      <rect x="31" y="101" width="124" height="32" rx="8" fill="#e9effd"/>
+      <text x="41" y="120" font-size="10" font-weight="650">Use wireless</text>
+      <rect x="119" y="110" width="26" height="14" rx="7" fill="#315fd6"/>
+      <circle cx="138" cy="117" r="4.5" fill="#fff"/>
+      <rect x="31" y="144" width="124" height="52" rx="9" fill="#dce8ff" stroke="#5b83ec"/>
+      <text x="41" y="165" font-size="10.5" font-weight="750">Pair device with</text>
+      <text x="41" y="180" font-size="10.5" font-weight="750">pairing code</text>
+      <use href="#art-chevron-right" x="132" y="162" width="14" height="14" color="#254da8"/>
+      <text x="42" y="217" font-size="9" fill="#52678f">Paired devices</text>
+
+      <path d="M155 170h10q7 0 7-9v-51q0-9 8-9h9" fill="none" stroke="#416ed1" stroke-width="2" stroke-dasharray="3 4"/>
+      <rect x="187" y="45" width="160" height="104" rx="15" fill="#395891" opacity=".14"/>
+      <rect x="183" y="40" width="160" height="104" rx="15" fill="#fff" stroke="#bacdf6"/>
+      <text x="196" y="64" font-size="11" font-weight="750">Wi-Fi pairing code</text>
+      <rect x="195" y="74" width="136" height="34" rx="8" fill="#edf3ff"/>
+      <text x="263" y="98" text-anchor="middle" font-size="19" letter-spacing="3" font-weight="800" fill="#214fb6">123456</text>
+      <text x="196" y="128" font-size="10" fill="#52678f">Pairing port: 37811</text>
+
+      <rect x="191" y="165" width="150" height="70" rx="14" fill="#233f7d" opacity=".16"/>
+      <rect x="186" y="160" width="150" height="70" rx="14" fill="#244dba"/>
+      <use href="#art-bell" x="198" y="173" width="17" height="17" color="#dce7ff"/>
+      <text x="221" y="186" font-size="11" font-weight="750" fill="#fff">ezcall notification</text>
+      <rect x="198" y="196" width="76" height="23" rx="7" fill="#eaf0ff"/>
+      <text x="236" y="211" text-anchor="middle" font-size="10" font-weight="750" fill="#203f8d">Enter code</text>
+    </g>
+  </symbol>
+  <symbol id="art-shizuku-screen" viewBox="0 0 360 264">
+    <ellipse cx="155" cy="241" rx="138" ry="16" fill="#c2e5d9" opacity=".7"/>
+    <use href="#art-android-frame" x="14" y="6" width="166" height="250"/>
+    <g fill="#213255">
+      <rect x="34" y="43" width="31" height="31" rx="10" fill="#dcf1eb"/>
+      <text x="73" y="64" font-size="15" font-weight="800">Shizuku</text>
+      <rect x="31" y="85" width="124" height="94" rx="10" fill="#e3f3ee" stroke="#bee0d4"/>
+      <text x="41" y="108" font-size="11" font-weight="750">Start via wireless</text>
+      <text x="41" y="123" font-size="11" font-weight="750">debugging</text>
+      <rect x="40" y="138" width="55" height="27" rx="7" fill="#fff"/>
+      <text x="67.5" y="155" text-anchor="middle" font-size="10" font-weight="700" fill="#1a6253">Pairing</text>
+      <rect x="101" y="138" width="46" height="27" rx="7" fill="#1b715c"/>
+      <text x="124" y="155" text-anchor="middle" font-size="10" font-weight="800" fill="#fff">Start</text>
+      <use href="#art-check" x="35" y="194" width="14" height="14" color="#1b715c"/>
+      <text x="53" y="205" font-size="10" font-weight="650" fill="#1a6253">Shizuku is running</text>
+
+      <path d="M146 152h16q7 0 7-9V91q0-9 8-9h10" fill="none" stroke="#378e78" stroke-width="2" stroke-dasharray="3 4"/>
+      <rect x="184" y="56" width="160" height="66" rx="14" fill="#254840" opacity=".13"/>
+      <rect x="180" y="51" width="160" height="66" rx="14" fill="#fff" stroke="#a5cebf"/>
+      <text x="193" y="74" font-size="10" fill="#425e64">ezcall · Call audio</text>
+      <rect x="192" y="81" width="136" height="25" rx="7" fill="#e0f2eb"/>
+      <text x="201" y="97" font-size="11" font-weight="750" fill="#1c604f">Set up with Shizuku</text>
+
+      <rect x="189" y="135" width="155" height="95" rx="14" fill="#214d42" opacity=".17"/>
+      <rect x="184" y="130" width="155" height="95" rx="14" fill="#205c50"/>
+      <text x="197" y="154" font-size="12" font-weight="750" fill="#fff">Allow ezcall to use</text>
+      <text x="197" y="170" font-size="12" font-weight="750" fill="#fff">Shizuku?</text>
+      <rect x="197" y="181" width="69" height="31" rx="8" fill="#e5f6f0"/>
+      <use href="#art-check" x="204" y="189" width="14" height="14" color="#1b715c"/>
+      <text x="223" y="201" font-size="10" font-weight="750" fill="#185c4c">Allow</text>
+    </g>
+  </symbol>
+  <symbol id="art-usb-screen" viewBox="0 0 360 264">
+    <ellipse cx="156" cy="241" rx="139" ry="16" fill="#d3dbef" opacity=".73"/>
+    <use href="#art-android-frame" x="14" y="6" width="166" height="250"/>
+    <g fill="#213255">
+      <use href="#art-cable" x="34" y="44" width="24" height="24" color="#334d90"/>
+      <text x="35" y="88" font-size="12" font-weight="800">Developer options</text>
+      <rect x="31" y="101" width="124" height="32" rx="8" fill="#e6ecfa"/>
+      <text x="41" y="120" font-size="10" font-weight="650">USB debugging</text>
+      <rect x="119" y="110" width="26" height="14" rx="7" fill="#435f9f"/>
+      <circle cx="138" cy="117" r="4.5" fill="#fff"/>
+      <rect x="31" y="144" width="124" height="79" rx="10" fill="#fff" stroke="#a8bce9"/>
+      <text x="41" y="164" font-size="11" font-weight="750">Allow USB</text>
+      <text x="41" y="180" font-size="11" font-weight="750">debugging?</text>
+      <text x="41" y="204" font-size="9" fill="#526385">Cancel</text>
+      <rect x="98" y="188" width="47" height="25" rx="7" fill="#e4ecff"/>
+      <text x="121.5" y="204" text-anchor="middle" font-size="10" font-weight="800" fill="#244687">Allow</text>
+
+      <path d="M155 195h13q9 0 9-10v-49q0-9 8-9h9" fill="none" stroke="#526ea6" stroke-width="2" stroke-dasharray="3 4"/>
+      <rect x="189" y="58" width="157" height="143" rx="15" fill="#2a3e69" opacity=".16"/>
+      <rect x="184" y="52" width="157" height="143" rx="15" fill="#fff" stroke="#bac9e8"/>
+      <text x="197" y="75" font-size="10" fill="#526385">ezcall · Call audio</text>
+      <text x="197" y="93" font-size="13" font-weight="800">Set up with USB</text>
+      <rect x="196" y="105" width="133" height="42" rx="8" fill="#263554"/>
+      <use href="#art-terminal" x="205" y="117" width="18" height="18" color="#d4e1ff"/>
+      <text x="229" y="131" fill="#e6edff" font-size="11">adb …</text>
+      <rect x="196" y="154" width="133" height="29" rx="7" fill="#e8efff"/>
+      <use href="#art-copy" x="204" y="161" width="15" height="15" color="#244789"/>
+      <text x="225" y="172" fill="#244789" font-size="11" font-weight="750">Copy command</text>
+    </g>
+  </symbol>
+  </svg>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
     <div class="header wrap">
@@ -29,7 +251,7 @@
         <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>EZcall</span>
       </a>
       <button class="menu-toggle" type="button" aria-label="Main menu" aria-controls="site-nav" aria-expanded="false" hidden>
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="#art-close"/></svg>
       </button>
       <nav id="site-nav" aria-label="Main menu">
         <a href="#features">Features</a>
@@ -40,7 +262,7 @@
       </nav>
       <div class="header-actions">
         <a class="header-action" lang="fa" hreflang="fa" href="index.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>فارسی</a>
-        <a class="header-action header-download" href="#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Download</a>
+        <a class="header-action header-download" href="#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>Download</a>
       </div>
     </div>
   </header>
@@ -51,8 +273,8 @@
 <h1 id="title">Your Android calls and texts <span>on a second phone</span></h1>
 <p class="hero-description">Use your Android SIM on an iPhone or second Android phone to make and answer calls. Send and receive SMS there too.</p>
 <div class="actions">
-<a class="button primary" href="#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Download</a>
-<a class="button secondary" href="#how"><svg class="icon forward-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>Pair your phones</a>
+<a class="button primary" href="#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>Download</a>
+<a class="button secondary" href="#how"><svg class="icon forward-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-right"/></svg>Pair your phones</a>
 </div>
 </div>
 <img class="hero-art" src="assets/ezcall-landing-phones.webp" width="1024" height="1024" alt="" fetchpriority="high">
@@ -72,8 +294,7 @@
 <article class="feature-card feature-message">
 <div>
 <h3>Text messages</h3>
-<p>Read <strong>incoming SMS</strong> in ezcall on your second phone and sync up to 5,000 messages with current versions.</p>
-<p>For <strong>outgoing SMS</strong>, enable Send SMS on the Sender to reply or write a new message using its SIM.</p>
+<p>Sync up to 5,000 recent texts. Enable Send SMS on Sender to reply using your SIM. In supported versions you can also <a href="guide-en.html#sms">schedule a message</a>.</p>
 </div>
 <img alt="" height="500" loading="lazy" src="assets/ezcall-feature-message.webp" width="500"/>
 </article>
@@ -86,16 +307,15 @@
 </article>
 <article class="feature-card feature-internet">
 <div>
-<h3>Mobile data and hotspot</h3>
-<p>From your second phone, turn the Android Sender’s mobile data and hotspot on or off together. Enable Allow Remote Network Control on the Sender and start the <a href="#audio-guides">call audio component</a>.</p>
+<h3>Hotspot and Phone Tools</h3>
+<p>Enable Internet under Sharing on Sender. Turn on its hotspot from the receiver, then join it over Wi-Fi. With Phone Tools enabled, you can also <a href="guide-en.html#sender">ring a misplaced Sender</a>.</p>
 </div>
 <img alt="" height="500" loading="lazy" src="assets/ezcall-feature-internet.webp" width="500"/>
 </article>
 <article class="feature-card feature-privacy">
   <div>
-    <h3>A direct, encrypted connection</h3>
-    <p>After Bluetooth pairing, compatible versions can try to reconnect over an encrypted internet connection. Both phones must be online and some networks block direct connections. Call audio can travel directly to your second phone over the same Wi-Fi network or the Sender’s hotspot without using internet data.</p>
-    <p>The EZcall server wakes a paired iPhone for incoming calls via Apple PushKit and receives technical connection reports you choose to send. <a href="faq-en.html#server-use">How EZcall uses its server</a></p>
+    <h3>Privacy</h3>
+    <p>Choose whether to share caller ID, texts and contacts on Sender. Your phones encrypt data over the internet too. <a href="faq-en.html#server-use">What can the servers see?</a></p>
   </div>
   <img src="assets/ezcall-feature-privacy.webp" width="500" height="500" alt="" loading="lazy">
 </article>
@@ -104,7 +324,7 @@
 <section aria-labelledby="how-title" class="how wrap" id="how">
 <header class="how-heading">
   <h2 id="how-title">Pair your phones</h2>
-  <a class="how-guide" href="guide-en.html">See the illustrated setup guide<svg class="icon forward-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg></a>
+  <a class="how-guide" href="guide-en.html">See the illustrated setup guide<svg class="icon forward-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-right"/></svg></a>
 </header>
 <ol class="steps" role="list">
 <li>
@@ -113,33 +333,45 @@
 </li>
 <li>
 <img class="step-art" src="assets/ezcall-setup-pair.webp" width="900" height="600" alt="" loading="lazy">
-<div><h3>Scan the pairing QR</h3><p>Enable Bluetooth on both phones. Tap <b>Show QR code</b> on the Sender, then tap <b>Scan QR code</b> on the receiving phone. Keep both apps open.</p></div>
+<div><h3>Scan the pairing QR</h3><p>Turn on Bluetooth on both phones. In Sender, choose Connection → Add receiving device. Tap Scan QR code in the receiving app. Keep both apps open until paired.</p></div>
 </li>
 <li>
 <img class="step-art" src="assets/ezcall-setup-test.webp" width="900" height="600" alt="" loading="lazy">
-<div><h3>Test the connection</h3><p>Tap <b>Test connection</b> on the receiver. Choose which call, SMS and contact features to share on the Sender and grant their individual permissions.</p></div>
+<div><h3>Test the connection</h3><p>In Sender’s Connection screen, tap Test beside the receiver. Grant the permissions you need in Sharing, then send a test text to the SIM from another line.</p></div>
 </li>
 </ol>
-<section class="audio-guides" id="audio-guides" aria-labelledby="audio-guides-title">
+<section class="remote-link" aria-labelledby="remote-title">
+          <div>
+            <h2 id="remote-title">When your phones are apart</h2>
+            <p>Pair nearby over Bluetooth once. When both phones are online, compatible versions can carry calls and texts over the internet. The SIM still needs service on Sender.</p>
+            <p>If your version shows Internet connection in Settings, you can see the current route and choose which connection to try first next time.</p>
+            <div class="actions">
+              <a class="button primary" href="guide-en.html#internet">Internet setup</a>
+              <a class="button secondary" href="faq-en.html#internet">Troubleshoot</a>
+            </div>
+          </div>
+          <img src="assets/guide/internet-route.png" width="1080" height="2340" loading="lazy" alt="Direct WebRTC route and round-trip time in Sender settings">
+        </section>
+        <section class="audio-guides" id="audio-guides" aria-labelledby="audio-guides-title">
   <div class="guide-intro">
     <h3 id="audio-guides-title">Set up call audio</h3>
-    <p>Choose a setup method on the Sender. Call audio uses the same Wi-Fi network or the Sender’s hotspot without using internet data, and falls back to Bluetooth.</p>
+    <p>Choose a setup method on a compatible Android 13+ Sender. Allow microphone access to speak from the receiver. Then <a href="guide-en.html#pezhvak">test both directions</a>.</p>
   </div>
   <div class="guide-cards">
     <a class="guide-card guide-card-shizuku" href="#shizuku">
       <span class="guide-icon"><img class="guide-app-icon" src="assets/shizuku-icon.png" width="144" height="144" alt=""></span>
       <span class="guide-card-copy"><strong>Shizuku</strong><span class="guide-recommended">Recommended</span><small>Use Shizuku on the Sender</small></span>
-      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-right"/></svg>
     </a>
     <a class="guide-card guide-card-wifi" href="#wireless-debugging">
-      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg></span>
+      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg></span>
       <span class="guide-card-copy"><strong>Wireless debugging</strong><small>Use Wi-Fi on the sending Android phone</small></span>
-      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-right"/></svg>
     </a>
     <a class="guide-card guide-card-usb" href="#usb-debugging">
-      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#cable"/></svg></span>
+      <span class="guide-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-cable"/></svg></span>
       <span class="guide-card-copy"><strong>USB debugging</strong><small>Use a data cable and a computer</small></span>
-      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-right"/></svg>
+      <svg class="icon guide-arrow" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-right"/></svg>
     </a>
   </div>
   <div class="guide-content">
@@ -147,11 +379,11 @@
       <h4 id="wireless-debugging-title">Wireless debugging</h4>
       <div class="guide-layout">
         <figure class="guide-figure guide-figure-wifi">
-          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="wireless-screen-title" aria-describedby="wireless-screen-desc"><title id="wireless-screen-title">Find the pairing code and open the ezcall notification</title><desc id="wireless-screen-desc">Android highlights Pair device with pairing code. The callouts show a sample code and the Enter code action in the ezcall notification.</desc><use href="assets/guide-art.svg#wireless-screen"/></svg>
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="wireless-screen-title" aria-describedby="wireless-screen-desc"><title id="wireless-screen-title">Find the pairing code and open the ezcall notification</title><desc id="wireless-screen-desc">Android highlights Pair device with pairing code. The callouts show a sample code and the Enter code action in the ezcall notification.</desc><use href="#art-wireless-screen"/></svg>
           <figcaption>Find the pairing code and open the ezcall notification</figcaption>
         </figure>
         <ol class="guide-steps">
-          <li><strong>Prepare the Sender</strong><p>Connect to Wi-Fi. On most Android phones, tap <b>Build number</b> seven times under <b>About phone</b> to enable Developer options. In ezcall, go to <b>Settings → Call audio → Audio setup methods → Wireless debugging</b>. In the prompt, tap <b>Open Developer options</b> and allow notifications if asked.</p></li>
+          <li><strong>Prepare the Sender</strong><p>Connect to Wi-Fi. On most Android phones, tap <b>Build number</b> seven times under <b>About phone</b> to enable Developer options. In ezcall, go to <b>Audio → Setup methods → Wireless debugging</b>. In the prompt, tap <b>Open Developer options</b> and allow notifications if asked.</p></li>
           <li><strong>Get a pairing code</strong><p>In <b>Developer options</b>, turn on <b>Wireless debugging</b> and tap <b>Pair device with pairing code</b>. Keep the code window open.</p></li>
           <li><strong>Enter the code and start call audio</strong><p>Pull down notifications, tap <b>Enter code</b> in the ezcall notification and enter the six digits. If the port is missing, enter the code and port from the same window, for example <code>123456:37811</code>. Return to ezcall and tap <b>Set up call audio</b>.</p></li>
         </ol>
@@ -163,12 +395,12 @@
       <h4 id="shizuku-title">Shizuku</h4>
       <div class="guide-layout">
         <figure class="guide-figure guide-figure-shizuku">
-          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="shizuku-screen-title" aria-describedby="shizuku-screen-desc"><title id="shizuku-screen-title">Start Shizuku and authorize ezcall</title><desc id="shizuku-screen-desc">The Shizuku screen shows Pairing and Start. The callouts show the ezcall setup action and the Shizuku permission prompt.</desc><use href="assets/guide-art.svg#shizuku-screen"/><image href="assets/shizuku-icon.png" x="36" y="45" width="27" height="27"/></svg>
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="shizuku-screen-title" aria-describedby="shizuku-screen-desc"><title id="shizuku-screen-title">Start Shizuku and authorize ezcall</title><desc id="shizuku-screen-desc">The Shizuku screen shows Pairing and Start. The callouts show the ezcall setup action and the Shizuku permission prompt.</desc><use href="#art-shizuku-screen"/><image href="assets/shizuku-icon.png" x="36" y="45" width="27" height="27"/></svg>
           <figcaption>Start Shizuku and authorize ezcall</figcaption>
         </figure>
         <ol class="guide-steps">
           <li><strong>Install and start Shizuku</strong><p>Install Shizuku 13 or later on the Sender. For wireless startup, enable Wireless debugging, tap <b>Pairing</b> in Shizuku and enter the Android pairing code in Shizuku’s notification. Return to Shizuku and tap <b>Start</b>.</p></li>
-          <li><strong>Authorize ezcall</strong><p>Open <b>Settings → Call audio → Audio setup methods → Set up with Shizuku</b> in ezcall, then allow ezcall in the Shizuku prompt.</p></li>
+          <li><strong>Authorize ezcall</strong><p>Open <b>Audio → Setup methods → Set up with Shizuku</b> in ezcall, then allow ezcall in the Shizuku prompt.</p></li>
           <li><strong>After rebooting the Sender</strong><p>Start Shizuku again after rebooting. If call audio has stopped, tap <b>Restart with Shizuku</b> in ezcall.</p></li>
         </ol>
       </div>
@@ -179,12 +411,12 @@
       <h4 id="usb-debugging-title">USB debugging</h4>
       <div class="guide-layout">
         <figure class="guide-figure guide-figure-usb">
-          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="usb-screen-title" aria-describedby="usb-screen-desc"><title id="usb-screen-title">Approve USB debugging and copy the ezcall command</title><desc id="usb-screen-desc">The phone shows the USB debugging approval prompt. The ezcall callout shows the Copy command action.</desc><use href="assets/guide-art.svg#usb-screen"/></svg>
+          <svg class="guide-drawing" viewBox="0 0 360 264" role="img" aria-labelledby="usb-screen-title" aria-describedby="usb-screen-desc"><title id="usb-screen-title">Approve USB debugging and copy the ezcall command</title><desc id="usb-screen-desc">The phone shows the USB debugging approval prompt. The ezcall callout shows the Copy command action.</desc><use href="#art-usb-screen"/></svg>
           <figcaption>Approve USB debugging and copy the ezcall command</figcaption>
         </figure>
         <ol class="guide-steps">
           <li><strong>Connect the cable and approve the computer</strong><p>Enable <b>USB debugging</b> in Developer options. Connect the Sender to your computer with a data cable and approve the debugging request on the phone.</p></li>
-          <li><strong>Run the command on your computer</strong><p>In ezcall, open <b>Settings → Call audio → Audio setup methods → USB</b>. Keep the setup dialog open and run the command shown by ezcall with <b>Android Platform-Tools</b> within two minutes.</p></li>
+          <li><strong>Run the command on your computer</strong><p>In ezcall, open <b>Audio → Setup methods → USB</b>. Keep the setup dialog open and run the command shown by ezcall with <b>Android Platform-Tools</b> within two minutes.</p></li>
           <li><strong>Check the audio status</strong><p>Unplug the cable once ezcall shows the call-audio status. Repeat USB setup after rebooting the phone or if call audio stops.</p></li>
         </ol>
       </div>
@@ -194,7 +426,7 @@
   </div>
   <dialog class="guide-dialog">
     <div class="guide-dialog-bar">
-      <button type="button" class="guide-close" autofocus aria-label="Close guide"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#close"/></svg></button>
+      <button type="button" class="guide-close" autofocus aria-label="Close guide"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-close"/></svg></button>
     </div>
     <div class="guide-dialog-body"></div>
   </dialog>
@@ -209,35 +441,35 @@
 <div class="platforms">
 <article class="platform platform-sender">
   <header class="platform-header">
-    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 152 89" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-android"/></svg></span>
+    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 152 89" aria-hidden="true" focusable="false"><use href="#art-mark-android"/></svg></span>
     <div><h3>Android Sender</h3><p>Android 8 or later</p></div>
   </header>
   <a class="platform-action" href="https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-sender-0.1.74-release.apk">
-    <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-github"/></svg>
-    <span>Download Sender<small>Version 0.1.74 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>
+    <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#art-mark-github"/></svg>
+    <span>Download Sender<small>Version 0.1.74 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>
   </a>
-  <a class="platform-release" href="https://github.com/ehsatn/EZcall/releases/latest" id="android-download">Release notes<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg></a>
+  <a class="platform-release" href="https://github.com/ehsatn/EZcall/releases/latest" id="android-download">Release notes<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-up-right"/></svg></a>
 </article>
 <article class="platform">
   <header class="platform-header">
-    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 152 89" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-android"/></svg></span>
-    <div><h3>Android Receiver</h3><p>Android 12 or later</p></div>
+    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 152 89" aria-hidden="true" focusable="false"><use href="#art-mark-android"/></svg></span>
+    <div><h3>Android Receiver</h3><p>Android 10 or later</p></div>
   </header>
   <a class="platform-action" href="https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-receiver-0.1.51-release.apk">
-    <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-github"/></svg>
-    <span>Download Receiver<small>Version 0.1.51 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>
+    <svg class="platform-brand platform-brand-github" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#art-mark-github"/></svg>
+    <span>Download Receiver<small>Version 0.1.51 · APK</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>
   </a>
 </article>
 <article class="platform">
   <header class="platform-header">
-    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 17 20" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#mark-apple"/></svg></span>
-    <div><h3>iPhone Receiver</h3><p>iOS 17 or later</p></div>
+    <span aria-hidden="true" class="platform-icon"><svg class="icon" viewBox="0 0 17 20" aria-hidden="true" focusable="false"><use href="#art-mark-apple"/></svg></span>
+    <div><h3>iPhone Receiver</h3><p>iOS 16 or later</p></div>
   </header>
   <a class="platform-action" href="https://apps.apple.com/app/id6839342016">
-    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><use href="assets/guide-art.svg#notch-display-phone"/></svg>
-    <span>Get it on App Store<small>EZcall – Calls & SMS</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg>
+    <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#art-notch-display-phone"/></svg>
+    <span>Get it on App Store<small>EZcall – Calls & SMS</small></span><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-up-right"/></svg>
   </a>
-  <a class="platform-release" href="https://github.com/ehsatn/EZcall/blob/main/ios/README.md" id="ios-download">Build with Xcode<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#arrow-up-right"/></svg></a>
+  <a class="platform-release" href="https://github.com/ehsatn/EZcall/blob/main/ios/README.md" id="ios-download">Build with Xcode<svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-arrow-up-right"/></svg></a>
 </article>
 </div>
 </div>
@@ -246,14 +478,14 @@
   <div class="project-panel">
     <article class="project-section project-community" id="opensource">
       <header class="project-heading">
-        <span class="project-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#code"/></svg></span>
+        <span class="project-icon"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-code"/></svg></span>
         <div><h2>Open source and community</h2><p>Find the MIT-licensed source, build instructions and protocol docs on GitHub.</p></div>
       </header>
       <div class="project-actions">
-        <a class="support-action" id="source-link" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#code"/></svg><span>Code on GitHub</span></a>
-        <a class="support-action" href="https://github.com/ehsatn/EZcall/issues"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg><span>Report an issue</span></a>
-        <button type="button" class="support-action" hidden data-copy="link[rel=canonical]" data-copied="Link copied" data-copy-failed="Could not copy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#share"/></svg><span aria-live="polite">Copy link</span></button>
-        <a class="support-action" href="https://apps.apple.com/app/id6839342016"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg><span>iPhone on the App Store</span></a>
+        <a class="support-action" id="source-link" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-code"/></svg><span>Code on GitHub</span></a>
+        <a class="support-action" href="https://github.com/ehsatn/EZcall/issues"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-message-text"/></svg><span>Report an issue</span></a>
+        <button type="button" class="support-action" hidden data-copy="link[rel=canonical]" data-copied="Link copied" data-copy-failed="Could not copy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-share"/></svg><span aria-live="polite">Copy link</span></button>
+        <a class="support-action" href="https://apps.apple.com/app/id6839342016"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-notch-display-phone"/></svg><span>iPhone on the App Store</span></a>
       </div>
       <p class="project-note">Include phone models and app versions in reports. Leave out phone numbers, messages and pairing codes.</p>
     </article>
@@ -281,35 +513,35 @@
 <section class="project-support" id="support" aria-labelledby="support-title">
   <div class="wrap">
   <header class="project-heading">
-    <span class="project-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#heart"/></svg></span>
+    <span class="project-icon" aria-hidden="true"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-heart"/></svg></span>
     <h2 id="support-title">Support ezcall</h2>
   </header>
   <div class="support-options">
     <ul class="wallets" role="list">
       <li class="wallet">
         <div class="wallet-heading">
-          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wallet"/></svg>
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wallet"/></svg>
           <h3 id="wallet-tron-title" lang="en" dir="ltr">TRON</h3>
           <span class="wallet-assets" lang="en" dir="ltr">USDT · TRC20</span>
         </div>
         <div class="wallet-address">
           <code id="wallet-tron" dir="ltr">TU9wqZRsxcMUsMiButMX9awBg8zxZWA7Mq</code>
-          <button type="button" class="support-action" hidden data-copy="#wallet-tron" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-tron-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#copy"/></svg><span aria-live="polite">Copy address</span></button>
+          <button type="button" class="support-action" hidden data-copy="#wallet-tron" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-tron-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-copy"/></svg><span aria-live="polite">Copy address</span></button>
         </div>
       </li>
       <li class="wallet">
         <div class="wallet-heading">
-          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wallet"/></svg>
+          <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wallet"/></svg>
           <h3 id="wallet-ethereum-title" lang="en" dir="ltr">Ethereum Mainnet</h3>
           <span class="wallet-assets" lang="en" dir="ltr">USDT (ERC20) · ETH</span>
         </div>
         <div class="wallet-address">
           <code id="wallet-ethereum" dir="ltr">0xFe8aa49dC021c8ceF13f19006aC1f526CA413b1e</code>
-          <button type="button" class="support-action" hidden data-copy="#wallet-ethereum" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-ethereum-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#copy"/></svg><span aria-live="polite">Copy address</span></button>
+          <button type="button" class="support-action" hidden data-copy="#wallet-ethereum" data-copied="Address copied" data-copy-failed="Could not copy" aria-describedby="wallet-ethereum-title"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-copy"/></svg><span aria-live="polite">Copy address</span></button>
         </div>
       </li>
     </ul>
-    <a class="support-action" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#star"/></svg><span>Star ezcall on GitHub</span></a>
+    <a class="support-action" href="https://github.com/ehsatn/EZcall"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-star"/></svg><span>Star ezcall on GitHub</span></a>
   </div>
   </div>
 </section>

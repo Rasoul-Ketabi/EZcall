@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, calls, audio, SMS and settings on Android and iPhone.">
+  <meta name="description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, internet connections, calls, Pezhvak audio testing, SMS and settings on Android and iPhone.">
   <meta name="theme-color" content="#0b1b5e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="EZcall frequently asked questions">
-  <meta property="og:description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, calls, audio, SMS and settings on Android and iPhone.">
+  <meta property="og:description" content="Find answers and troubleshooting for EZcall installation, Bluetooth pairing, internet connections, calls, Pezhvak audio testing, SMS and settings on Android and iPhone.">
   <meta property="og:url" content="https://ehsatn.github.io/EZcall/faq-en.html">
   <meta property="og:image" content="https://ehsatn.github.io/EZcall/assets/ezcall-app-icon.png">
   <link rel="canonical" href="https://ehsatn.github.io/EZcall/faq-en.html">
@@ -21,6 +21,60 @@
   <script src="site-header.js?v=20261213" defer></script>
 </head>
 <body class="faq-page" id="top">
+  <!-- Inline symbols from assets/guide-art.svg for offline previews. Outline icons from IconMCP. -->
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="art-wifi" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M2.05 5.75 A9 9 0 0 1 13.95 5.75"/>
+      <path d="M3.53 8.5 A6 6 0 0 1 12.47 8.5"/>
+      <path d="M5.56 10.75 A3 3 0 0 1 10.44 10.75"/>
+      <circle cx="8" cy="12.5" r="0.825" fill="currentColor" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="art-download" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="8" y1="2.25" x2="8" y2="9.25"/>
+      <path d="M4.75 6 L8 9.25 L11.25 6"/>
+      <path d="M2.5 10.5 L2.5 12 C2.5 12.828 3.172 13.5 4 13.5 L12 13.5 C12.828 13.5 13.5 12.828 13.5 12 L13.5 10.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-phone-call" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M5.25 2.25 H3.5 A1.25 1.25 0 0 0 2.25 3.6 C2.75 9.25 6.75 13.25 12.4 13.75 A1.25 1.25 0 0 0 13.75 12.5 V10.75 L10.75 9.5 L9.25 11 C7.4 10.15 5.85 8.6 5 6.75 L6.5 5.25 Z"/>
+      <path d="M9 4.75 A2.25 2.25 0 0 1 11.25 7"/>
+      <path d="M9 2 A5 5 0 0 1 14 7"/>
+    </g>
+  </symbol>
+  <symbol id="art-message-text" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M4.25 3 L11.75 3 C12.855 3 13.75 3.895 13.75 5 L13.75 9.25 C13.75 10.355 12.855 11.25 11.75 11.25 L7.25 11.25 L4.25 13.75 L4.25 11.25 L3.25 11.25 C2.698 11.25 2.25 10.802 2.25 10.25 L2.25 5 C2.25 3.895 3.145 3 4.25 3 Z"/>
+      <line x1="5.25" y1="5.75" x2="10.75" y2="5.75"/>
+      <line x1="5.25" y1="8.5" x2="8.75" y2="8.5"/>
+    </g>
+  </symbol>
+  <symbol id="art-bluetooth" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <path d="M4.5 5 L11.25 10.75 L8 13.5 L8 2.5 L11.25 5.25 L4.5 11"/>
+    </g>
+  </symbol>
+  <symbol id="art-shield-check" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 2.5 L11 2.5 A2 2 0 0 1 13 4.5 L13 6.525 C13 8.02 13 9.805 8 14 C3 9.805 3 8.02 3 6.525 L3 4.5 A2 2 0 0 1 5 2.5 Z"/>
+    <path d="M5.5 7.75 L7.25 9.5 L10.5 6.25"/>
+  </symbol>
+  <symbol id="art-notch-display-phone" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <rect x="4" y="1.75" width="8" height="12.5" rx="2"/>
+      <path d="M6 1.75 H10 V3 H6 Z" fill="currentColor" fill-rule="evenodd" stroke="none"/>
+      <line x1="7" y1="11.75" x2="9" y2="11.75"/>
+    </g>
+  </symbol>
+  <symbol id="art-close" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
+    <g>
+      <line x1="3.75" y1="3.75" x2="12.25" y2="12.25"/>
+      <line x1="12.25" y1="3.75" x2="3.75" y2="12.25"/>
+    </g>
+  </symbol>
+  </svg>
   <a class="skip" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="header wrap">
@@ -28,7 +82,7 @@
         <img src="assets/ezcall-app-icon.svg" width="44" height="44" alt=""><span>EZcall</span>
       </a>
       <button class="menu-toggle" type="button" aria-label="Main menu" aria-controls="site-nav" aria-expanded="false" hidden>
-        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="assets/guide-art.svg#close"/></svg>
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path class="menu-open-icon" d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><use class="menu-close-icon" href="#art-close"/></svg>
       </button>
       <nav id="site-nav" aria-label="Main menu">
         <a href="en.html#features">Features</a>
@@ -39,7 +93,7 @@
       </nav>
       <div class="header-actions">
         <a class="header-action" lang="fa" hreflang="fa" href="FAQ.html"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.25"><circle cx="8" cy="8" r="6"/><path d="M2 8h12"/><ellipse cx="8" cy="8" rx="2.5" ry="6"/></g></svg>فارسی</a>
-        <a class="header-action header-download" href="en.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Download</a>
+        <a class="header-action header-download" href="en.html#download"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>Download</a>
       </div>
     </div>
   </header>
@@ -63,14 +117,15 @@
       <aside class="faq-sidebar" aria-labelledby="topics-title">
         <h2 id="topics-title">Browse by topic</h2>
         <nav class="faq-topics" aria-labelledby="topics-title">
-          <a href="#install"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg>Installation & compatibility</a>
-          <a href="#connection"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg>Pairing & connection</a>
-          <a href="#calls"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>Calls & SIM</a>
-          <a href="#audio"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg>Audio & microphone</a>
-          <a href="#messaging"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg>SMS & contacts</a>
-          <a href="#apple"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg>iPhone & iPad features</a>
-          <a href="#network"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg>Internet & Phone Tools</a>
-          <a href="#privacy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg>Privacy & support</a>
+          <a href="#install"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg>Installation & compatibility</a>
+          <a href="#connection"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-bluetooth"/></svg>Pairing & connection</a>
+          <a href="#internet"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg>Internet connection</a>
+          <a href="#calls"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg>Calls & SIM</a>
+          <a href="#audio"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg>Audio & microphone</a>
+          <a href="#messaging"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-message-text"/></svg>SMS & contacts</a>
+          <a href="#apple"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-notch-display-phone"/></svg>iPhone & iPad features</a>
+          <a href="#network"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg>Hotspot & Phone Tools</a>
+          <a href="#privacy"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-shield-check"/></svg>Privacy & support</a>
         </nav>
       </aside>
       <div class="faq-content">
@@ -81,7 +136,7 @@
         </div>
         <div id="questions">
         <section class="faq-list" id="install" aria-labelledby="install-title">
-          <h2 id="install-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#download"/></svg></span>Installation & compatibility</h2>
+          <h2 id="install-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-download"/></svg></span>Installation & compatibility</h2>
           <details id="roles" data-keywords="Sender Receiver نصب دانلود فرستنده گیرنده">
             <summary>How does EZcall work, and what do I install on each phone?</summary>
             <div class="faq-answer">
@@ -147,11 +202,11 @@
           </details>
         </section>
         <section class="faq-list" id="connection" aria-labelledby="connection-title">
-          <h2 id="connection-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#bluetooth"/></svg></span>Pairing & connection</h2>
+          <h2 id="connection-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-bluetooth"/></svg></span>Pairing & connection</h2>
           <details id="pair" data-keywords="QR code pair connect scan کیو آر کد qr وصل شدن">
             <summary>How do I pair the two phones with a QR code?</summary>
             <div class="faq-answer">
-              <p>Turn on Bluetooth and put the phones close together. On the Sender choose <strong>Connection → Start pairing / Show QR code</strong>. Use <strong>Scan QR code</strong> in the receiver app. Allow camera access and Bluetooth or Nearby devices, and keep both apps open until pairing finishes. <a href="guide-en.html#pairing">Illustrated pairing guide</a></p>
+              <p>Turn on Bluetooth and put the phones close together. On the Sender choose <strong>Connection → Add receiving device</strong>. Use <strong>Scan QR code</strong> in the receiver app. Allow camera access and Bluetooth or Nearby devices, and keep both apps open until pairing finishes. <a href="guide-en.html#pairing">Illustrated pairing guide</a></p>
               <a class="faq-link" href="#pair">Link to this answer</a>
             </div>
           </details>
@@ -183,7 +238,7 @@
           <details id="range" data-keywords="برد مسافت قطع فاصله راه دور اینترنت خانه cloud remote range">
             <summary>What is the Bluetooth range? Can I use it from another city?</summary>
             <div class="faq-answer">
-              <p>The local relay needs both phones within Bluetooth range. Walls, distance and wireless interference affect the range. The phones try to reconnect when they’re close again. Outside Bluetooth range, live call and SMS relay may be unavailable. An active SIM call can continue on the Sender.</p>
+              <p>Walls and interference affect Bluetooth range. After pairing in person, compatible versions can relay calls and texts across networks or cities. Both phones need internet access and Sender needs cellular service. <a href="guide-en.html#internet">Try the internet route</a> before leaving. Some networks can prevent a connection.</p>
               <a class="faq-link" href="#range">Link to this answer</a>
             </div>
           </details>
@@ -234,8 +289,53 @@
             </div>
           </details>
         </section>
+        <section class="faq-list" id="internet" aria-labelledby="internet-title">
+          <h2 id="internet-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg></span>Internet connection</h2>
+          <details id="preference" data-keywords="WebRTC Bluetooth priority automatic اتصال اینترنتی اولویت">
+            <summary>Why am I still on Bluetooth after choosing Prefer Internet?</summary>
+            <div class="faq-answer">
+              <p>Preferences apply on the next connection. Check Internet connection in app settings, under Android on iPhone. Outside a call or connection attempt, tap Try Internet now if enabled. Both links can be active together. <a href="guide-en.html#internet">See the settings</a></p>
+              <a class="faq-link" href="#preference">Link to this answer</a>
+            </div>
+          </details>
+          <details id="waiting" data-keywords="waiting offline disconnected در انتظار گوشی مقابل قطع">
+            <summary>Why does it say Waiting for the other phone?</summary>
+            <div class="faq-answer">
+              <p>The other phone has yet to join. Check internet access on both phones, keep the Sender service running and open both apps. If already paired, wait for the retry countdown before trying again. You can keep the existing pairing.</p>
+              <a class="faq-link" href="#waiting">Link to this answer</a>
+            </div>
+          </details>
+          <details id="servers" data-keywords="signaling check servers backup server busy unreachable WebRTC خطای سرور اصلی پشتیبان مشغول">
+            <summary>Check servers succeeds but WebRTC cannot establish a path. What now?</summary>
+            <div class="faq-answer">
+              <p>The server check tests signaling only. If the server is busy, try later. If it is unreachable or no path forms despite a successful check, switch one phone from Wi-Fi to cellular data and retry. Once connected, use the <a href="#audio-test">Pezhvak test</a> to verify audio.</p>
+              <a class="faq-link" href="#servers">Link to this answer</a>
+            </div>
+          </details>
+          <details id="route" data-keywords="WebRTC TURN RTT relay latency ping direct پینگ تأخیر مسیر مستقیم">
+            <summary>What do Direct connection, TURN and round-trip time mean?</summary>
+            <div class="faq-answer">
+              <p>A direct route sends packets between phones. If a direct path fails and TURN is enabled for the pair, a server can forward encrypted packets. Round-trip time measures delay between the phones. Lower usually means less lag. It cannot verify the microphone or two-way audio.</p>
+              <a class="faq-link" href="#route">Link to this answer</a>
+            </div>
+          </details>
+          <details id="vpn" data-keywords="VPN system routing وی پی ان فیلترشکن">
+            <summary>Do I need a VPN?</summary>
+            <div class="faq-answer">
+              <p>No. The first attempt follows the phone’s default route. In newer Android builds, if the direct path fails, a retry prefers a VPN available to the app. VPN available for retries means it is an option. VPN in use identifies the active route. iOS controls routing on iPhone.</p>
+              <a class="faq-link" href="#vpn">Link to this answer</a>
+            </div>
+          </details>
+          <details id="verification" data-keywords="App Attest Play Integrity app verified اصالت برنامه تأیید نصب">
+            <summary>What if this installation could not be verified?</summary>
+            <div class="faq-answer">
+              <p>EZcall checks the installation for internet access. Check connectivity and use an <a href="en.html#download">official build</a>. If the error persists, share the phone model, app version and error with support. Leave out pairing codes.</p>
+              <a class="faq-link" href="#verification">Link to this answer</a>
+            </div>
+          </details>
+        </section>
         <section class="faq-list" id="calls" aria-labelledby="calls-title">
-          <h2 id="calls-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>Calls & SIM</h2>
+          <h2 id="calls-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg></span>Calls & SIM</h2>
           <details id="no-ring" data-keywords="incoming missed call alert no ring قفل زنگ نمیخوره تماس ورودی نیومد">
             <summary>Why does the Sender ring but the receiver stays silent?</summary>
             <div class="faq-answer">
@@ -306,22 +406,18 @@
           </details>
         </section>
         <section class="faq-list" id="audio" aria-labelledby="audio-title">
-          <h2 id="audio-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#phone-call"/></svg></span>Audio & microphone</h2>
+          <h2 id="audio-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-phone-call"/></svg></span>Audio & microphone</h2>
           <details id="audio-setup" data-keywords="audio setup call audio شیزوکو shizuku wireless debugging adb usb راه اندازی تنظیم صدا">
             <summary>How do I set up relayed call audio?</summary>
             <div class="faq-answer">
-              <p>On a compatible Android 13+ Sender, open <strong>Settings → Call audio → Audio setup methods</strong>. Follow one of <strong>Wireless debugging, Shizuku or USB</strong>. Once audio is ready, run a simulated test and a real call. Grant the receiver microphone access for two-way audio. <a href="guide-en.html#audio">Illustrated setup for each method</a></p>
-              <figure class="faq-figure">
-                <img src="assets/guide/audio.webp" width="392" height="850" loading="lazy" decoding="async" alt="Call audio setup methods on the Sender">
-                <figcaption>Call audio setup methods on the Sender</figcaption>
-              </figure>
+              <p>Enable Call control on a compatible Android 13+ Sender. Open <strong>Audio → Setup methods</strong> and follow the steps for Shizuku, Wireless debugging or USB. Allow microphone access on the receiver, then <a href="#audio-test">test audio</a>. <a href="guide-en.html#audio">Illustrated setup</a></p>
               <a class="faq-link" href="#audio-setup">Link to this answer</a>
             </div>
           </details>
           <details id="silent" data-keywords="no audio silent can't hear صدای تماس نمیاد صدای طرف مقابل قطع بی صدا">
             <summary>The call connects but I hear nothing on the receiver. What should I check?</summary>
             <div class="faq-answer">
-              <p>Check the Sender’s <strong>Audio</strong> tab. On the receiver, check the selected output (earpiece, speaker or headset) and call volume. Run the <a href="#audio-test">simulated audio test</a>, then a real call. To continue the current call on Android, tap <strong>Use audio on this phone</strong> on the Sender.</p>
+              <p>Check the Sender’s <strong>Audio</strong> tab. On the receiver, check the selected output (earpiece, speaker or headset) and call volume. Run the <a href="#audio-test">Pezhvak audio test</a>. To continue the current call on Android, tap <strong>Use audio on this phone</strong> on the Sender.</p>
               <a class="faq-link" href="#silent">Link to this answer</a>
             </div>
           </details>
@@ -332,11 +428,19 @@
               <a class="faq-link" href="#microphone">Link to this answer</a>
             </div>
           </details>
-          <details id="audio-test" data-keywords="test call audio loopback beep normal redirect automatic تست صدا بوق اکو">
-            <summary>What is the difference between simulated audio and a real call test?</summary>
+          <details id="audio-test" data-keywords="Pezhvak calibration guided audio test پژواک کالیبراسیون تست صدای دوطرفه">
+            <summary>How does the Pezhvak audio test work?</summary>
             <div class="faq-answer">
-              <p>On Sender, tap <strong>Audio → Start test</strong>. For the simulated test, answer on Receiver, listen for beeps and speak to test the microphone loopback. This uses no SIM call. For the real test, use a third phone and verify what both ends hear. If simulation passes but real calls fail, use the result of the real test and its <strong>Normal</strong> or <strong>Redirect</strong> recommendation.</p>
+              <p>On supported versions, open Audio → Pezhvak audio test and tap Start Pezhvak test. Have a third phone call Sender’s SIM and answer on the receiver. The caller repeats the two digits separately in Persian, in order. Type both digits on the receiver’s in-call keypad. Both the speech and the digits are checked. Stay connected until the result appears. <a href="guide-en.html#pezhvak">Full Pezhvak instructions</a></p>
               <a class="faq-link" href="#audio-test">Link to this answer</a>
+            </div>
+          </details>
+          <details id="pezhvak-help" data-keywords="Pezhvak offline speech recognition two-way failed کالیبراسیون پژواک تشخیص گفتار آفلاین ناموفق">
+            <summary>Why didn’t Pezhvak verify two-way audio?</summary>
+            <div class="faq-answer">
+              <p>Check microphone access and unmute the receiver. Each attempt uses new digits. The caller must repeat them in Persian and you must enter them in order. Update the receiving app if prompted.</p>
+              <p>If offline speech recognition is unavailable, check free space on Sender. If Android does not expose a call audio route, <a href="#report">send a diagnostic report</a>.</p>
+              <a class="faq-link" href="#pezhvak-help">Link to this answer</a>
             </div>
           </details>
           <details id="wireless-debugging" data-keywords="wireless debugging adb pairing port connection port اشکال زدایی بی سیم وایرلس پورت شش رقمی">
@@ -363,14 +467,14 @@
           <details id="wifi-audio" data-keywords="LAN local network wifi wi fi وایفای وای‌فای تاخیر fallback bluetooth">
             <summary>How does Wi-Fi call audio work, and why does it switch to Bluetooth?</summary>
             <div class="faq-answer">
-              <p>Connect both phones to the same Wi-Fi or join the Sender’s hotspot from the receiver. Allow <strong>Local Network</strong> on iPhone. Some guest networks isolate devices. If the local audio path is unavailable, audio can fall back to Bluetooth. Call controls continue over Bluetooth. <a href="guide-en.html#audio">Audio path guide</a></p>
+              <p>Connect both phones to the same Wi-Fi or join the Sender’s hotspot from the receiver. Allow <strong>Local Network</strong> on iPhone. Some guest networks isolate devices. If the local audio path is unavailable, audio can fall back to Bluetooth. For remote calls, check the <a href="#internet">internet route</a>. <a href="guide-en.html#audio">Audio path guide</a></p>
               <a class="faq-link" href="#wifi-audio">Link to this answer</a>
             </div>
           </details>
           <details id="audio-breakup" data-keywords="lag echo delay break-up Bluetooth قطع و وصل تاخیر اکو خش خش">
             <summary>What if audio is choppy, echoed or drops during a call?</summary>
             <div class="faq-answer">
-              <p>Move the phones closer and test once without a headset. Try the <a href="#wifi-audio">Wi-Fi audio path</a> on a stable local network. If audio does not recover, tap <strong>Use audio on this phone</strong> on Sender and continue there. For recurring issues, include the simulated and real call test results in your report.</p>
+              <p>Move the phones closer and test once without a headset. Try the <a href="#wifi-audio">Wi-Fi audio path</a> on a stable local network. If audio does not recover, tap <strong>Use audio on this phone</strong> on Sender and continue there. For recurring issues, include the audio test result and connection route in your report.</p>
               <a class="faq-link" href="#audio-breakup">Link to this answer</a>
             </div>
           </details>
@@ -390,7 +494,7 @@
           </details>
         </section>
         <section class="faq-list" id="messaging" aria-labelledby="messaging-title">
-          <h2 id="messaging-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#message-text"/></svg></span>SMS & contacts</h2>
+          <h2 id="messaging-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-message-text"/></svg></span>SMS & contacts</h2>
           <details id="receive-sms" data-keywords="sms text message missing receive نمیاد دریافت پیام اس ام اس">
             <summary>Why aren’t Android SMS messages showing up?</summary>
             <div class="faq-answer">
@@ -403,6 +507,13 @@
             <div class="faq-answer">
               <p>Enable <strong>Send SMS</strong> on the Sender. In Receiver <strong>Messages</strong>, open a conversation or compose a new one and select a number or contact. The SMS uses the Sender’s SIM. On iPhone, the message button in <strong>Calls</strong> also opens Messages.</p>
               <a class="faq-link" href="#send-sms">Link to this answer</a>
+            </div>
+          </details>
+          <details id="scheduled-sms" data-keywords="schedule sms cancel delay زمان بندی پیامک لغو تأخیر">
+            <summary>How do I schedule or cancel a text?</summary>
+            <div class="faq-answer">
+              <p>On supported builds, enable Send SMS on Sender, type your message on the receiver and tap Schedule SMS. Wait for confirmation from Sender. Refresh Scheduled SMS to check or cancel pending texts. Sender needs power and service. Android may delay sending. <a href="guide-en.html#sms">Messaging guide</a></p>
+              <a class="faq-link" href="#scheduled-sms">Link to this answer</a>
             </div>
           </details>
           <details id="send-fails" data-keywords="not sent failed sending not delivered retry ارسال نشد عدم تحویل پیامک نمیفرسته">
@@ -467,7 +578,7 @@
           </details>
         </section>
         <section class="faq-list" id="apple" aria-labelledby="apple-title">
-          <h2 id="apple-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#notch-display-phone"/></svg></span>iPhone & iPad features</h2>
+          <h2 id="apple-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-notch-display-phone"/></svg></span>iPhone & iPad features</h2>
           <details id="callkit" data-keywords="callkit phone recents system full screen تاریخچه آیفون لاک اسکرین">
             <summary>Why does an EZcall call appear in the iPhone call screen or Phone Recents?</summary>
             <div class="faq-answer">
@@ -534,7 +645,7 @@
           </details>
         </section>
         <section class="faq-list" id="network" aria-labelledby="network-title">
-          <h2 id="network-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#wifi"/></svg></span>Internet & Phone Tools</h2>
+          <h2 id="network-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-wifi"/></svg></span>Hotspot & Phone Tools</h2>
           <details id="phone-tools" data-keywords="remote network control phone tools battery ringer bluetooth tethering wifi ابزار گوشی کنترل راه دور وای فای زنگ باتری">
             <summary>What can I do in Phone Tools?</summary>
             <div class="faq-answer">
@@ -549,14 +660,14 @@
           <details id="enable-internet" data-keywords="enable internet hotspot mobile data share tethering دیتای موبایل هات اسپات اینترنت گوشی دوم">
             <summary>How do I use the Sender’s mobile internet on the second phone?</summary>
             <div class="faq-answer">
-              <p>Enable <strong>Allow Remote Network Control</strong> in Sender <strong>Sharing</strong> and check that its required component is running. On the receiver tap <strong>Phone Tools → Enable Internet</strong>, then join the Sender’s hotspot in the receiver’s Wi-Fi settings. Data use follows the Sender’s carrier plan. <a href="guide-en.html#sender">Illustrated instructions</a></p>
+              <p>Enable <strong>Internet</strong> in Sender <strong>Sharing</strong> and complete Set up network controls if prompted. On the receiver tap <strong>Phone Tools → Enable Internet</strong>, then join the Sender’s hotspot in the receiver’s Wi-Fi settings. Data use follows the Sender’s carrier plan. <a href="guide-en.html#sender">Illustrated instructions</a></p>
               <a class="faq-link" href="#enable-internet">Link to this answer</a>
             </div>
           </details>
           <details id="network-unavailable" data-keywords="unavailable network controls hotspot data tethering هات اسپات روشن نمیشه اینترنت وصل نیست">
             <summary>Why is Hotspot or Enable Internet unavailable or stuck waiting?</summary>
             <div class="faq-answer">
-              <p>Check Bluetooth, both app versions and <strong>Allow Remote Network Control</strong>. Some network actions require the component launched through Sender’s audio setup. If a change is unconfirmed, check the actual state on the Sender before retrying. If remote control is unavailable, try enabling the hotspot directly in Android settings.</p>
+              <p>Check Bluetooth, both app versions and <strong>Internet</strong>. Complete Set up network controls on Sender if prompted. If a change is unconfirmed, check the actual state on the Sender before retrying. If remote control is unavailable, try enabling the hotspot directly in Android settings.</p>
               <a class="faq-link" href="#network-unavailable">Link to this answer</a>
             </div>
           </details>
@@ -570,7 +681,7 @@
           <details id="find-phone" data-keywords="find my phone ringer locate alarm پیدا کردن گوشی آلارم زنگ">
             <summary>Why doesn’t Find phone play a sound?</summary>
             <div class="faq-answer">
-              <p>Test the Bluetooth connection, then check alarm volume and <strong>Do Not Disturb</strong> on the Sender. <strong>Find phone</strong> makes the connected Sender play a sound. It does not locate a phone that is powered off or out of range.</p>
+              <p>Check the link and Phone Tools permission, then check alarm volume and <strong>Do Not Disturb</strong> on the Sender. <strong>Find phone</strong> makes the connected Sender play a sound. It cannot ring a disconnected or powered-off phone.</p>
               <a class="faq-link" href="#find-phone">Link to this answer</a>
             </div>
           </details>
@@ -583,7 +694,7 @@
           </details>
         </section>
         <section class="faq-list" id="privacy" aria-labelledby="privacy-title">
-          <h2 id="privacy-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="assets/guide-art.svg#shield-check"/></svg></span>Privacy & support</h2>
+          <h2 id="privacy-title"><span class="faq-topic"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#art-shield-check"/></svg></span>Privacy & support</h2>
           <details id="encryption" data-keywords="privacy encryption AES-256-GCM end to end security امنیت رمزنگاری سرور">
             <summary>How are calls, messages and contacts protected?</summary>
             <div class="faq-answer">
@@ -594,12 +705,8 @@
           <details id="server-use" data-keywords="server cloud pushkit apns diagnostics report logs سرور پوش کیت اعلان گزارش لاگ">
             <summary>What does EZcall use a server for?</summary>
             <div class="faq-answer">
-              <ol>
-                <li>Help paired phones establish an encrypted internet connection when Bluetooth is unavailable. Some networks block direct connections.</li>
-                <li>Wake a paired iPhone for an incoming call via Apple PushKit when the Bluetooth link is down.</li>
-                <li>Receive a technical report when you choose to send one. New versions allow one successful upload per installation every 24 hours. Local tests are unaffected. Reports contain technical details such as the phone model, OS version and connection status.</li>
-              </ol>
-              <p>Call audio, message contents and contacts travel directly between paired phones.</p>
+              <p>Servers help establish internet connections and discover network addresses. They can see IP addresses and attempt times. When enabled, TURN forwards encrypted packets. Apple PushKit can wake a paired iPhone for incoming calls.</p>
+              <p>Newer builds verify installations and Sender may automatically report the internet call route type for capacity planning. This excludes numbers, audio, message contents and contacts. Technical connection reports are sent separately when you choose. <a href="privacy.html">Privacy details</a></p>
               <a class="faq-link" href="#server-use">Link to this answer</a>
             </div>
           </details>
@@ -641,7 +748,7 @@
           <details id="report" data-keywords="report log bug support telegram github share last call audio report connection report گزارش خطا پشتیبانی گزارش اتصال">
             <summary>What should I include in a bug or audio report?</summary>
             <div class="faq-answer">
-              <p>Include both phone models, OS and app versions, steps to reproduce, the error text and the <strong>Test Connection</strong> result. For audio, say which side can hear and what the simulated or real test showed. On the Android Sender, tap <strong>Connection → Send connection report</strong>. On iPhone, look for <strong>Settings → Share Last Call Audio Report</strong>. Remove numbers, names, message contents, passwords and pairing codes before sharing. <a href="https://github.com/ehsatn/EZcall/issues">Report on GitHub</a></p>
+              <p>Include both phone models, OS and app versions, steps to reproduce, the error text and the <strong>Test Connection</strong> result. For audio, say which side can hear and what the audio test showed. On the Android Sender, tap <strong>Settings → Send connection report</strong>. On iPhone, look for <strong>Settings → Share Last Call Audio Report</strong>. Remove numbers, names, message contents, passwords and pairing codes before sharing. <a href="https://github.com/ehsatn/EZcall/issues">Report on GitHub</a></p>
               <a class="faq-link" href="#report">Link to this answer</a>
             </div>
           </details>
