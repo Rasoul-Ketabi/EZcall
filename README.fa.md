@@ -92,7 +92,13 @@ JDK ۲۱ و Android SDK ۳۶ را نصب کنید و این فرمان را در
 
 برای گزارش مشکل، مدل هر دو گوشی، نسخهٔ سیستم‌عامل و برنامه‌ها و مراحل تکرار مشکل را بنویسید. شمارهٔ تلفن، متن پیامک و کد جفت‌سازی را حذف کنید. در Pull Request بنویسید کدام برنامه یا سرویس تغییر کرده و چطور آن را آزمایش کرده‌اید. [ثبت مشکل در گیت‌هاب][issues]
 
-[پرسش‌های متداول][faq] · [تلگرام][telegram] · [حمایت از ایزی‌کال][support] · [مجوز MIT](LICENSE) · [مجوزهای اجزای شخص ثالث](THIRD_PARTY.md)
+[پرسش‌های متداول][faq] · [حمایت از ایزی‌کال][support] · [مجوز MIT](LICENSE) · [مجوزهای اجزای شخص ثالث](THIRD_PARTY.md)
+
+### ایزی‌کال در شبکه‌های اجتماعی
+
+- [کانال تلگرام][telegram]
+- [کانال یوتیوب][youtube]
+- [صفحهٔ اینستاگرام][instagram]
 
 </div>
 
@@ -110,4 +116,6 @@ JDK ۲۱ و Android SDK ۳۶ را نصب کنید و این فرمان را در
 [releases]: https://github.com/ehsatn/EZcall/releases
 [app-store]: https://apps.apple.com/app/id6839342016
 [telegram]: https://t.me/ezcallapp
+[youtube]: https://www.youtube.com/@EhsanTheMagician
+[instagram]: https://www.instagram.com/ezcall.app/
 [issues]: https://github.com/ehsatn/EZcall/issues

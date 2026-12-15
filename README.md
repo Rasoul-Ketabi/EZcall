@@ -90,7 +90,13 @@ Install JDK 21 and Android SDK 36, then run this command from `android/`. On Win
 
 For a bug report, include both device models, OS and app versions, and the steps to reproduce it. Remove phone numbers, message contents and pairing codes. For a pull request, describe the affected app or service and how you tested it. [Open an issue][issues]
 
-[FAQ][faq] · [Telegram][telegram] · [Support EZcall][support] · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY.md)
+[FAQ][faq] · [Support EZcall][support] · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY.md)
+
+### Follow EZcall
+
+- [Telegram channel][telegram]
+- [YouTube channel][youtube]
+- [Instagram page][instagram]
 
 [website]: https://ehsatn.github.io/EZcall/en.html
 [guide]: https://ehsatn.github.io/EZcall/guide-en.html#pairing
@@ -106,4 +112,6 @@ For a bug report, include both device models, OS and app versions, and the steps
 [releases]: https://github.com/ehsatn/EZcall/releases
 [app-store]: https://apps.apple.com/app/id6839342016
 [telegram]: https://t.me/ezcallapp
+[youtube]: https://www.youtube.com/@EhsanTheMagician
+[instagram]: https://www.instagram.com/ezcall.app/
 [issues]: https://github.com/ehsatn/EZcall/issues
