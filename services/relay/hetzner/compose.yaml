@@ -1,0 +1,64 @@
+services:
+  signal:
+    image: node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    restart: unless-stopped
+    command: ["node", "/app/standalone.cjs"]
+    environment:
+      EZ_PROXY: "1"
+      EZ_TURN_METER: "1"
+      EZ_TURN_KEY_FILE: /run/ezcall/key
+    ports:
+      - "127.0.0.1:8841:8841"
+    user: "65534:65534"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    mem_limit: 144m
+    cpus: 0.35
+    pids_limit: 32
+    volumes:
+      - ./app:/app:ro
+      - ./access:/run/ezcall:ro
+      - ./state:/state:rw
+    logging:
+      driver: local
+      options: {max-size: "2m", max-file: "2"}
+  meter:
+    image: node@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+    restart: unless-stopped
+    command: ["node", "/meter.cjs"]
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.05
+    mem_limit: 96m
+    pids_limit: 24
+    volumes:
+      - ./app/meter.cjs:/meter.cjs:ro
+      - ./state/usage:/usage:rw
+    logging:
+      driver: local
+      options: {max-size: "1m", max-file: "2"}
+  turn:
+    image: coturn/coturn@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+    restart: unless-stopped
+    network_mode: host
+    entrypoint: ["/usr/bin/turnserver"]
+    command: ["-c", "/run/ezcall/turn.conf"]
+    volumes:
+      - ./turn:/run/ezcall:ro
+    read_only: true
+    tmpfs: ["/tmp:size=8m,noexec,nosuid"]
+    user: "65534:65534"
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE"]
+    security_opt: ["no-new-privileges:true"]
+    cpu_period: 10000
+    cpu_quota: 8000
+    mem_limit: 144m
+    pids_limit: 40
+    logging:
+      driver: local
+      options: {max-size: "2m", max-file: "2"}

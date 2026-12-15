@@ -181,6 +181,7 @@ internal class RelayService : Service() {
     private val wifiProvenReceivers = mutableSetOf<String>()
     private var verifiedWifiAttempt: Int? = null
     private var audioCall: String? = null
+    private var sampledInternetCall: String? = null
     private var audioPublished = false
     private var audioAttempt = 0
     private var audioRouteV2 = false
@@ -382,7 +383,8 @@ internal class RelayService : Service() {
                         val downlink = if (lanPcmNegotiated) "pcm10" else if (pairedDownlink) "opus40" else "opus20"
                         ConnectionJournal.record(this@RelayService, ConnectionJournal.Code.AUDIO_OFFERED,
                             "route=${if (routePlan?.normal == false) "redirect" else "normal"}, attempt=$attempt, " +
-                                "media=${media.wire}, downlink=$downlink, uplink=${if (uplink) "opus20" else "off"}")
+                                "media=${ConnectionJournal.audioTransport(media, transport?.internetAudio() == true)}, " +
+                                "downlink=$downlink, uplink=${if (uplink) "opus20" else "off"}")
                         awaitAudioRoute(if (media == CallMedia.WIFI && !offeredPreparedWifi &&
                             (bluetoothDroppedCall == callId || peer?.id in wifiProvenReceivers)) WIFI_SWITCH_TIMEOUT_MS
                             else AUDIO_RECEIVER_TIMEOUT_MS)
@@ -422,6 +424,17 @@ internal class RelayService : Service() {
                     return@post
                 }
                 audioCommitted = true
+                // A sender records a single selected ICE route per active non-calibration call.
+                if (id != sampledInternetCall && calibration.callId != id && transport?.internetAudio() == true) {
+                    handler.postDelayed({
+                        if (audioCall == id && audioCommitted && id != sampledInternetCall &&
+                            calibration.callId != id && transport?.internetAudio() == true &&
+                            call?.state == "active") {
+                            sampledInternetCall = id
+                            transport?.sampleCallPath(java.util.UUID.randomUUID().toString().replace("-", ""))
+                        }
+                    }, 1500L)
+                }
                 if (supportsHandsetAudioIsolation()) silentRecoveryCall = id
                 clearAudioPathEvidence()
                 val recoveredGatt = cocRecovery?.takeIf { it.call == id }
@@ -2624,7 +2637,8 @@ internal class RelayService : Service() {
                 RelayState.lastUplinkReception = null
                 RelayState.lastAudioSetup = null
             }
-        Log.i("EzcallRelay", "Opening ${if (plan.normal) "Normal" else "Redirect"} SIM audio over ${media.wire}")
+        val actualTransport = ConnectionJournal.audioTransport(media, channel.internetAudio())
+        Log.i("EzcallRelay", "Opening ${if (plan.normal) "Normal" else "Redirect"} SIM audio over $actualTransport")
         clearAudioPathEvidence()
         activeAudioRoute = null
         val selection = when {
@@ -2968,10 +2982,9 @@ internal class RelayService : Service() {
         if (AudioPathEvidence.WIFI_DOWNLINK in audioPathEvidence && AudioPathEvidence.WIFI_UPLINK in audioPathEvidence) {
             owner.claim?.takeIf { it.call == audioCall }?.let { wifiProvenReceivers.add(it.receiver) }
         }
-        val path = if (evidence.media == CallMedia.WIFI) "wifi" else "bluetooth"
+        val path = ConnectionJournal.audioPath(evidence.media, transport?.internetAudio() == true, evidence.stage)
         ConnectionJournal.record(this, ConnectionJournal.Code.AUDIO_TRANSPORT,
-            "route=$route, path=$path, media=${evidence.media.wire}, direction=${evidence.direction}, " +
-                "attempt=$audioAttempt, stage=${evidence.stage}")
+            "route=$route, $path, direction=${evidence.direction}, attempt=$audioAttempt")
     }
 
     private fun publishAudioLanOffer() {
@@ -4173,6 +4186,24 @@ internal class RelayService : Service() {
             if (sent) service.connectionTestLink = receiver
             else if (!retry) ConnectionCheck.signal(LinkStage.ROUND_TRIP, LinkIssue.SEND_FAILED)
             return sent
+        }
+
+        fun internetPath() = instance?.transport?.internetPath()
+        fun internetState(): RouteState {
+            val service = instance ?: return RouteState.INACTIVE
+            if (service.audioCall != null && service.pinnedMedia == (service.audioCall to CallMedia.WIFI) &&
+                service.lanAudio != null) return RouteState.WIFI
+            return service.transport?.internetState() ?: RouteState.INACTIVE
+        }
+
+        fun tryInternet(): RouteState {
+            val service = instance ?: return RouteState.INACTIVE
+            val state = internetState()
+            if (state !in setOf(RouteState.IDLE, RouteState.WAITING, RouteState.UNREACHABLE, RouteState.ICE_FAILED)) return state
+            if (service.call != null || service.audioCall != null || service.relayedCall != null) return RouteState.BUSY
+            if (!InternetRoutes.allowAttempt()) return RouteState.BUSY
+            service.transport?.internetRestored()
+            return internetState()
         }
 
         fun connectionTestLinks() = instance?.transport?.links().orEmpty()

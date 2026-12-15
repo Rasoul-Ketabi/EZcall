@@ -1,5 +1,6 @@
 import {configure,rollover,admission,charge,fits,reserve,active,observe} from './pool.mjs'
 
+import {verifyTicket} from './ticket.mjs'
 const fail = status => new Response(null, {status})
 const json = value => Response.json(value, {headers:{'Cache-Control':'no-store'}})
 const encoder = new TextEncoder()
@@ -61,7 +62,7 @@ export async function provision(request,env) {
   return json(await mint(env,challenge))
 }
 
-async function mint(env,challenge) {
+export async function mint(env,challenge) {
   const grants = await Promise.all(['s','r'].map(async side=>{
     const response = await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/'+encodeURIComponent(env.TURN_KEY_ID)+'/credentials/generate-ice-servers',{
       method:'POST', redirect:'error', signal:AbortSignal.timeout(4500),
@@ -76,6 +77,14 @@ async function mint(env,challenge) {
     return {username:entry.username,credential:entry.credential}
   }))
   return grants
+}
+
+export function limitKey(headers) {
+  const ip = headers.get('CF-Connecting-IP') || 'unknown'
+  const bucket = headers.get('X-EZ-Bucket')
+  if (ip === '2a06:98c0:3600::103' && headers.get('CF-Worker') === 'nian.trade' &&
+      /^[a-f0-9]{32}$/.test(bucket || '')) return 'nian:' + bucket
+  return ip
 }
 
 export default {
@@ -93,8 +102,10 @@ export default {
           !/^EZ [sr] [a-f0-9]{64}( [a-f0-9]{64})?$/.test(req.headers.get('Authorization')||'')) return fail(400)
       const keys=req.headers.get('Authorization').split(' ').slice(2)
       if (new Set(keys).size !== keys.length) return fail(400)
-      if (!env.LIMITER || !(await env.LIMITER.limit({key:req.headers.get('CF-Connecting-IP') || 'unknown'})).success)
+      if (!req.headers.has('X-EZ-Ticket')) return fail(401)
+      if (!env.LIMITER || !(await env.LIMITER.limit({key:limitKey(req.headers)})).success)
         return fail(429)
+      if (!await verifyTicket(req.headers.get('X-EZ-Ticket'),req.headers.get('Authorization'))) return fail(401)
     } else return fail(404)
     return env.HUB.get(env.HUB.idFromName('ezcall-v1')).fetch(req)
   }
@@ -138,15 +149,30 @@ export class Hub {
       }
       return json({...state,pending,accepting,active:accepting?active(this.pool,state,now).map(s=>s.name):[]})
     }
-    const [_,role,...keys]=req.headers.get('Authorization').split(' ')
+    const auth=req.headers.get('Authorization')
+    const proof=await verifyTicket(req.headers.get('X-EZ-Ticket'),auth)
+    if (!proof) return fail(401)
+    const [_,role,...keys]=auth.split(' ')
+    const sql=this.ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS redeemed (id TEXT PRIMARY KEY, expires INTEGER)')
+    sql.exec('CREATE INDEX IF NOT EXISTS expiry ON redeemed(expires)')
+    const nowSec=Math.floor(Date.now()/1000)
+    if (!this.lastClean || nowSec-this.lastClean>180) {
+      sql.exec('DELETE FROM redeemed WHERE expires <= ?',nowSec)
+      this.lastClean=nowSec
+    }
+    const tag='d'+proof.device
+    if (this.ctx.getWebSockets(tag).length>=8 || this.ctx.getWebSockets().length>=800) return fail(429)
     const permitted=this.change(state=>{
-      // Reject without writing another row after exhaustion.
       if (!fits(this.pool,state,this.pool.hub,admission)) return false
+      // Commit the replay marker and its budget reservation together.
+      if (!sql.exec('INSERT OR IGNORE INTO redeemed VALUES (?,?)',proof.id,proof.expires).rowsWritten) return null
       charge(state,this.pool.hub,admission)
       state.admitted ??= {s:0,r:0}
       state.admitted[role]++
       return true
     })
+    if (permitted===null) return fail(409)
     if (!permitted) return new Response(null,{status:429,headers:{
       'Retry-After':String(Math.ceil((86400000-Date.now()%86400000)/1000))
     }})
@@ -154,15 +180,20 @@ export class Hub {
     for (const key of keys) {
       for (const prev of this.ctx.getWebSockets(role+key)) prev.close(1000,'renewed')
     }
-    this.ctx.acceptWebSocket(socket,keys.map(key=>role+key))
-    socket.serializeAttachment({role,keys})
+    this.ctx.acceptWebSocket(socket,[tag,...keys.map(key=>role+key)])
+    socket.serializeAttachment({role,keys,verified:true})
     const opposite=role==='s'?'r':'s'
     for (const key of keys) {
-      const mate=this.ctx.getWebSockets(opposite+key).find(w=>w.readyState===1&&!w.deserializeAttachment().id)
+      const mate=this.ctx.getWebSockets(opposite+key).find(w=>{
+        if (w.readyState!==1) return false
+        const a=w.deserializeAttachment()
+        if (!a?.verified) { w.close(1008,'update required'); return false }
+        return !a.id
+      })
       if (!mate) continue
       const id=crypto.randomUUID()
       const sockets=role==='s'?[socket,mate]:[mate,socket]
-      sockets.forEach((w,i)=>w.serializeAttachment({role:i?'r':'s',id,key,at:Date.now()}))
+      sockets.forEach((w,i)=>w.serializeAttachment({role:i?'r':'s',id,key,at:Date.now(),verified:true}))
       this.ctx.waitUntil(this.start(sockets,id,key))
       break
     }
@@ -214,7 +245,7 @@ export class Hub {
   }
   webSocketMessage(ws,data) {
     const a=ws.deserializeAttachment()
-    if (!a.id || a.sent || Date.now()-a.at>60000 || typeof data!=='string' || !/^[a-zA-Z0-9+/=]{40,48000}$/.test(data))
+    if (!a?.verified || !a.id || a.sent || Date.now()-a.at>60000 || typeof data!=='string' || !/^[a-zA-Z0-9+/=]{40,48000}$/.test(data))
       return ws.close(1008,'invalid signal')
     const other=this.ctx.getWebSockets((a.role==='s'?'r':'s')+a.key).find(w=>w.deserializeAttachment().id===a.id)
     if (!other || other.readyState!==1) return ws.close(1000,'gone')

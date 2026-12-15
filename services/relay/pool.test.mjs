@@ -26,9 +26,33 @@ test('drain every worker on one account before daily cutoff, admit healthy alter
 test('writes, duration and DO requests independently close admission',()=>{
   for (const k of ['writes','seconds','objects']) {
     const [pool,state]=setup()
-    charge(state,'team',{[k]:pool.accounts.team[k]*0.85-1})
+    charge(state,'team',{[k]:pool.accounts.team[k]*0.85-(admission[k] || 0)})
     assert.equal(fits(pool,state,'team',admission),false)
   }
+})
+test('existing 11049-socket ledger reopens without resetting other budgets',()=>{
+  const [pool,state]=setup()
+  charge(state,'team',{seconds:11049,requests:11049,writes:22098,objects:22098})
+  assert.ok(fits(pool,state,'team',admission))
+  charge(state,'team',admission)
+  assert.equal(state.usage.team.seconds,11049)
+  assert.equal(state.usage.team.writes,22106)
+  observe(pool,state,{date:state.date,account:'team',usage:{seconds:11050}})
+  assert.equal(fits(pool,state,'team',admission),false)
+})
+test('fresh daily budget stops before writes or object requests hit 85 percent',()=>{
+  const [pool,state]=setup()
+  assert.equal(admission.writes,8)
+  charge(state,'team',{requests:10623,writes:84984,objects:21246})
+  assert.ok(fits(pool,state,'team',admission))
+  charge(state,'team',admission)
+  assert.equal(fits(pool,state,'team',admission),false)
+})
+test('a socket from before ticket enforcement cannot forward a description',()=>{
+  const hub=new Hub({}, {POOL:raw,TURN_ENABLED:'no'})
+  let closed
+  hub.webSocketMessage({deserializeAttachment:()=>({id:'old',at:Date.now()}),close:code=>{closed=code}},'a'.repeat(60))
+  assert.equal(closed,1008)
 })
 test('month survives midnight, cannot decrease reported use, no allocation past cutoff',()=>{
   const [pool,state]=setup()
