@@ -1,4 +1,4 @@
-const {createHub}=require('./standalone.cjs')
+const {createHub,extraRelays}=require('./standalone.cjs')
 const {test}=require('node:test')
 const {once}=require('node:events')
 const assert=require('node:assert/strict')
@@ -7,14 +7,52 @@ const {createHmac}=require('node:crypto')
 const room='e'.repeat(64), other='f'.repeat(64)
 async function setup(t, config) {
   const access={redeem:async(t,auth)=>t==='fixture'?auth[3]:null,count(){},
-    lease:key=>config.full?0:config.allow?.(key)?Math.floor(Date.now()/1000)+7200:null}
+    lease:key=>config.full?0:config.allow?.(key)?(config.expiry ?? Math.floor(Date.now()/1000)+7200):null}
   const {server,wss}=createHub({...config,access})
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   const port=server.address().port
   t.after(()=>{ for (const ws of wss.clients) ws.terminate();server.close() })
-  return (auth,t='fixture',retry=true)=>new WebSocket('ws://127.0.0.1:'+port+'/v1/link',{headers:{authorization:auth,'X-EZ-Ticket':t,...(retry?{'X-EZ-Relay':'retry'}:{})}})
+  return (auth,t='fixture',retry=true,modern=false)=>new WebSocket('ws://127.0.0.1:'+port+'/v1/link',{headers:{authorization:auth,'X-EZ-Ticket':t,...(retry?{'X-EZ-Relay':'retry'}:{}),...(modern?{'X-EZ-Turn':'1'}:{})}})
 }
+test('large TURN pools distribute leases but pin both peers across reconnects',async t=>{
+  const fs=require('node:fs')
+  const file=require('node:path').join(require('node:os').tmpdir(),require('node:crypto').randomUUID())
+  const pool=Array.from({length:10},(_,i)=>({ip:'203.0.113.'+(i+1),secret:'b'.repeat(64)}))
+  fs.writeFileSync(file,JSON.stringify([...pool,pool[0]]),{flag:'wx'})
+  t.after(()=>fs.unlinkSync(file))
+  const extras=extraRelays(file)
+  assert.deepEqual(extras,pool)
+  const open=await setup(t,{turnKey:'a'.repeat(64),allow:()=>true,extras,expiry:1800000000})
+  const seen=new Set()
+  let first
+  for(let i=0;i<=25;i++){
+    const key=(i%25).toString(16).padStart(64,'0')
+    const peers=['s','r'].map(r=>open('EZ '+r+' '+key,'fixture',true,true))
+    const [a,b]=(await Promise.all(peers.map(ws=>once(ws,'message')))).map(msg=>JSON.parse(msg[0]).relays.map(r=>r.ip))
+    assert.deepEqual(a,b)
+    assert.equal(new Set(a).size,3)
+    if(i===0)first=a
+    if(i===25)assert.deepEqual(a,first)
+    a.forEach(ip=>seen.add(ip))
+    peers.forEach(ws=>ws.close())
+  }
+  assert.deepEqual(seen,new Set(pool.map(r=>r.ip)))
+})
+test('only capable peers with a lease get separately signed TURN endpoints',async t=>{
+  const secret='b'.repeat(64), ip='203.0.113.1'
+  for(const retry of [true,false]){
+    const open=await setup(t,{turnKey:'a'.repeat(64),allow:()=>true,extras:[{ip,secret}]})
+    const sockets=['s','r'].map(r=>open('EZ '+r+' '+room,'fixture',retry,r==='s'))
+    const [modern,legacy]=await Promise.all(sockets.map(async ws=>JSON.parse((await once(ws,'message'))[0])))
+    assert.equal(legacy.relays,undefined)
+    if(retry){
+      assert.deepEqual(modern.relays,[{ip,credential:createHmac('sha1',secret).update(modern.username).digest('base64')}])
+      assert.notEqual(modern.credential,modern.relays[0].credential)
+      assert.ok(legacy.credential)
+    } else assert.equal(modern.relays,undefined)
+  }
+})
 test('only explicit capacity denials on a retry can reach metered overflow',async t=>{
   for(const [full,retry] of [[false,true],[true,false],[true,true]]){
     let issued=0

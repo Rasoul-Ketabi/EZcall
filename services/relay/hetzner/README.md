@@ -11,6 +11,14 @@ The active deployment uses the existing Nginx server on the shared Ubuntu host. 
 
 The two direct names currently resolve through the existing DNS-only wildcard. Keep them on the Hetzner address if the wildcard changes. Both Cloudflare aliases are separate custom domains on the domain account. Do not proxy TURN through an ordinary HTTPS route.
 
+## Additional TURN servers
+
+The primary accepts a pool of public IPv4 relays with no fixed count limit. A keyed hash of room and lease expiry selects up to three distinct addresses for both capable peers. Reconnecting with the same lease and unchanged pool returns the same addresses, including after a restart. Requests beyond 12 eligible TURN attempts per verified device pair per 60 seconds receive no new relay credentials or overflow. Direct negotiation remains available. There is no daily pair quota. Clients advertise `X-EZ-Turn: 1` on the primary WebSocket. Only a granted primary TURN lease includes additional credentials. Each endpoint uses the same expiring username and its own HMAC secret. Direct attempts, Cloudflare overflow and older clients retain their original behavior. The primary capacity gate still applies.
+
+Maintain `/opt/ezcall/access/extra-turn.json` as a JSON array of objects with `ip` and `secret` fields. Use a distinct random 64-character lowercase hex secret per host matching its coturn static auth secret. Keep this file root:65534 mode 0640 outside Git. Validate the public addresses, check allocation and bidirectional media, then restart only signal during a quiet period. Restarting disconnects waiting sockets. An empty array disables additional endpoints on restart.
+
+The Iran node at 2.188.243.244 runs `ezcall-turn.service` under systemd with a private root at `/opt/ezcall-turn`. It uses the coturn 4.19.2 executable and libraries from the pinned image in compose.yaml. Refresh these separately when updating the image. Protect secret.conf as root-only. Clients use UDP or TCP 3478, with UDP relay ports 65100–65163. The node caps allocations at 48 and bandwidth at 2,304,000 bytes/s per direction. The Hetzner meter does not count Iran allocations. Both transports passed a two-peer synthetic relay test. Device calls remain to be tested.
+
 ## Operations
 
 - The project is in /opt/ezcall. The parent is root:www-data mode 0750 so Nginx can read the HTTP challenge directory. Keep both secret directories root:65534 mode 0750 and secret files 0640. The services run as unprivileged container users with read-only filesystems. Docker publishes only the signaling service to loopback. Only the local Nginx proxy supplies X-Real-IP. Use one process because room matching is in memory.

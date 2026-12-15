@@ -6,7 +6,27 @@ const { readFileSync } = require('node:fs')
 const { isIP } = require('node:net')
 const { WebSocketServer, WebSocket } = require('ws')
 
-function createHub({ capacity = 300, proxy = false, turnKey = '', access, overflow } = {}) {
+function extraRelays(file='/run/ezcall/extra-turn.json') {
+  try {
+    const list=JSON.parse(readFileSync(file,'utf8'))
+    if (!Array.isArray(list) || !list.every(r=>
+      isIP(r.ip)===4 && !/^(0|10|127|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])|22[4-9]|2[3-5]\d)\./.test(r.ip)
+      && typeof r.secret==='string' && /^[a-f0-9]{64}$/.test(r.secret))) throw Error()
+    return [...new Map(list.map(r=>[r.ip,r])).values()]
+  } catch (e) {
+    if (e.code!=='ENOENT') console.error('Ignoring invalid extra TURN configuration')
+    return []
+  }
+}
+
+function createHub({ capacity = 300, proxy = false, turnKey = '', access, overflow, extras=[] } = {}) {
+  // A reconnect must not unlock another batch during the same lease.
+  function selectRelays(room,expiry) {
+    if (extras.length<=3) return extras
+    const start=createHmac('sha256',turnKey).update('relays/v1/'+room+'/'+expiry)
+      .digest().readUInt32BE(0)%extras.length
+    return [0,1,2].map(i=>extras[(start+i)%extras.length])
+  }
   const clientIp=req=>proxy ? req.headers['x-real-ip'] : req.socket.remoteAddress
   const rooms = new Map(), ips = new Map()
   const wss = new WebSocketServer({ noServer:true, maxPayload:48000, perMessageDeflate:false })
@@ -50,6 +70,7 @@ function createHub({ capacity = 300, proxy = false, turnKey = '', access, overfl
         ws.device=device
         ws.ip=ip
         ws.retryRelay=req.headers['x-ez-relay']==='retry'
+        ws.supportsExtras=req.headers['x-ez-turn']==='1'
         register(ws,role,keys)
       })
     } catch {stream.destroy()}
@@ -100,6 +121,7 @@ function createHub({ capacity = 300, proxy = false, turnKey = '', access, overfl
       } catch { /* Direct negotiation remains available if the budget is unavailable. */ }
       const welcome=(grants=null)=>{
         if(sender.readyState!==WebSocket.OPEN || receiver.readyState!==WebSocket.OPEN)return
+        const selected=expiry && (sender.supportsExtras || receiver.supportsExtras) ? selectRelays(key,expiry) : []
         for (const [index,socket] of [sender,receiver].entries()) {
         socket.deadline=setTimeout(()=>socket.terminate(),60000)
         const hello={id,key}
@@ -107,6 +129,9 @@ function createHub({ capacity = 300, proxy = false, turnKey = '', access, overfl
           // Reuse a username per device and lease so reconnects cannot multiply allocations.
           hello.username=expiry+':'+createHmac('sha256',turnKey).update(socket.device+key).digest('hex').slice(0,32)
           hello.credential=createHmac('sha1',turnKey).update(hello.username).digest('base64')
+          if (socket.supportsExtras && selected.length) hello.relays=selected.map(({ip,secret})=>({
+            ip, credential:createHmac('sha1',secret).update(hello.username).digest('base64')
+          }))
         }
         if (grants) Object.assign(hello,grants[index])
         socket.welcomed=true
@@ -132,7 +157,7 @@ function createHub({ capacity = 300, proxy = false, turnKey = '', access, overfl
   server.on('close',()=>clearInterval(clock))
   return {server, wss}
 }
-module.exports={createHub}
+module.exports={createHub,extraRelays}
 if (require.main === module) {
   const proxy = process.env.EZ_PROXY === '1'
   const turnKey = process.env.EZ_TURN_KEY_FILE ? readFileSync(process.env.EZ_TURN_KEY_FILE,'utf8').trim() : ''
@@ -141,5 +166,5 @@ if (require.main === module) {
   const access=new Access('/state/access.sqlite',readFileSync('/run/ezcall/signer.pem'),undefined,usage)
   setInterval(()=>access.clean(),60000).unref()
   const {overflow}=require('./overflow.cjs')
-  createHub({proxy,turnKey,access,overflow:overflow(access)}).server.listen(8841,proxy?'0.0.0.0':'127.0.0.1')
+  createHub({proxy,turnKey,access,extras:extraRelays(),overflow:overflow(access)}).server.listen(8841,proxy?'0.0.0.0':'127.0.0.1')
 }
