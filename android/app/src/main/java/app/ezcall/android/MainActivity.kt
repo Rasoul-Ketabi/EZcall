@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity() {
     private var audioPanel: LinearLayout? = null
     private var settingsNotifications: SettingsRow? = null
     private var permissionStatus: MaterialTextView? = null
+    private var routeRow: SettingsRow? = null
     private var settingsBattery: SettingsRow? = null
     private var shownAudio: AudioDisplay? = null
     private var shownGuideTest: GuideTestDisplay? = null
@@ -440,6 +441,7 @@ class MainActivity : AppCompatActivity() {
         audioPanel = null
         settingsNotifications = null
         settingsBattery = null
+        routeRow = null
         shownAudio = null
         shownGuideTest = null
         permissionStatus = null
@@ -1787,7 +1789,17 @@ class MainActivity : AppCompatActivity() {
         }
         settingsNotifications = notifications
         settingsBattery = battery
-        content.addView(settingsGroup(connection, sharing, audio, notifications), space(top = 8))
+        val labels = resources.getStringArray(R.array.ez_internet_route)
+        val route = settingsRow(R.drawable.ic_language, labels[0], labels[RelayService.internetState().label]) {
+            internetOptions(R.array.ez_internet_route, { RelayService.internetState() },
+                { RelayService.tryInternet() }, { RelayService.internetPath() })
+        }
+        routeRow = route
+        route.view.watchRoute {
+            val detail = labels[RelayService.internetState().label]
+            if (route.detail.text != detail) route.detail.text = detail
+        }
+        content.addView(settingsGroup(connection, route, sharing, audio, notifications), space(top = 8))
         val advanced = settingsRow(R.drawable.ic_settings, getString(R.string.ez_section_advanced),
             getString(R.string.ez_section_troubleshooting)) { showDetail(Detail.ADVANCED) }
         content.addView(settingsGroup(guide, advanced), space(top = 16))
@@ -1869,6 +1881,7 @@ class MainActivity : AppCompatActivity() {
         if (settingsNotifications == null && settingsBattery == null && permissionStatus == null) return
         val notifications = getString(if (relayNotificationsEnabled()) R.string.s_allowed else R.string.s_android_off)
         val battery = getString(if (batteryExempt()) R.string.s_battery_off else R.string.s_battery_may_pause)
+        routeRow?.detail?.text = resources.getStringArray(R.array.ez_internet_route)[RelayService.internetState().label]
         settingsNotifications?.detail?.text = notifications
         settingsBattery?.detail?.text = battery
         (settingsBattery?.view?.parent as? View)?.visibility = if (batteryExempt() && !XiaomiBackground.applies()) View.GONE else View.VISIBLE

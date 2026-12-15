@@ -534,6 +534,20 @@ internal class Peripheral(
     private var stoppedInternet = false
     private val checkInternet = Runnable { checkRemote() }
 
+    fun internetPath() = internet.values.singleOrNull { it.link != null }?.rtc?.pathInfo()
+
+    fun internetState(): RouteState {
+        val active = internet.values.count { it.link != null }
+        val bluetooth = links().size > active
+        return when {
+            active > 0 -> if (bluetooth) RouteState.MIXED else RouteState.ONLINE
+            bluetooth -> RouteState.LOCAL
+            allowed.none { !it.legacy } -> RouteState.INACTIVE
+            InternetRoutes.retryAfterMs() > 0 -> RouteState.LIMITED
+            else -> internet.values.firstOrNull()?.rtc?.state ?: RouteState.IDLE
+        }
+    }
+
     fun internetCredentials(current: List<ReceiverCredential>) {
         allowed = current
         // Pair changes and unpair notifications complete on the relay handler first.
@@ -542,10 +556,22 @@ internal class Peripheral(
 
     private val retries = mutableMapOf<String, Pair<Long, Long>>()
 
-    private fun scheduleInternet() {
+    private fun scheduleInternet(quick: Boolean = false) {
         if (stoppedInternet) return
         handler.removeCallbacks(checkInternet)
-        handler.postDelayed(checkInternet, 6000)
+        val delay = when (LinkPreference.read(appContext)) {
+            LinkPreference.AUTO -> 6000L
+            LinkPreference.BLUETOOTH -> 12000L
+            LinkPreference.INTERNET -> 500L
+        }
+        val now = SystemClock.elapsedRealtime()
+        val next = allowed.asSequence().filter { !it.legacy && readyPeer(it.id) == null && it.id !in internet }
+            .minOfOrNull { retries[it.id]?.first ?: now } ?: now
+        if (internet.values.any { old -> allowed.none { it.id == old.id && it.key.contentEquals(old.key) } }) {
+            handler.post(checkInternet)
+            return
+        }
+        handler.postDelayed(checkInternet, maxOf(if (quick) 500L else delay, next - now))
     }
 
     fun internetRestored() {
@@ -585,15 +611,17 @@ internal class Peripheral(
         fun close() {
             if (internet[id] !== this) return
             internet.remove(id)
+            val quick = link == null && rtc.fastRelayRetry && id !in retries
             if (link == null && !stoppedInternet && readyPeer(id) == null) {
-                val delay = ((retries[id]?.second ?: 3000L) * 2).coerceAtMost(180000L)
+                rtc.handshakeFailed()
+                val delay = if (quick) 700L else ((retries[id]?.second ?: 3000L).coerceAtLeast(3000L) * 2).coerceAtMost(180000L)
                 retries[id] = (SystemClock.elapsedRealtime() + delay + kotlin.random.Random.nextLong(1500)) to delay
             }
             handler.removeCallbacks(deadline)
             rtc.close()
             key.fill(0)
             link?.let { if (audioReceiver == id) setAudioActive(false); onDisconnect(it) }
-            scheduleInternet()
+            scheduleInternet(quick)
         }
 
         private fun receive(body: ByteArray) {
@@ -615,6 +643,7 @@ internal class Peripheral(
             require(onReady(ReceiverCredential(id,key,false),newLink,null,null))
             handler.removeCallbacks(deadline)
             retries.remove(id)
+            rtc.authenticated()
             trace("WebRTC secure link authenticated")
             link = newLink
             check(send(JSONObject().put("type","ready")))
@@ -629,6 +658,7 @@ internal class Peripheral(
 
     private fun remote(id: String?) = internet[id]?.takeIf { it.link != null }
     fun internetAudio() = remoteAudio() != null
+    fun sampleCallPath(event: String) { remoteAudio()?.rtc?.sampleCall(event) }
     fun needsRemoteWake(link: ReceiverLink) = link.diagnosticRole == "iphone_receiver" && remote(link.id) != null
     private fun remoteAudio() = remote(audioReceiver)
 

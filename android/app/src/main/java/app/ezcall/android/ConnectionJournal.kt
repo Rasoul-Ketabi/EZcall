@@ -10,6 +10,22 @@ import java.util.concurrent.Executors
  * Details are short developer-written tokens and numbers. Never pass addresses, phone numbers, names or message text.
  */
 internal object ConnectionJournal {
+    // The WebRTC data channel reuses the GATT wire format. Keep the actual transport
+    // in the local journal. Older upload schemas omit unknown path/media values.
+    fun audioTransport(media: CallMedia, internet: Boolean): String =
+        if (internet && media == CallMedia.GATT) "webrtc" else media.wire
+
+    fun audioPath(media: CallMedia, internet: Boolean, stage: String): String {
+        val transport = audioTransport(media, internet)
+        val path = when (transport) {
+            "webrtc" -> "internet"
+            "wifi" -> "wifi"
+            else -> "bluetooth"
+        }
+        val progress = if (internet && stage == "gatt_completed") "webrtc_queued" else stage
+        return "path=$path, media=$transport, stage=$progress"
+    }
+
     enum class Code {
         RELAY_START, RELAY_STOP, RELAY_UNCLEAN_RESTART, BLUETOOTH_OFF,
         BLE_ADVERTISE_FAILED, BLE_UNSUPPORTED, BLE_SERVER_RESTART,

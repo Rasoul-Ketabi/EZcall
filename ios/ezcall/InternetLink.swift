@@ -1,4 +1,5 @@
 import CryptoKit
+import DeviceCheck
 import Foundation
 @preconcurrency import WebRTC
 
@@ -7,7 +8,12 @@ import Foundation
 final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @preconcurrency RTCDataChannelDelegate {
     private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
-        return RTCPeerConnectionFactory()
+        let factory = RTCPeerConnectionFactory()
+        let options = RTCPeerConnectionFactoryOptions()
+        options.ignoreVPNNetworkAdapter = false
+        options.disableNetworkMonitor = false
+        factory.setOptions(options)
+        return factory
     }()
     private var socket: URLSessionWebSocketTask?
     private var session: URLSession?
@@ -22,6 +28,9 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
     private(set) var ready = false
     private(set) var matched = false
     private(set) var answeredEarly = false
+    private(set) var exchanged = false
+    private(set) var relayOffered = false
+    var requestRelay = false
     var collectAllCandidates = false
     private var probe: Task<Void, Never>?
 
@@ -54,31 +63,174 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
         let key: String
         let username: String?
         let credential: String?
+        let provider: String?
     }
 
-    private static let hubs = [
-        URL(string: "wss://ezcall-connect.ehsatnb.workers.dev/v1/link")!,
-        URL(string: "wss://ezcall-connect-backup.e1gszq85ysqhuo635nweegodhk-wo.workers.dev/v1/link")!
+    // Never transmit a pairing identifier to an unverified domain.
+    private static let hosts = [
+        ["signal.nian.trade"],
+        ["connect.nian.trade", "ezcall-connect.ehsatnb.workers.dev"],
+        ["connect-backup.nian.trade", "ezcall-connect-backup.e1gszq85ysqhuo635nweegodhk-wo.workers.dev"]
     ]
-    private static var pausedUntil = [Date.distantPast, Date.distantPast]
+    static var hubCount: Int { hosts.count }
+    private static var aliases = Array(repeating: 0, count: hubCount)
+    private static var observations: [Int: (Date, TimeInterval)] = [:]
+    private static var measured: (date: Date, index: Int)?
+    static var fastest: Int? {
+        if let measured, Date().timeIntervalSince(measured.date) < 300, available(measured.index) { return measured.index }
+        return observations.filter { available($0.key) && Date().timeIntervalSince($0.value.0) < 300 }
+            .min { $0.value.1 < $1.value.1 }?.key
+    }
+    static var retrySeconds: Int {
+        max(0, Int(ceil((pausedUntil.min() ?? .distantPast).timeIntervalSinceNow)))
+    }
+    static func probeServers() async -> [Int?] {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 5
+        let checker = URLSession(configuration: config, delegate: SocketObserver(), delegateQueue: nil)
+        defer { checker.invalidateAndCancel() }
+        var times = [Int?](repeating: nil, count: hosts.count)
+        await withTaskGroup(of: (Int, Int, Int?).self) { group in
+            for (index, alternatives) in hosts.enumerated() {
+                group.addTask {
+                    for (alias, host) in alternatives.enumerated() {
+                        let start = ProcessInfo.processInfo.systemUptime
+                        do {
+                            let (body, response) = try await checker.data(from: URL(string: "https://\(host)/health")!)
+                            guard response.url?.host == host, (response as? HTTPURLResponse)?.statusCode == 200,
+                                  body.count <= 1024, let data = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                                  data["direct"] as? Bool == true else { continue }
+                            return (index, alias, Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
+                        } catch { if Task.isCancelled { break } }
+                    }
+                    return (index, 0, nil)
+                }
+            }
+            for await (index, alias, elapsed) in group where !Task.isCancelled {
+                if elapsed != nil { aliases[index] = alias }
+                times[index] = elapsed
+            }
+        }
+        if let index = times.indices.filter({ times[$0] != nil && available($0) }).min(by: { (times[$0] ?? .max) < (times[$1] ?? .max) }) {
+            measured = (Date(),index)
+        }
+        return times
+    }
+    private static var pausedUntil = Array(repeating: Date.distantPast, count: hubCount)
     private var matchLimit: Task<Void, Never>?
 
     static func available(_ index: Int) -> Bool { pausedUntil[index] <= Date() }
 
+    private var authorizing: Task<Void, Never>?
+    private static let keyName = "ezcall.internet.attest.v2"
+
+    private func proofRequest(_ path: String, _ body: [String: String]) async throws -> [String: Any] {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 14
+        let client = URLSession(configuration: config, delegate: SocketObserver(), delegateQueue: nil)
+        defer { client.invalidateAndCancel() }
+        var request = URLRequest(url: URL(string: "https://signal.nian.trade/v2/\(path)")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await client.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 2048,
+              let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw WireError.malformed }
+        return result
+    }
+
+    private static var signing = false
+    private static var enrollAfter = Date.distantPast
+
+    static func verifyInstallation() async -> Bool {
+        let room = SHA256.hash(data: Data(UUID().uuidString.utf8)).map { String(format:"%02x",$0) }.joined()
+        return (try? await InternetLink().authorize("EZ r " + room)) != nil
+    }
+
+    private func authorize(_ auth: String) async throws -> String {
+        while Self.signing { try await Task.sleep(for: .milliseconds(150)) }
+        try Task.checkCancellation()
+        Self.signing = true
+        defer { Self.signing = false }
+        let service = DCAppAttestService.shared
+        guard service.isSupported else { throw WireError.malformed }
+        let defaults = UserDefaults.standard
+        var id = defaults.string(forKey: Self.keyName) ?? ""
+        var challenge = try await proofRequest("challenge", ["id":id])
+        let known = challenge["known"] as? Bool == true
+        if !known {
+            if !id.isEmpty { challenge = try await proofRequest("challenge", ["id":""]) }
+            try Task.checkCancellation()
+            guard Date() >= Self.enrollAfter else { throw WireError.malformed }
+            Self.enrollAfter = Date().addingTimeInterval(60)
+            id = try await service.generateKey()
+        }
+        try Task.checkCancellation()
+        guard let nonce = challenge["nonce"] as? String else { throw WireError.malformed }
+        let hash = Data(SHA256.hash(data: Data("ezcall/v2\n\(nonce)\n\(id)\n\(auth)".utf8)))
+        var body = ["nonce":nonce, "platform":"ios", "auth":auth, "id":id]
+        if !known {
+            let proof = try await service.attestKey(id, clientDataHash: hash)
+            body["attestation"] = proof.base64EncodedString()
+        }
+        do {
+            let assertion = try await service.generateAssertion(id, clientDataHash: hash)
+            body["signature"] = assertion.base64EncodedString()
+        } catch {
+            if (error as NSError).code == DCError.invalidKey.rawValue {
+                defaults.removeObject(forKey: Self.keyName)
+            }
+            throw error
+        }
+        guard let ticket = try await proofRequest("proof", body)["ticket"] as? String else { throw WireError.malformed }
+        defaults.set(id, forKey: Self.keyName)
+        return ticket
+    }
+
     func start(keys: [Data], hub: Int, quickFallback: Bool) {
+        authorizing = Task { [weak self] in
+            guard let self, !self.stopped else { return }
+            let auth = "EZ r " + keys.map { self.mac($0, "ezcall/v1/room").map { String(format:"%02x",$0) }.joined() }.joined(separator:" ")
+            do {
+                let ticket = try await self.authorize(auth)
+                guard !self.stopped, !Task.isCancelled else { return }
+                self.openSocket(keys: keys, hub: hub, quickFallback: quickFallback, ticket: ticket)
+            } catch {
+                if !self.stopped { self.fail() }
+            }
+        }
+    }
+
+    private func openSocket(keys: [Data], hub: Int, quickFallback: Bool, ticket: String) {
         let rooms = keys.map { mac($0, "ezcall/v1/room").map { String(format: "%02x", $0) }.joined() }
-        var request = URLRequest(url: Self.hubs[hub])
+        let host = Self.hosts[hub][Self.aliases[hub]]
+        var request = URLRequest(url: URL(string: "wss://\(host)/v1/link")!)
         request.setValue("EZ r " + rooms.joined(separator: " "), forHTTPHeaderField: "Authorization")
+        request.setValue(ticket, forHTTPHeaderField: "X-EZ-Ticket")
+        if hub == 0 && requestRelay {
+            request.setValue("retry", forHTTPHeaderField: "X-EZ-Relay")
+        }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = 86400
-        let session = URLSession(configuration: config)
+        let observer = SocketObserver()
+        let start = ProcessInfo.processInfo.systemUptime
+        observer.onOpen = { [weak self] in
+            guard let self, !self.stopped else { return }
+            self.signalingOpen = true
+            Self.observations[hub] = (Date(), ProcessInfo.processInfo.systemUptime - start)
+        }
+        let session = URLSession(configuration: config, delegate: observer, delegateQueue: nil)
         self.session = session
         let task = session.webSocketTask(with: request)
         socket = task
         task.resume()
         matchLimit = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(quickFallback ? 5 : 60)) } catch { return }
-            if self?.matched == false { self?.fail() }
+            guard let self, !self.stopped, !self.matched else { return }
+            if !self.signalingOpen && Self.hosts[hub][Self.aliases[hub]] == host {
+                Self.aliases[hub] = (Self.aliases[hub] + 1) % Self.hosts[hub].count
+            }
+            self.fail()
         }
         ping = Task { [weak self] in
             while !Task.isCancelled {
@@ -95,6 +247,7 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
                 guard let index = rooms.firstIndex(of: hello.key), UUID(uuidString: hello.id) != nil,
                       let self, !self.stopped else { throw WireError.malformed }
                 self.matched = true
+                self.relayOffered = hello.username != nil && hello.credential != nil
                 self.matchLimit?.cancel()
                 self.probe?.cancel()
                 self.deadline = Task { [weak self] in
@@ -107,31 +260,64 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
                 let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed),
                     using: SymmetricKey(data: self.mac(keys[index],label + "s")))
                 guard let offer = String(data: plain, encoding: .utf8) else { throw WireError.malformed }
-                let answer = try await self.answer(offer, hello: hello)
+                let answer = try await self.answer(offer, hello: hello, hub: hub)
                 let box = try AES.GCM.seal(Data(answer.utf8),using: SymmetricKey(data: self.mac(keys[index],label + "r")))
                 guard let bytes = box.combined else { throw WireError.malformed }
                 try await task.send(.string(bytes.base64EncodedString()))
+                self.exchanged = true
+                if !self.relayOffered && !self.ready {
+                    self.deadline?.cancel()
+                    self.deadline = Task { [weak self] in
+                        do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                        if self?.ready == false { self?.fail() }
+                    }
+                }
                 self.ping?.cancel()
                 self.socket = nil
                 self.session?.finishTasksAndInvalidate()
                 self.session = nil
             } catch {
+                guard let self, !self.stopped else { return }
                 if let response = task.response as? HTTPURLResponse, response.statusCode == 429 {
                     let seconds = Double(response.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 60
                     Self.pausedUntil[hub] = Date().addingTimeInterval(min(86400, max(1, seconds)))
+                } else if !self.matched && Self.hosts[hub][Self.aliases[hub]] == host {
+                    Self.aliases[hub] = (Self.aliases[hub] + 1) % Self.hosts[hub].count
                 }
-                self?.fail()
+                self.fail()
             }
         }
     }
 
-    private func answer(_ offer: String, hello: Welcome) async throws -> String {
+    private(set) var signalingOpen = false
+
+    private final class SocketObserver: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+        var onOpen: (@MainActor @Sendable () -> Void)?
+        nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask,
+                                    didOpenWithProtocol protocolName: String?) {
+            Task { @MainActor in onOpen?() }
+        }
+        nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                    willPerformHTTPRedirection response: HTTPURLResponse,
+                                    newRequest request: URLRequest,
+                                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private func answer(_ offer: String, hello: Welcome, hub: Int) async throws -> String {
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
-        var servers = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
+        config.candidateNetworkPolicy = .all
+        var servers = [RTCIceServer(urlStrings: ["stun:turn.nian.trade:3478", "stun:stun.cloudflare.com:3478"])]
+        let independent = hub == 0 && hello.provider != "cloudflare"
         if let username = hello.username, let password = hello.credential {
-            servers.append(RTCIceServer(urlStrings: ["turn:turn.cloudflare.com:3478?transport=udp",
-                "turns:turn.cloudflare.com:5349?transport=tcp"], username: username, credential: password))
+            config.iceBackupCandidatePairPingInterval = 5000
+            let host = independent ? "turn.nian.trade" : "turn.cloudflare.com"
+            let fallback = independent ? "turn:\(host):3478?transport=tcp" : "turns:\(host):443?transport=tcp"
+            servers.append(RTCIceServer(urlStrings: ["turn:\(host):3478?transport=udp",
+                "turns:\(host):5349?transport=tcp", fallback],
+                username: username, credential: password))
         }
         config.iceServers = servers
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
@@ -196,9 +382,47 @@ final class InternetLink: NSObject, @preconcurrency RTCPeerConnectionDelegate, @
         return c.sendData(RTCDataBuffer(data: bytes, isBinary: true))
     }
 
+    // Read only the selected ICE pair. A VPN interface alone cannot establish
+    // whether a split tunnel actually carries this connection.
+    struct PathInfo: Equatable, Sendable {
+        let relayed: Bool?
+        let vpn: Bool
+        let rtt: Int?
+    }
+    private(set) var pathInfo: PathInfo?
+    private var readingPath = false
+    func refreshPath() {
+        guard ready, !stopped, !readingPath, let peer else { return }
+        readingPath = true
+        peer.statistics { [weak self] report in
+            let rows = report.statistics
+            let selected = rows.values.compactMap { $0.values["selectedCandidatePairId"] as? String }.first
+            let nominated = rows.values.filter {
+                $0.type == "candidate-pair" && $0.values["state"] as? String == "succeeded" &&
+                    ($0.values["nominated"] as? NSNumber)?.boolValue == true
+            }
+            let pair = selected.flatMap { rows[$0] } ?? (nominated.count == 1 ? nominated.first : nil)
+            let local = (pair?.values["localCandidateId"] as? String).flatMap { rows[$0] }
+            let remote = (pair?.values["remoteCandidateId"] as? String).flatMap { rows[$0] }
+            let types = [local, remote].compactMap { $0?.values["candidateType"] as? String }
+            let direct = types.count == 2 && types.allSatisfy { ["host", "srflx", "prflx"].contains($0) }
+            let vpn = (local?.values["vpn"] as? NSNumber)?.boolValue == true ||
+                local?.values["networkType"] as? String == "vpn"
+            let seconds = (pair?.values["currentRoundTripTime"] as? NSNumber)?.doubleValue
+            let rtt = seconds.flatMap { $0.isFinite && $0 >= 0 && $0 < 3600 ? Int(($0 * 1000).rounded()) : nil }
+            let info = PathInfo(relayed: types.contains("relay") ? true : (direct ? false : nil), vpn: vpn, rtt: rtt)
+            Task { @MainActor in
+                guard let self, !self.stopped else { return }
+                self.readingPath = false
+                self.pathInfo = info
+            }
+        }
+    }
+
     func close() {
         guard !stopped else { return }
         stopped = true
+        authorizing?.cancel()
         ready = false
         deadline?.cancel()
         matchLimit?.cancel()

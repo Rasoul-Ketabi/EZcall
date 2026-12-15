@@ -1,5 +1,10 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.InternetRoutes
+import app.ezcall.android.RouteState
+import app.ezcall.android.internetOptions
+import app.ezcall.android.watchRoute
+
 import android.Manifest.permission
 import android.app.NotificationManager
 import android.app.KeyguardManager
@@ -144,10 +149,12 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var settingsLinkTitle: TextView
     private lateinit var settingsLinkDetail: TextView
     private lateinit var settingsConnectionCard: MaterialCardView
+    private lateinit var serverCheckCard: MaterialCardView
     private lateinit var settingsRecovery: SettingRow
     private lateinit var pairedSettings: LinearLayout
     private lateinit var forgetSettings: View
     private lateinit var syncSetting: SettingRow
+    private lateinit var routeSetting: SettingRow
     private lateinit var testSetting: SettingRow
     private lateinit var senderBattery: SettingRow
     private lateinit var networkNote: TextView
@@ -1816,9 +1823,37 @@ open class ReceiverActivity : AppCompatActivity() {
                     })
                     settingsRecovery = SettingRow(R.drawable.ic_bluetooth, "", click = ::recoverConnection)
                     addView(settingsRecovery)
+                    routeSetting = SettingRow(R.drawable.receiver_internet,
+                        resources.getStringArray(R.array.ez_internet_route)[0], click = {
+                            internetOptions(R.array.ez_internet_route,
+                                { ReceiverService.current?.internetState() ?: RouteState.INACTIVE },
+                                { ReceiverService.current?.tryInternet() ?: RouteState.INACTIVE },
+                                { ReceiverService.current?.internetPath() })
+                        })
+                    val routeLabels = resources.getStringArray(R.array.ez_internet_route)
+                    routeSetting.watchRoute {
+                        val route = ReceiverService.current?.internetState() ?: RouteState.INACTIVE
+                        routeSetting.updateDetail(routeLabels[route.label])
+                    }
+                    addView(routeSetting)
                     })
                 }
                 addView(settingsConnectionCard, fullWidth(bottom = 14))
+                // A server check only verifies this installation. It needs no pairing key.
+                serverCheckCard = settingsGroup {
+                    val labels = resources.getStringArray(R.array.ez_internet_route)
+                    lateinit var check: SettingRow
+                    fun refresh() = check.updateDetail(InternetRoutes.report(labels).ifBlank { labels[21] })
+                    check = SettingRow(R.drawable.receiver_internet, labels[13]) {
+                        InternetRoutes.check(this@ReceiverActivity)
+                        refresh()
+                    }
+                    check.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                    check.watchRoute(::refresh)
+                    refresh()
+                    addView(check)
+                }
+                addView(serverCheckCard, fullWidth(bottom = 14))
             })
 
             pairedSettings = column().apply {
@@ -2067,6 +2102,7 @@ open class ReceiverActivity : AppCompatActivity() {
         pairedSettings.isVisible = paired
         forgetSettings.isVisible = paired
         settingsConnectionCard.isVisible = paired
+        serverCheckCard.isVisible = !paired
         syncSetting.isVisible = paired
         testSetting.isEnabled = !ConnectionCheck.running && !state.syncing
         testSetting.updateDetail(ConnectionCheck.detail(this) ?: getString(R.string.r_check_link))
@@ -2090,6 +2126,8 @@ open class ReceiverActivity : AppCompatActivity() {
             it == getString(title) || it == getString(R.string.r_connect_sender) ||
                 it == getString(R.string.r_active_bt) || it == getString(R.string.r_sync_progress)
         }.orEmpty()
+        val route = ReceiverService.current?.internetState() ?: RouteState.INACTIVE
+        routeSetting.updateDetail(resources.getStringArray(R.array.ez_internet_route)[route.label])
         settingsLinkTitle.updateText(getString(title))
         settingsLinkDetail.updateText(detail)
         settingsLinkDetail.isVisible = detail.isNotEmpty()

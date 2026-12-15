@@ -2,9 +2,10 @@
 const {randomBytes, randomUUID, createHmac, createCipheriv, createDecipheriv} = require('node:crypto')
 const assert = require('node:assert/strict')
 const WebSocket = require('ws')
-const endpoint = process.argv[2] || 'ws://127.0.0.1:8787/v1/link'
+const local = !process.argv[2] || process.argv[2].startsWith('--')
+let endpoint = process.argv[2], hub, access
 const forceRelay=process.argv.includes('--relay')
-const secret = forceRelay ? Buffer.from(process.env.EZCALL_TEST_KEY || '', 'hex') : randomBytes(32)
+const secret = local && !forceRelay ? randomBytes(32) : Buffer.from(process.env.EZCALL_TEST_KEY || '', 'hex')
 assert.equal(secret.length,32)
 const mac = label => createHmac('sha256',secret).update(label).digest()
 const room = mac('ezcall/v1/room').toString('hex')
@@ -31,6 +32,11 @@ async function exchange(role,sdp) {
       const audio=pc.createDataChannel('audio',{negotiated:true,id:2,ordered:false,maxRetransmits:0})
       const received=[]
       links[role]={pc,control,audio,received}
+      if (ice) {
+        pc.onicecandidateerror=e=>console.log(role,'TURN error',e.errorCode)
+        pc.onicecandidate=e=>{ if (e.candidate) console.log(role,'candidate',e.candidate.type,e.candidate.relayProtocol) }
+        pc.oniceconnectionstatechange=()=>console.log(role,'ICE',pc.iceConnectionState)
+      }
       for (const channel of [control,audio]) {
         channel.binaryType='arraybuffer'
         channel.onmessage=e=>received.push([channel.id,...new Uint8Array(e.data)])
@@ -42,14 +48,31 @@ async function exchange(role,sdp) {
     await pc.setLocalDescription()
     await new Promise(resolve=>{
       pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')resolve()}
-      setTimeout(resolve,4500)
+      setTimeout(resolve,ice ? 11000 : 4500)
     })
+    if (ice) {
+      console.log(role, 'gather',pc.iceGatheringState,'servers', ice.urls.length)
+      if (!pc.localDescription.sdp.includes(' typ relay')) throw Error('TURN relay candidate missing')
+    }
     return pc.localDescription.sdp
   },{role,sdp,ice:configs[role]})
 }
 function run(role) {
   return new Promise((resolve,reject)=>{
-    const ws = new WebSocket(endpoint,{headers:{Authorization:'EZ '+role+' '+room}})
+    const url = !local && role === 'r' && process.env.EZCALL_TEST_RECEIVER || endpoint
+    const auth='EZ '+role+' '+room
+    let ticket
+    if (local) {
+      const prefix=['v2',Math.floor(Date.now()/1000)+60,randomBytes(16).toString('hex'),randomBytes(16).toString('hex')].join('.')
+      ticket=prefix+'.'+require('node:crypto').sign(null,Buffer.from(prefix+'\n'+auth),access.signer).toString('base64url')
+    } else {
+      assert.equal(new URL(url).protocol,'wss:')
+      ticket=process.env['EZCALL_TEST_TICKET_'+role.toUpperCase()]
+      assert.ok(ticket,'Supply fresh sender and receiver tickets for this test room')
+    }
+    const headers={Authorization:auth,'X-EZ-Ticket':ticket}
+    if(forceRelay) headers['X-EZ-Relay']='retry'
+    const ws = new WebSocket(url,{headers})
     peers.push(ws)
     let id
     function send(sdp) {
@@ -67,7 +90,10 @@ function run(role) {
         if (forceRelay) {
           if (!hello.username || !hello.credential) throw Error('TURN grant unavailable')
           configs[role]={username:hello.username,credential:hello.credential,
-            urls:['turn:turn.cloudflare.com:3478?transport=udp','turns:turn.cloudflare.com:5349?transport=tcp']}
+            urls:(process.env.EZCALL_TEST_TURN || 'turn.cloudflare.com').split(',').flatMap(host=>[
+              'turn:'+host+':3478?transport=udp','turn:'+host+':3478?transport=tcp',
+              'turns:'+host+':5349?transport=tcp','turns:'+host+':443?transport=tcp'])
+              .filter(url=>!process.env.EZCALL_TURN_MODE || url.includes(process.env.EZCALL_TURN_MODE))}
         }
         id=hello.id
         assert.equal(id.length,randomUUID().length)
@@ -86,9 +112,21 @@ function run(role) {
   })
 }
 async function main(){
+  if(local){
+    assert.ok(!forceRelay,'Forced relay requires an authorized WSS target')
+    const {privateKey}=require('node:crypto').generateKeyPairSync('ed25519')
+    const {Access}=require('./guard.cjs')
+    access=new Access(':memory:',privateKey.export({format:'pem',type:'pkcs8'}))
+    hub=require('./standalone.cjs').createHub({access})
+    await new Promise((resolve,reject)=>hub.server.once('error',reject).listen(0,'127.0.0.1',resolve))
+    endpoint='ws://127.0.0.1:'+hub.server.address().port+'/v1/link'
+  }
   if(forceRelay || process.argv.includes('--rtc')){
     browser=await require('playwright-core').chromium.launch()
     page=await browser.newPage()
+    if (forceRelay) page.on('console',message=>{
+      if (/^[sr] (gather|ICE|candidate|TURN error) /.test(message.text())) console.log(message.text())
+    })
   }
   const [a,b]=await Promise.all([run('s'),run('r')])
   assert.equal(a,b)
@@ -110,4 +148,6 @@ main().catch(e=>{ console.error(e.message); process.exitCode=1 }).finally(async(
   await browser?.close()
   clearTimeout(watchdog)
   for(const p of peers) p.terminate()
+  hub?.server.close()
+  access?.db.close()
 })

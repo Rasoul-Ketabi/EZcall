@@ -1,5 +1,9 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.InternetRoutes
+import app.ezcall.android.LinkPreference
+import app.ezcall.android.RouteState
+
 import app.ezcall.android.ConnectionCheck
 import app.ezcall.android.LinkIssue
 import app.ezcall.android.LinkStage
@@ -125,6 +129,26 @@ internal class BleReceiver(
     val internetConnected get() = online != null && ready && peer == null
     private var remoteOpened = false
     private var retryMs = 8000L
+    private var lastInternetState = RouteState.IDLE
+    fun internetPath() = if (internetConnected) online?.pathInfo() else null
+    fun internetState() = when {
+        !active || !saved -> RouteState.INACTIVE
+        internetConnected -> RouteState.ONLINE
+        ready -> RouteState.LOCAL
+        InternetRoutes.retryAfterMs() > 0 -> RouteState.LIMITED
+        else -> online?.state ?: lastInternetState
+    }
+
+    fun tryNow(): RouteState {
+        if (!active || !saved || ready || InternetRoutes.retryAfterMs() > 0) return internetState()
+        if (peer != null || remoteOpened || online?.state == RouteState.CONNECTING || !InternetRoutes.allowAttempt())
+            return RouteState.BUSY
+        if (online == null) {
+            handler.removeCallbacks(tryInternet)
+            startInternet()
+        } else online?.networkRestored()
+        return internetState()
+    }
     private val tryInternet = Runnable { startInternet() }
 
     private fun scheduleInternet() {
@@ -147,8 +171,10 @@ internal class BleReceiver(
             check(online!!.send(Wire.receiverHello(h.request,keys)))
             handler.postDelayed(setupTimeout,15000)
         },{ receive(it,SystemClock.elapsedRealtime()) },{ if (ready) audio(it) },{
+            lastInternetState = online?.state ?: RouteState.UNREACHABLE
+            val quick = online?.fastRelayRetry == true && retryMs >= 8000L
             online = null
-            retryMs = (retryMs*2).coerceAtMost(120000)
+            retryMs = if (quick) 1200L else (maxOf(4000L,retryMs)*2).coerceAtMost(120000)
             if (remoteOpened) retry("Looking for the sending phone…") else scheduleInternet()
         })
         online = remote
@@ -230,8 +256,11 @@ internal class BleReceiver(
         networkRecovery.start()
         active = true
         saved = alreadyPaired
+        val preference = LinkPreference.read(context)
+        retryMs = preference.delayMs
         scheduleInternet()
-        startScan()
+        if (saved && preference == LinkPreference.INTERNET) handler.postDelayed(search, 5500)
+        else startScan()
     }
 
     fun retryConnectionTest() {
@@ -725,6 +754,7 @@ internal class BleReceiver(
             handler.removeCallbacks(setupTimeout)
             // A verified sender can reconnect quickly inside the call recovery window.
             tried.authenticated(peer?.device?.address)
+            online?.authenticated()
             ready = true
             saved = true
             retryMs = 8000L
@@ -781,6 +811,7 @@ internal class BleReceiver(
         }
         status(detail)
         if (active) {
+            if (retryMs == 8000L) retryMs = LinkPreference.read(context).delayMs
             scheduleInternet()
             handler.removeCallbacks(search)
             handler.postDelayed(search, maxOf(2_000L, lastScan + 6_500 - SystemClock.elapsedRealtime()))

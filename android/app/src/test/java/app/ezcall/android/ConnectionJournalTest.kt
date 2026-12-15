@@ -7,6 +7,22 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ConnectionJournalTest {
+    @Test fun internetAudioDoesNotClaimBluetoothDelivery() {
+        val path = ConnectionJournal.audioPath(CallMedia.GATT, true, "gatt_completed")
+        assertEquals("path=internet, media=webrtc, stage=webrtc_queued", path)
+        assertEquals("path=internet, media=webrtc, stage=authenticated",
+            ConnectionJournal.audioPath(CallMedia.GATT, true, "authenticated"))
+        assertEquals("path=bluetooth, media=gatt, stage=gatt_completed",
+            ConnectionJournal.audioPath(CallMedia.GATT, false, "gatt_completed"))
+        assertEquals("path=wifi, media=wifi, stage=udp_submitted",
+            ConnectionJournal.audioPath(CallMedia.WIFI, false, "udp_submitted"))
+        val report = ConnectionJournal.reportEvents(listOf(
+            Entry(10, Code.AUDIO_TRANSPORT, "$path, direction=downlink_sent, attempt=1")), 10).single()
+        assertNull(report["path"])
+        assertNull(report["media"])
+        assertEquals("downlink_sent", report["direction"])
+    }
+
     @Test fun channelCloseAndHandoverOnlyExportKnownLabels() {
         val events = ConnectionJournal.reportEvents(listOf(
             Entry(456000, Code.AUDIO_TRANSPORT, "path=bluetooth, media=coc, source=peer, coc_close=write_timeout"),

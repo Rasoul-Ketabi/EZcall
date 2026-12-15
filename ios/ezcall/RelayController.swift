@@ -1015,7 +1015,10 @@ final class RelayController: NSObject, ObservableObject {
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let kind = path.status != .satisfied ? 0 : path.usesInterfaceType(.wifi) ? 1 :
                 path.usesInterfaceType(.cellular) ? 2 : 3
-            Task { @MainActor in self?.networkPathChanged(kind) }
+            // A tunnel can change while the underlying Wi-Fi or cellular radio stays the same.
+            // An "other" interface is a change signal only, never proof of VPN use.
+            let route = kind != 0 && path.usesInterfaceType(.other) ? kind + 4 : kind
+            Task { @MainActor in self?.networkPathChanged(route) }
         }
         pathMonitor.start(queue: .main)
         publishRelayStatus()
@@ -3221,16 +3224,63 @@ final class RelayController: NSObject, ObservableObject {
 
     private let pathMonitor = NWPathMonitor()
     private var lastPath: Int?
-    private var preferredHub = 1
-    private var triedAlternate = false
+    private var preferredHub = 0
+    private var internetFailure: String?
+    private var internetHeadStart: Timer?
+    private var triedInternetFirst = false
+    private var linkPreference: Int { UserDefaults.standard.integer(forKey: "internetRoutePriority") }
+    private var routeIdle: Bool {
+        shouldConnect && isPaired && !isPairing && !calls.hasOngoingCall && activeCall == nil &&
+            !callReconnecting && !callAudioActive && !testing && handshake == .idle
+    }
+
+    var activeInternetLink: InternetLink? {
+        internetConnected && handshake == .authenticated && status == .connected ? internet : nil
+    }
+
+    var internetRouteLabel: String {
+        if handshake == .authenticated && status == .connected {
+            if callAudioActive && callMedia == .wifi && !internetConnected { return "Call audio via Wi-Fi" }
+            return internetConnected ? "Connected via Internet (WebRTC)" : "Connected via Bluetooth"
+        }
+        if !isPaired || connectionPaused { return "No active connection" }
+        if InternetLink.retrySeconds > 0 { return "Server busy. Try again later." }
+        if let internet { return internet.matched || !internet.signalingOpen ? "Connecting via Internet…" : "Waiting for the other phone" }
+        return internetFailure ?? "No active connection"
+    }
+
+    var canTryInternet: Bool {
+        routeIdle && internet?.matched != true && (internet == nil || internet?.signalingOpen == true) &&
+            InternetLink.retrySeconds == 0 && Date().timeIntervalSince(lastInternetAttempt) >= 8
+    }
+
+    private var lastInternetAttempt = Date.distantPast
+    func tryInternetNow() {
+        guard canTryInternet else { return }
+        lastInternetAttempt = Date()
+        if internet != nil {
+            closeInternet()
+            preferredHub = (preferredHub + 1) % InternetLink.hubCount
+        } else {
+            preferredHub = InternetLink.fastest ?? preferredHub
+        }
+        internetTimer?.invalidate()
+        internetTimer = nil
+        internetBackoff = 8
+        hubsTried = 0
+        internetFailure = "Connecting via Internet…"
+        startInternet()
+    }
+    private var hubsTried = 0
 
     private func networkPathChanged(_ kind: Int) {
         if kind != 0 && !pushRevocations.isEmpty { syncPushRoutes() }
+        if lastPath != kind { relayRetryUntil = .distantPast }
         defer { lastPath = kind }
         guard let lastPath, kind != 0, lastPath != kind, shouldConnect, !isPairing,
               handshake == .idle, peripheral == nil, !internetConnected else { return }
         closeInternet()
-        triedAlternate = false
+        hubsTried = 0
         internetBackoff = 8
         scheduleInternet(urgent: true)
     }
@@ -3239,13 +3289,16 @@ final class RelayController: NSObject, ObservableObject {
     private var internetTimer: Timer?
     private var internetBackoff: TimeInterval = 8
     private var fullGatherOnRetry = false
+    private var relayRetryUntil = Date.distantPast
     @Published private(set) var internetConnected = false
 
     private func scheduleInternet(urgent: Bool = false) {
         guard shouldConnect, !isPairing, pairing != nil, handshake == .idle, internet == nil else { return }
         if urgent { internetTimer?.invalidate(); internetTimer = nil }
         guard internetTimer == nil else { return }
-        internetTimer = after(urgent ? 0.1 : internetBackoff) { relay in
+        let initial: TimeInterval = linkPreference == 2 ? 0.1 : (linkPreference == 1 ? 16 : 8)
+        let delay = urgent ? 0.1 : (internetBackoff == 8 ? initial : internetBackoff)
+        internetTimer = after(delay) { relay in
             relay.internetTimer = nil
             relay.startInternet()
         }
@@ -3262,10 +3315,19 @@ final class RelayController: NSObject, ObservableObject {
     private func lostInternet() {
         let active = internetConnected
         let matched = internet?.matched == true
-        if matched { fullGatherOnRetry = !active && internet?.answeredEarly == true }
-        let switchImmediately = !matched && !triedAlternate
-        preferredHub = 1 - preferredHub
-        triedAlternate = switchImmediately
+        let failedSetup = matched && handshake != .authenticated
+        let firstFallback = failedSetup && internet?.exchanged == true &&
+            internet?.relayOffered == false && relayRetryUntil <= Date()
+        if firstFallback { relayRetryUntil = Date().addingTimeInterval(120) }
+        if matched { fullGatherOnRetry = failedSetup && internet?.answeredEarly == true }
+        if matched {
+            internetFailure = active ? nil : "WebRTC could not establish a path"
+        } else {
+            internetFailure = internet?.signalingOpen == true ? "Waiting for the other phone" : "Server unreachable"
+        }
+        let switchImmediately = !matched && hubsTried + 1 < InternetLink.hubCount
+        preferredHub = failedSetup ? 0 : (preferredHub + 1) % InternetLink.hubCount
+        hubsTried = switchImmediately ? hubsTried + 1 : 0
         closeInternet()
         if switchImmediately {
             scheduleInternet(urgent: true)
@@ -3276,6 +3338,10 @@ final class RelayController: NSObject, ObservableObject {
             status = .waiting
             tryConnect()
         }
+        if firstFallback && UIApplication.shared.applicationState == .active {
+            scheduleInternet(urgent: true)
+            return
+        }
         // Retry failed ICE promptly while visible. Keep exponential backoff on HTTP failures.
         internetBackoff = matched && UIApplication.shared.applicationState == .active
             ? 8 : min(120,internetBackoff * 2)
@@ -3284,7 +3350,12 @@ final class RelayController: NSObject, ObservableObject {
 
     private func startInternet() {
         guard shouldConnect, !isPairing, pairing != nil, internet == nil, handshake == .idle else { return }
-        if !InternetLink.available(preferredHub) { preferredHub = 1 - preferredHub }
+        if hubsTried == 0 && relayRetryUntil > Date() { preferredHub = 0 }
+        else if hubsTried == 0, internetFailure == nil, let fastest = InternetLink.fastest { preferredHub = fastest }
+        for _ in 0..<InternetLink.hubCount {
+            if InternetLink.available(preferredHub) { break }
+            preferredHub = (preferredHub + 1) % InternetLink.hubCount
+        }
         guard InternetLink.available(preferredHub) else {
             internetBackoff = 60
             scheduleInternet()
@@ -3292,7 +3363,9 @@ final class RelayController: NSObject, ObservableObject {
         }
         let keys = pushKeys
         let route = InternetLink()
+        internetFailure = nil
         route.collectAllCandidates = fullGatherOnRetry
+        route.requestRelay = relayRetryUntil > Date()
         internet = route
         route.opened = { [weak self, weak route] in
             guard let self, self.internet === route else { return }
@@ -3328,7 +3401,8 @@ final class RelayController: NSObject, ObservableObject {
             guard let self, self.internet === route else { return }
             self.lostInternet()
         }
-        route.start(keys: keys, hub: preferredHub, quickFallback: !triedAlternate && InternetLink.available(1 - preferredHub))
+        let alternate = (0..<InternetLink.hubCount).contains { $0 != preferredHub && InternetLink.available($0) }
+        route.start(keys: keys, hub: preferredHub, quickFallback: hubsTried + 1 < InternetLink.hubCount && alternate)
     }
 
     private func tryConnect(preferSavedPeer: Bool = true) {
@@ -3336,6 +3410,16 @@ final class RelayController: NSObject, ObservableObject {
         scheduleInternet()
         guard let manager, manager.state == .poweredOn, shouldConnect,
               peripheral == nil, retryTimer == nil else { return }
+        if internetHeadStart != nil, routeIdle { return }
+        if linkPreference == 2, !triedInternetFirst, routeIdle, InternetLink.retrySeconds == 0 {
+            triedInternetFirst = true
+            scheduleInternet(urgent: true)
+            internetHeadStart = after(5.5) { relay in
+                relay.internetHeadStart = nil
+                relay.tryConnect(preferSavedPeer: preferSavedPeer)
+            }
+            return
+        }
         if preferSavedPeer, let id = pairing?.peripheralID, rejected[id, default: .distantPast] <= Date(),
            let saved = manager.retrievePeripherals(withIdentifiers: [id]).first, saved.state != .disconnecting {
             connect(saved)
@@ -3417,6 +3501,10 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func stopBluetooth(allowCallRecovery: Bool = false) {
+        internetHeadStart?.invalidate()
+        internetHeadStart = nil
+        triedInternetFirst = false
+        internetFailure = nil
         closeInternet()
         retryTimer?.invalidate()
         retryTimer = nil
@@ -4124,7 +4212,13 @@ final class RelayController: NSObject, ObservableObject {
         handshakeDeadline?.invalidate()
         handshakeDeadline = nil
         handshake = .authenticated
+        if internetConnected { relayRetryUntil = .distantPast }
+        triedInternetFirst = false
+        internetHeadStart?.invalidate()
+        internetHeadStart = nil
+        internetFailure = nil
         fullGatherOnRetry = false
+        hubsTried = 0
         internetBackoff = 8
         savedPeerRecovery = SavedPeerRecovery()
         status = .connected

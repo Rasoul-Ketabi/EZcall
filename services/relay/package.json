@@ -2,11 +2,17 @@
   "name": "ezcall-connect",
   "private": true,
   "scripts": {
-    "test": "node --test pool.test.mjs",
+    "test": "node --test pool.test.mjs domains.test.mjs standalone.test.cjs guard.test.cjs",
     "smoke": "node smoke.cjs"
   },
+  "dependencies": {
+    "@peculiar/asn1-android": "3.1.0",
+    "@peculiar/asn1-schema": "3.1.0",
+    "@peculiar/asn1-x509": "3.1.0",
+    "node-app-attest": "2.2.0",
+    "ws": "8.23.2"
+  },
   "devDependencies": {
-    "ws": "8.21.0",
     "wrangler": "4.147.0",
     "playwright-core": "1.64.1"
   }

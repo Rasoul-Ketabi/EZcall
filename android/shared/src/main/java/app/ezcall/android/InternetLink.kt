@@ -62,28 +62,143 @@ internal class InternetLink(
         android.util.Log.i("EzcallInternet", "Negotiation timed out sent=$sent received=$received")
         fail()
     }
-    private val publish = Runnable { runChecked { publishDescription() } }
+    private val publish = Runnable { runChecked { publishDescription(deadline = true) } }
+    private var waitingForNetwork = false
+    private val recheckCandidates = Runnable {
+        runChecked {
+            if (peer?.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE)
+                publishDescription(deadline = true)
+        }
+    }
     private val disconnect = Runnable { fail() }
 
-    // Senders wait on both independent hubs. The receiver visits one at a time
+    // The sender also listens on the legacy hubs. The receiver visits one at a time
     // so only one matching hub can start a negotiation.
     private val waiting = mutableMapOf<Int, WebSocket>()
-    private val retry = Array(ENDPOINTS.size) { index -> Runnable { runChecked { listen(index) } } }
-    private val delays = LongArray(ENDPOINTS.size) { 3000L }
+    private val retry = Array(InternetRoutes.hosts.size) { index -> Runnable { runChecked { listen(index) } } }
+    private val delays = LongArray(InternetRoutes.hosts.size) { 3000L }
     private var receiverIndex = 0
     private var firstVisit = true
+    private fun networkId() = app.getSystemService(ConnectivityManager::class.java)?.activeNetwork?.networkHandle ?: 0L
+    private var network = 0L
+    private var matchedRoom: String? = null
+    private var authenticated = false
+    private val useRelay get() = secrets.keys.any { hints.prefer(it, network, android.os.SystemClock.elapsedRealtime()) }
+    private var lastRoute = "unknown"
+    private val inspectRoute = Runnable { observeRoute() }
+    private val setupLimit = Runnable { if (!connected && !relayOffered) fail() }
+    val fastRelayRetry get() = sent && received && !relayOffered && !authenticated
+    private var relayOffered = false
+    private var ticketPending = false
+    private var generation = 0
+    private var ticket: String? = null
+    private val usedHubs = mutableSetOf<Int>()
+    private var failedHubs = 0
+    private val openHubs = mutableSetOf<Int>()
+    private var lastFailure = RouteState.CONNECTING
+    val state: RouteState get() = when {
+        stopped -> lastFailure
+        socket != null -> RouteState.CONNECTING
+        openHubs.isNotEmpty() -> RouteState.WAITING
+        InternetRoutes.retryAfterMs() > 0 -> RouteState.LIMITED
+        else -> lastFailure
+    }
     private val switchHub = Runnable {
         runChecked {
             if (socket == null) {
-                waiting.remove(receiverIndex)?.cancel()
-                receiverIndex = 1 - receiverIndex
+                val previous = waiting.remove(receiverIndex)
+                if (!openHubs.remove(receiverIndex) && previous != null)
+                    InternetRoutes.rotate(receiverIndex, previous.request().url.host)
+                previous?.cancel()
+                receiverIndex = (receiverIndex + 1) % retry.size
                 listen(receiverIndex)
             }
         }
     }
 
     fun start() {
-        if (sender) ENDPOINTS.indices.forEach(::listen) else listen(0)
+        network = networkId()
+        val first = if (useRelay) 0 else InternetRoutes.preferred()
+        failedHubs = 0
+        lastFailure = RouteState.CONNECTING
+        authorize(first, initial = true)
+    }
+
+    private val authorization get() = "EZ " + (if (sender) "s" else "r") + " " + secrets.keys.joinToString(" ")
+
+    private fun authorize(index: Int, initial: Boolean = false) {
+        if (ticketPending || stopped || socket != null) return
+        ticketPending = true
+        val current = generation
+        val auth = authorization
+        proofExecutor.execute {
+            val result = runCatching { RelayProof.issue(app, auth).getString("ticket") }.getOrNull()
+            post {
+                if (current != generation || socket != null) return@post
+                ticketPending = false
+                if (result == null) {
+                    lastFailure = RouteState.UNREACHABLE
+                    if (waiting.isEmpty()) fail()
+                    else handler.postDelayed(retry[index], 30000)
+                    return@post
+                }
+                ticket = result
+                usedHubs.clear()
+                ticketDeadline = android.os.SystemClock.elapsedRealtime() + 100_000L
+                listen(index)
+                if (sender && (initial || waiting.isNotEmpty())) for (step in 1 until retry.size) {
+                    val other = (index + step) % retry.size
+                    if (other !in waiting) {
+                        handler.removeCallbacks(retry[other])
+                        handler.postDelayed(retry[other], step * 1500L)
+                    }
+                }
+            }
+        }
+    }
+
+    private var ticketDeadline = 0L
+    fun authenticated() {
+        if (stopped || authenticated) return
+        authenticated = true
+        handler.postDelayed(inspectRoute, 1000)
+    }
+
+    private var path = CallPath.Info()
+    private var inspectedAt = -5000L
+    fun pathInfo(): CallPath.Info {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (authenticated && now - inspectedAt >= 5000) {
+            inspectedAt = now
+            observeRoute(refreshOnly = true)
+        }
+        return path
+    }
+
+    fun sampleCall(event: String) = observeRoute(event)
+    private fun observeRoute(event: String? = null, refreshOnly: Boolean = false) {
+        val pc = peer ?: return
+        if (!connected || stopped) return
+        pc.getStats { report ->
+            val info = CallPath.inspect(report.statsMap.mapValues { it.value.members })
+            val route = info.route
+            if (event != null && sender) proofExecutor.execute {
+                runCatching { RelayProof.issue(app, "sample $event $route") }
+            }
+            post {
+                if (authenticated) path = info
+                if (authenticated && route != "unknown") {
+                    matchedRoom?.let { hints.remember(it, networkId(), android.os.SystemClock.elapsedRealtime(), route) }
+                    if (route != lastRoute) android.util.Log.i("EzcallInternet","Selected ICE path=$route")
+                    lastRoute = route
+                }
+                if (relayOffered && event == null && !refreshOnly) handler.postDelayed(inspectRoute, 45000L)
+            }
+        }
+    }
+
+    fun handshakeFailed() {
+        if (fastRelayRetry) matchedRoom?.let { hints.remember(it, network, android.os.SystemClock.elapsedRealtime(), "failed") }
     }
 
     private fun listen(index: Int) {
@@ -91,13 +206,15 @@ internal class InternetLink(
         val now = android.os.SystemClock.elapsedRealtime()
         if (blockedUntil[index] > now) {
             if (sender) handler.postDelayed(retry[index], blockedUntil[index] - now)
-            else if (blockedUntil[1-index] <= now) listen(1-index)
+            else if (blockedUntil.min() <= now) listen((index + 1) % retry.size)
             else handler.postDelayed(retry[index], blockedUntil.min() - now)
             return
         }
-        val role = if (sender) "s" else "r"
-        val request = Request.Builder().url(ENDPOINTS[index])
-            .header("Authorization", "EZ $role " + secrets.keys.joinToString(" ")).build()
+        if (index in usedHubs || now >= ticketDeadline) { authorize(index); return }
+        usedHubs.add(index)
+        val request = Request.Builder().url("wss://${InternetRoutes.host(index)}/v1/link")
+            .header("Authorization", authorization).header("X-EZ-Ticket", checkNotNull(ticket))
+            .apply { if (useRelay) header("X-EZ-Relay", "retry") }.build()
         if (!sender) {
             receiverIndex = index
             handler.removeCallbacks(switchHub)
@@ -107,6 +224,9 @@ internal class InternetLink(
         waiting[index] = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = post {
                 if (waiting[index] === webSocket) {
+                    InternetRoutes.opened(index, android.os.SystemClock.elapsedRealtime() - now)
+                    openHubs.add(index)
+                    failedHubs = 0
                     delays[index] = 3000L
                     android.util.Log.i("EzcallInternet", "Signaling ready hub=$index")
                 }
@@ -117,7 +237,7 @@ internal class InternetLink(
                     waiting.remove(index)
                     cancelWaiting()
                     android.util.Log.i("EzcallInternet", "Selected hub=$index")
-                    create(JSONObject(text))
+                    create(JSONObject(text), index)
                 } else if (socket === webSocket) {
                     require(!received && text.length <= 48000)
                     received = true
@@ -125,6 +245,7 @@ internal class InternetLink(
                     val type = if (sender) SessionDescription.Type.ANSWER else SessionDescription.Type.OFFER
                     val description = Wire.decode(bytes)
                     logCandidates("remote", description)
+                    if (sender && !relayOffered) handler.postDelayed(setupLimit, 9500L)
                     peer!!.setRemoteDescription(observer { if (!sender) createDescription() },
                         SessionDescription(type, description))
                 }
@@ -146,6 +267,9 @@ internal class InternetLink(
         }
         if (waiting[index] !== webSocket) return
         waiting.remove(index)
+        openHubs.remove(index)
+        lastFailure = RouteState.UNREACHABLE
+        if (response?.code != 429) InternetRoutes.rotate(index, webSocket.request().url.host)
         if (response?.code == 429) {
             val seconds = response.header("Retry-After")?.toLongOrNull()?.coerceIn(1,86400) ?: 60L
             blockedUntil[index] = android.os.SystemClock.elapsedRealtime() + seconds * 1000
@@ -156,37 +280,58 @@ internal class InternetLink(
             delays[index] = (2 * delays[index]).coerceAtMost(120000)
         } else {
             handler.removeCallbacks(switchHub)
-            if (index == 0) listen(1) else fail()
+            if (++failedHubs < InternetRoutes.hosts.sumOf { it.size } && InternetRoutes.retryAfterMs() == 0L)
+                listen((index + 1) % retry.size) else fail()
         }
     }
 
     private fun cancelWaiting() {
+        generation++
+        ticketPending = false
+        ticket = null
+        ticketDeadline = 0L
         handler.removeCallbacks(switchHub)
         retry.forEach { handler.removeCallbacks(it) }
         waiting.values.forEach { it.cancel() }
         waiting.clear()
+        openHubs.clear()
     }
 
     fun networkRestored() {
-        if (stopped || connected || peer != null) return
+        if (stopped || connected || peer != null || socket != null) return
         cancelWaiting()
         delays.fill(3000L)
         firstVisit = true
         start()
     }
 
-    private fun create(config: JSONObject) {
+    private fun create(config: JSONObject, index: Int) {
         android.util.Log.i("EzcallInternet", "Signaling matched, relay offered=" + config.has("username"))
         id = config.getString("id")
         require(id.matches(Regex("[a-f0-9-]{36}")))
-        key = requireNotNull(secrets[config.getString("key")])
-        val servers = mutableListOf(PeerConnection.IceServer.builder("stun:stun.cloudflare.com:3478").createIceServer())
-        if (config.has("username")) {
-            servers += PeerConnection.IceServer.builder(listOf("turn:turn.cloudflare.com:3478?transport=udp",
-                "turns:turn.cloudflare.com:5349?transport=tcp"))
+        val room = config.getString("key")
+        key = requireNotNull(secrets[room])
+        matchedRoom = room
+        val servers = mutableListOf(PeerConnection.IceServer.builder(
+            listOf("stun:turn.nian.trade:3478", "stun:stun.cloudflare.com:3478")).createIceServer())
+        val independent = index == 0 && config.optString("provider") != "cloudflare"
+        relayOffered = config.has("username")
+        if (relayOffered) {
+            val host = if (independent) "turn.nian.trade" else "turn.cloudflare.com"
+            val fallback = if (independent) "turn:$host:3478?transport=tcp" else "turns:$host:443?transport=tcp"
+            servers += PeerConnection.IceServer.builder(listOf("turn:$host:3478?transport=udp",
+                "turns:$host:5349?transport=tcp", fallback))
                 .setUsername(config.getString("username")).setPassword(config.getString("credential")).createIceServer()
         }
         val rtc = PeerConnection.RTCConfiguration(servers)
+        // Prefer the app's active VPN without binding sockets to a physical network.
+        // Leave ordinary ICE candidates eligible when the OS permits them.
+        if (InternetRoutes.preferVpn(useRelay, InternetRoutes.vpnAvailable(app))) {
+            rtc.networkPreference = PeerConnection.AdapterType.VPN
+        }
+        // Keep direct pairs eligible when TURN was needed initially. ICE can
+        // change the selected pair without breaking the existing data channels.
+        if (relayOffered) rtc.iceBackupCandidatePairPingInterval = 5000
         peer = checkNotNull(factory(app).createPeerConnection(rtc, this))
         control = channel(false)
         audio = channel(true)
@@ -207,6 +352,7 @@ internal class InternetLink(
                 when (channel.state()) {
                     DataChannel.State.OPEN -> if (!voice && !connected) {
                         connected = true
+                        handler.removeCallbacks(setupLimit)
                         handler.removeCallbacks(timeout)
                         opened()
                     }
@@ -250,9 +396,21 @@ internal class InternetLink(
         android.util.Log.i("EzcallInternet", "$side candidates total=${rows.size} udpHost=$host mapped=$mapped relay=$relay")
     }
 
-    private fun publishDescription() {
+    private fun publishDescription(deadline: Boolean = false) {
         if (sent) return
-        val description = peer!!.localDescription.description
+        val description = peer?.localDescription?.description ?: return
+        // Some Android VPNs report COMPLETE before the initial network callbacks.
+        // Our signaling protocol forwards only one SDP. Give late interfaces a short
+        // grace period, retaining the normal 8.5 s cap if gathering resumes.
+        if (InternetRoutes.waitForNetwork(description, deadline)) {
+            if (!waitingForNetwork) {
+                waitingForNetwork = true
+                handler.postDelayed(recheckCandidates, 1200)
+            }
+            return
+        }
+        handler.removeCallbacks(recheckCandidates)
+        handler.removeCallbacks(publish)
         logCandidates("local", description)
         val sdp = description.toByteArray()
         val sealed = InternetSignal.encrypt(key,id,if (sender) "s" else "r",sdp)
@@ -274,12 +432,21 @@ internal class InternetLink(
     private fun runChecked(action: () -> Unit) {
         if (!stopped) try { action() } catch (_: Exception) { fail() } catch (_: LinkageError) { fail() }
     }
-    private fun fail() { if (!stopped) { close(); ended() } }
+    private fun fail() {
+        if (stopped) return
+        if (socket != null && !authenticated) {
+            lastFailure = RouteState.ICE_FAILED
+            handshakeFailed()
+        }
+        if (InternetRoutes.retryAfterMs() > 0) lastFailure = RouteState.LIMITED
+        close()
+        ended()
+    }
     fun close() {
         if (stopped) return
         stopped = true
         connected = false
-        listOf(timeout,publish,disconnect).forEach { handler.removeCallbacks(it) }
+        listOf(timeout,publish,recheckCandidates,disconnect,inspectRoute,setupLimit).forEach { handler.removeCallbacks(it) }
         cancelWaiting()
         socket?.cancel()
         for (c in listOfNotNull(control,audio)) { c.unregisterObserver(); c.dispose() }
@@ -311,12 +478,10 @@ internal class InternetLink(
     override fun onDataChannel(channel: DataChannel) = post { channel.dispose(); fail() }
 
     companion object {
-        private val ENDPOINTS = listOf(
-            "wss://ezcall-connect.ehsatnb.workers.dev/v1/link",
-            "wss://ezcall-connect-backup.e1gszq85ysqhuo635nweegodhk-wo.workers.dev/v1/link"
-        )
-        private val blockedUntil = LongArray(ENDPOINTS.size)
-        private val client by lazy { OkHttpClient.Builder().followRedirects(false)
+        private val hints = RelayHints()
+        private val proofExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private val blockedUntil = InternetRoutes.blockedUntil
+        private val client by lazy { OkHttpClient.Builder().followRedirects(false).connectTimeout(6, TimeUnit.SECONDS)
             .pingInterval(45, TimeUnit.SECONDS).build() }
         private var shared: PeerConnectionFactory? = null
         @Synchronized private fun factory(app: Context): PeerConnectionFactory {
@@ -349,7 +514,8 @@ internal class NetworkRecovery(context: Context, private val handler: Handler, r
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             if (!running || current != network) return
             val usable = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
             if (usable && !validated && seen) {
                 handler.removeCallbacks(resume)
                 handler.postDelayed(resume, 400)

@@ -26,7 +26,12 @@ export function rollover(state, now) {
     for (const [id,u] of Object.entries(state.usage)) usage[id] = {turnMB:u.turnMB || 0}
   return {date:today, usage, hits:{}, failures:state.failures || {}}
 }
-export const admission = {requests:1, objects:2, writes:2, seconds:1}
+// One hibernatable 128 MiB Hub per account, shared by every socket. Even an
+// always-active Hub uses 10,800 GB-s/day. Only observed account duration belongs
+// in the seconds counter. Retain all other reservations and existing ledgers.
+// Reserve the ledger update plus insertion and expiry of the replay row
+// with its primary key and expiry indexes, including cleanup in a later window.
+export const admission = {requests:1, objects:2, writes:8}
 export const sessionCost = {requests:1, objects:0, writes:0, seconds:0, turnMB:180}
 export function fits(pool, state, account, cost) {
   const used = state.usage[account] || {}

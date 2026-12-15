@@ -2311,6 +2311,121 @@ private struct ContactsView: View {
 }
 
 @MainActor
+private struct InternetSettings: View {
+    @ObservedObject var relay: RelayController
+    @AppStorage("internetRoutePriority") private var priority = 0
+    @State private var checking = false
+    @State private var results: [Int?] = []
+    @State private var verified: Bool?
+
+    private var connection: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let link = relay.activeInternetLink
+            let path = link?.pathInfo
+            VStack(alignment: .leading, spacing: 14) {
+                Label {
+                    Text(LocalizedStringKey(relay.internetRouteLabel)).font(.headline)
+                } icon: {
+                    Image(systemName: link != nil ? "globe" : relay.status == .connected ? "link" : "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(relay.status == .connected ? Color.green : Color.accentColor)
+                }
+                if link != nil {
+                    Divider()
+                    LabeledContent("WebRTC route") {
+                        if let relayed = path?.relayed {
+                            if relayed { Text("Relayed via TURN") } else { Text("Direct connection") }
+                        } else { Text("Checking route…") }
+                    }
+                    if let ms = path?.rtt {
+                        LabeledContent("Round-trip time") { Text(verbatim: "\(ms) ms").monospacedDigit() }
+                    }
+                }
+                LabeledContent {
+                    if path?.vpn == true { Text("VPN in use") }
+                    else { Text("System routing") }
+                } label: { Label("VPN", systemImage: "lock.shield") }
+                if InternetLink.retrySeconds > 0 {
+                    Text("Retry in") + Text(" \(InternetLink.retrySeconds) ") + Text("seconds")
+                }
+                if relay.isPaired && !relay.connectionPaused && relay.status != .connected {
+                    Button(action: relay.tryInternetNow) {
+                        Label("Try Internet now", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!relay.canTryInternet)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        .task {
+            while !Task.isCancelled {
+                relay.activeInternetLink?.refreshPath()
+                do { try await Task.sleep(for: .seconds(5)) } catch { break }
+            }
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                connection
+            } header: {
+                Text("Connection status")
+            } footer: {
+                if !relay.isPaired || relay.connectionPaused {
+                    Text("Pair the phones and start the service first.")
+                } else {
+                    Text("If a VPN is available to this app, the system can use it. Your VPN settings control which routes are allowed.")
+                }
+            }
+            Section {
+                Picker("Connection preference", selection: $priority) {
+                    Text("Automatic").tag(0)
+                    Text("Prefer Bluetooth").tag(1)
+                    Text("Prefer Internet").tag(2)
+                }
+                .pickerStyle(.menu)
+            } footer: {
+                Text("Applies to the next connection. Calls and active links stay connected.")
+            }
+            Section {
+                Button { checking = true } label: {
+                    if checking { ProgressView("Checking servers…") }
+                    else { Label("Check servers", systemImage: "network") }
+                }
+                .disabled(checking)
+                .task(id: checking) {
+                    guard checking else { return }
+                    async let installation = InternetLink.verifyInstallation()
+                    results = await InternetLink.probeServers()
+                    verified = await installation
+                    checking = false
+                }
+                if !checking {
+                    if let verified {
+                        if verified { Label("App verified", systemImage: "checkmark.shield") }
+                        else { Label("Could not verify this installation", systemImage: "exclamationmark.shield") }
+                    }
+                    ForEach(results.indices, id: \.self) { index in
+                        let title = index == 0 ? ezText("Primary") : ezText("Backup") + " \(index)"
+                        LabeledContent(title) {
+                            if !InternetLink.available(index) { Text("Server busy. Try again later.") }
+                            else if let ms = results[index] { Text(verbatim: "\(ms) ms") }
+                            else { Text("Server unreachable") }
+                        }
+                    }
+                }
+            } header: {
+                Text("Server check")
+            } footer: {
+                Text("Signaling only. This check does not test call audio.")
+            }
+        }
+        .navigationTitle("Internet connection")
+    }
+}
+
+@MainActor
 private struct RelaySettings: View {
     @ObservedObject var relay: RelayController
     @Binding var phoneToolDestination: PhoneToolDestination?
@@ -2470,6 +2585,18 @@ private struct RelaySettings: View {
         Form {
             Section {
                 LabeledContent("Status") { Text(LocalizedStringKey(relay.status.title)) }
+                NavigationLink {
+                    InternetSettings(relay: relay)
+                } label: {
+                    Label {
+                        VStack(alignment: .leading) {
+                            Text("Internet connection")
+                            if relay.status == .connected {
+                                Text(LocalizedStringKey(relay.internetRouteLabel)).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    } icon: { Image(systemName: "globe") }
+                }
                 if relay.status == .denied {
                     Button(action: openSettings) {
                         Label("Allow Bluetooth in Settings", systemImage: "gearshape")

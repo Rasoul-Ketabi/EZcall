@@ -1,0 +1,45 @@
+<resources>
+    <string-array name="ez_internet_route">
+        <item>Internet connection</item>
+        <item>Automatic</item>
+        <item>Prefer Bluetooth</item>
+        <item>Prefer Internet</item>
+        <item>Connected via Internet (WebRTC)</item>
+        <item>Connected via Bluetooth</item>
+        <item>Waiting for the other phone</item>
+        <item>Connecting via Internet…</item>
+        <item>Server busy. Try again later.</item>
+        <item>Server unreachable</item>
+        <item>WebRTC could not establish a path</item>
+        <item>No active connection</item>
+        <item>Try Internet now</item>
+        <item>Check servers</item>
+        <item>Checking servers…</item>
+        <item>Connection preference</item>
+        <item>Applies to the next connection. Calls and active links stay connected.</item>
+        <item>Pair the phones and start the service first.</item>
+        <item>No changes during a call or while connecting.</item>
+        <item>Primary</item>
+        <item>Backup</item>
+        <item>Signaling only. This check does not test call audio.</item>
+        <item>Connected via Internet and Bluetooth</item>
+        <item>Retry in</item>
+        <item>s</item>
+        <item>Call audio via Wi-Fi</item>
+        <item>App verified</item>
+        <item>Could not verify this installation</item>
+        <item>Direct connection</item>
+        <item>Relayed via TURN</item>
+        <item>Checking route…</item>
+        <item>Round-trip time</item>
+        <item>VPN in use</item>
+        <item>System routing</item>
+        <item>VPN available for retries</item>
+        <item>If the default connection fails, WebRTC prefers an available VPN on retry. Your phone’s network rules still apply.</item>
+        <item>Close</item>
+        <item>ms</item>
+        <item>WebRTC route</item>
+        <item>Check again</item>
+        <item>VPN</item>
+    </string-array>
+</resources>

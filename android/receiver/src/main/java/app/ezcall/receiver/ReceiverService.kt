@@ -1,5 +1,7 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.RouteState
+
 import app.ezcall.android.ezcallContext
 import app.ezcall.android.BleAudioReception
 import android.Manifest.permission
@@ -556,6 +558,14 @@ internal class ReceiverService : Service() {
         val sent = send("ping", id, JSONObject().put("diagnostic", "1"))
         if (!sent) ConnectionCheck.signal(LinkStage.ROUND_TRIP, LinkIssue.SEND_FAILED)
         return sent
+    }
+
+    fun internetPath() = link?.internetPath()
+    fun internetState() = if (state.callTransport == ReceiverCallTransport.WIFI && state.inCall != null)
+        RouteState.WIFI else link?.internetState() ?: RouteState.INACTIVE
+    fun tryInternet(): RouteState {
+        if (leaving || closing || state.inCall != null || audioIntentID != null) return RouteState.BUSY
+        return link?.tryNow() ?: RouteState.INACTIVE
     }
 
     fun retryConnectionTest() {
