@@ -1,72 +1,109 @@
-# ezcall
+<div align="center">
 
-[English website](https://ehsatn.github.io/EZcall/en.html) · [Releases](https://github.com/ehsatn/EZcall/releases) · [فارسی](README.fa.md)
+<img src="docs/assets/ezcall-landing-phones.webp" width="270" alt="Three phones linked through EZcall">
 
-[<img src="docs/assets/readme/en-telegram.webp" width="780" alt="Join EZcall on Telegram for updates, setup guides and support">](https://t.me/ezcallapp)
+# EZcall
 
-[<img src="docs/assets/readme/en-sender.png" width="157" alt="Download Android Sender APK">][download-sender] [<img src="docs/assets/readme/en-receiver.png" width="157" alt="Download Android Receiver APK">][download-receiver] [App Store][app-store]
+**Use your Android SIM from your iPhone or a second Android phone.**
 
-[<img src="docs/assets/readme/en-support.png" width="161" alt="Financial support">](https://ehsatn.github.io/EZcall/en.html#support) [<img src="docs/assets/readme/en-star.png" width="146" alt="Star ezcall on GitHub">](https://github.com/ehsatn/EZcall#start-of-content)
+Make and answer calls, send and receive SMS, and sync contacts from the Android phone that holds your SIM.
 
-With ezcall you can **make outgoing calls**, **answer incoming calls**, **send SMS** and **receive SMS** on the same iPhone or second Android phone, all using the Android Sender’s SIM. ezcall also syncs a copy of your Android contacts. Pairing and local relay work over Bluetooth Low Energy without an account or internet access. Android runs a visible background relay that reconnects automatically after pairing. Support is optional and every relay feature is free.
+**[Download](#download) · [Quick setup](#quick-setup) · [Website][website] · [فارسی](README.fa.md)**
 
-The EZcall server wakes a paired iPhone for incoming calls via Apple PushKit and receives technical connection reports you choose to send. All three apps can send a connection test report, and Android Sender can send a separate device report. Call audio, texts and contacts travel directly between your devices.
+</div>
 
-[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-sender-0.1.74-release.apk
-[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-receiver-0.1.51-release.apk
-[app-store]: https://apps.apple.com/app/id6839342016
+## Download
 
-## Downloads
-
-| Device | Release file | Requirements |
+| Install on | App | Requirements |
 | --- | --- | --- |
-| Android with the SIM | [Sender 0.1.74 · APK][download-sender] | Android 8+, telephony and BLE peripheral advertising. Relayed SIM call audio requires Android 13+ and supported hardware. |
-| Second Android phone | [Receiver 0.1.51 · APK][download-receiver] | Android 10+ and BLE |
-| iPhone | [Download EZcall on the App Store][app-store] | iOS 16+ |
+| Android phone with the SIM | [**Sender APK**][download-sender] | Android 8+, telephony and Bluetooth LE advertising |
+| Second Android phone | [**Receiver APK**][download-receiver] | Android 10+ and Bluetooth LE |
+| iPhone | [**App Store**][app-store] | iOS 16+ |
 
-Open the APK on the phone that will perform that role and follow Android’s installer prompts. Each component has its own version. The release includes SHA-256 checksums. Sender 0.1.9 changed its Android application ID. If upgrading from 0.1.8, pair the new Sender and repeat optional call-audio setup. [Release notes and checksums](https://github.com/ehsatn/EZcall/releases/latest)
+Open the APK on the phone that will perform that role. The release page has version history and SHA-256 checksums. [Android releases and checksums][releases]
 
-## Set up a sending and receiving phone
+## Quick setup
 
-1. On Android 8 or later, install the Sender APK from the table above on a phone that supports BLE peripheral advertising. To build it yourself, open the `android` directory in Android Studio and follow the [Android build instructions](android/README.md).
-2. On the receiving phone, install the Android Receiver APK or open the App Store link from the table above. The iPhone app uses Liquid Glass on iOS 26 or later. [Android Receiver instructions](android/receiver/README.md) · [iOS build instructions](ios/README.md)
-3. On the Sender, open **Connection → Show QR code** and grant Nearby devices access if Android asks. On the receiving phone, scan the QR code and allow notifications for incoming calls and SMS. After pairing, choose what to share under **Sharing**. Optional call audio setup is under **Settings**.
-4. On iPhone, tap the gear at the top left of **Recents**, then **Test Connection**. Use the bottom tabs for **Recents**, **Contacts**, **Keypad** and **Messages**. In **Messages**, search or tap the compose button to send an SMS. Sending uses the Android SIM and requires **Send SMS** on the sender.
-5. On Android Receiver, open **Settings → Test connection** and use **Calls**, **Messages** and **Contacts**. Under **Connection** on the Sender, use **Add receiving device** to pair another device, up to eight saved pairings. Tap a saved device to disconnect it or forget it.
+1. **Show the pairing code.** Turn on Bluetooth on both phones. On the Sender, open **Connection → Show QR code** and allow access to nearby devices if prompted.
+2. **Scan on the receiving phone.** Open EZcall on your iPhone or Android Receiver, scan the QR code, and allow notifications. On the Sender, open **Sharing** and choose what the receiver can access.
+3. **Test the connection.** Open **Settings → Test connection** on the receiver. On iPhone, open Settings with the gear in **Recents**. [Illustrated setup guide][guide]
 
-With **Call control** enabled on Android, the receiving app can answer, decline and place calls on Android's SIM. On iPhone this uses the iOS call screen. After setting up call audio on Android over Wireless debugging, those calls play through the receiving phone. Phones that allow call audio injection also carry the receiving phone’s microphone to the caller. [Android setup](android/README.md#call-audio)
+On the Sender, enable **Call control** to dial, answer or decline from the receiver. Enable **Send SMS** to send messages using the Sender’s SIM.
 
-The app uses its own calls, SMS and contacts views. Without call control, an incoming-call alert displays the Android call. With Call control enabled, calls handled by ezcall also appear in the iPhone’s Phone Recents and can be redialed through the paired Android. Android SMS appears in ezcall. Android may offer only a call-state alert if the caller number is unavailable. Current versions sync up to 5,000 SMS in pages of 100. Older versions without paged sync receive up to 100 recent messages. Contact sync is limited to 5,000 records. [Apple default calling apps](https://developer.apple.com/documentation/CallKit/Preparing-your-app-to-be-the-default-calling-app) · [Apple carrier messaging](https://developer.apple.com/documentation/telephonymessagingkit)
+## What you can do
 
-## Development
+| Feature | How it works |
+| --- | --- |
+| **Calls** | Dial and answer using the Sender’s SIM. iPhone shows incoming calls through CallKit. For audio on the receiving phone, complete the optional setup on a compatible Android 13+ Sender. [Set up call audio][audio] |
+| **Messages and contacts** | Use EZcall to view synced texts and contacts. Turn on **Send SMS** if you want to reply or start a conversation through the Sender’s carrier. [SMS guide][sms] |
+| **Bluetooth and internet** | Pair nearby over Bluetooth. Local use works without an account or internet access. Compatible app versions can relay calls and texts when both devices are online and the Sender has cellular service. [Internet setup][internet] |
 
-| Platform | Stack | Primary guides |
-| --- | --- | --- |
-| Android 8+ Sender, Android 10+ Receiver | Kotlin, Android BLE GATT server for the sender, central for the receiver, and foreground services | [BLE overview](https://developer.android.com/develop/connectivity/bluetooth/ble/ble-overview) · [Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) · [GATT server](https://developer.android.com/reference/android/bluetooth/BluetoothGattServer) · [Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types) · [SMS APIs](https://developer.android.com/reference/android/provider/Telephony.Sms) · [Contacts Provider](https://developer.android.com/identity/providers/contacts-provider) |
-| iOS 16+ | SwiftUI, Core Bluetooth central/restoration and local notifications | [Central programming guide](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/PerformingCommonCentralRoleTasks/PerformingCommonCentralRoleTasks.html) · [Bluetooth background execution](https://developer.apple.com/library/archive/documentation/NetworkingInternetWeb/Conceptual/CoreBluetooth_concepts/CoreBluetoothBackgroundProcessingForIOSApps/PerformingTasksWhileYourAppIsInTheBackground.html) · [Restoration limits](https://developer.apple.com/library/archive/qa/qa1962/_index.html) · [Local notifications](https://developer.apple.com/documentation/usernotifications/scheduling-a-notification-locally-from-your-app) · [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) |
+## Compatibility and privacy
 
-- [Bluetooth protocol and test vectors](docs/protocol-v1.md)
-- [Security design and device tests](docs/security.md)
-- [Android Receiver setup and build](android/receiver/README.md)
+<details>
+<summary><strong>Call audio and background delivery</strong></summary>
 
-## Distribution
+Call audio support varies by Sender model. On some devices, the receiver can play call audio while the caller still hears the Sender’s microphone. Use the audio test after setup to check both directions. [Call audio guide][audio]
 
-Google Play reviews access to SMS and call logs. Its published exceptions include cross-device synchronization. The installer and OS must permit restricted permissions on the test device as well. Enable only the categories you want and check the permission status on Android. [Google Play SMS and Call Log policy](https://support.google.com/googleplay/android-developer/answer/10208820)
+Keep the Sender’s Bluetooth and foreground relay service running for local delivery. If Bluetooth disconnects, Apple PushKit can wake the paired iPhone over the internet for an incoming call. Reopen EZcall after force-quitting it on iPhone. [Background delivery FAQ][background]
 
-Android shows optional wallet addresses and a feedback link under **Support ezcall**. The iPhone app offers a review link for the public App Store release or a feedback link for the beta. [iOS review configuration](ios/README.md#reviews)
+</details>
 
-iOS background delivery is subject to system Bluetooth restoration limits. After explicitly force-quitting ezcall on iPhone, reopen it to resume background delivery. When a relay is offline, recent SMS can be recovered with a sync. If the Bluetooth connection drops, PushKit can wake the paired iPhone over the internet for an incoming call. [Apple restoration behavior](https://developer.apple.com/library/archive/qa/qa1962/_index.html)
+<details>
+<summary><strong>Pairings, sync limits and older releases</strong></summary>
 
-## Build and contribute
+The Sender can save up to eight pairings. Open **Connection** to add a receiver, disconnect it or forget it. EZcall can sync up to 5,000 texts and 5,000 contacts. Older releases without paged sync receive up to 100 recent texts.
 
-For Android, install JDK 21 and Android SDK 36. Run the following from the `android` directory. On Windows use `.\gradlew.bat` in place of `./gradlew`.
+The Sender’s application ID changed in version 0.1.9. If you are moving from 0.1.8, pair the new Sender and repeat the optional call audio setup. [Android build and device guide](android/README.md)
+
+</details>
+
+<details>
+<summary><strong>Privacy and removing a device</strong></summary>
+
+Show the pairing QR code only to a device you trust. To remove an old receiver, forget it under **Connection** on the Sender and clear its pairing and synced data on the receiver. EZcall can send a technical diagnostic report when you choose to share it. [Server and privacy FAQ][server] · [Security documentation](docs/security.md)
+
+</details>
+
+## Build from source
+
+| Component | Documentation |
+| --- | --- |
+| Android Sender · Kotlin | [Build, sign and test on a device](android/README.md) |
+| Android Receiver · Kotlin | [Build and test the receiver](android/receiver/README.md) |
+| iPhone · SwiftUI | [Xcode, signing and device checks](ios/README.md) |
+| Network services | [Internet relay](services/relay/README.md) · [iPhone call wake-up](services/push/README.md) |
+| Bluetooth protocol | [Specification](docs/protocol-v1.md) · [Shared test vector](tests/protocol-v1.json) |
+
+<details>
+<summary><strong>Android debug builds and unit tests</strong></summary>
+
+Install JDK 21 and Android SDK 36, then run this command from `android/`. On Windows, replace `./gradlew` with `.\gradlew.bat`.
 
 ```sh
 ./gradlew :app:assembleDebug :receiver:assembleDebug :app:testDebugUnitTest :receiver:testDebugUnitTest
 ```
 
-The [iPhone guide](ios/README.md) covers signing, Swift protocol checks and physical-device tests. The Kotlin and Swift implementations share a [test vector](tests/protocol-v1.json). GitHub Pages serves the static Persian and English entry points in `docs/index.html` and `docs/en.html` on `main`.
+</details>
 
-For a bug report, include both device models, OS and app versions, and steps to reproduce. Remove phone numbers, SMS contents and pairing codes. For a pull request, describe how you tested the affected role. [GitHub Issues](https://github.com/ehsatn/EZcall/issues)
+## Help and contributions
 
-Original ezcall code is available under the [MIT License](LICENSE). Third-party components retain their own terms. [Third-party notices](THIRD_PARTY.md)
+For a bug report, include both device models, OS and app versions, and the steps to reproduce it. Remove phone numbers, message contents and pairing codes. For a pull request, describe the affected app or service and how you tested it. [Open an issue][issues]
+
+[FAQ][faq] · [Telegram][telegram] · [Support EZcall][support] · [MIT License](LICENSE) · [Third-party notices](THIRD_PARTY.md)
+
+[website]: https://ehsatn.github.io/EZcall/en.html
+[guide]: https://ehsatn.github.io/EZcall/guide-en.html#pairing
+[audio]: https://ehsatn.github.io/EZcall/guide-en.html#audio
+[sms]: https://ehsatn.github.io/EZcall/guide-en.html#sms
+[internet]: https://ehsatn.github.io/EZcall/guide-en.html#internet
+[faq]: https://ehsatn.github.io/EZcall/faq-en.html
+[background]: https://ehsatn.github.io/EZcall/faq-en.html#background
+[server]: https://ehsatn.github.io/EZcall/faq-en.html#server-use
+[support]: https://ehsatn.github.io/EZcall/en.html#support
+[download-sender]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-sender-0.1.74-release.apk
+[download-receiver]: https://github.com/ehsatn/EZcall/releases/download/android-0.1.74-0.1.51/ezcall-receiver-0.1.51-release.apk
+[releases]: https://github.com/ehsatn/EZcall/releases
+[app-store]: https://apps.apple.com/app/id6839342016
+[telegram]: https://t.me/ezcallapp
+[issues]: https://github.com/ehsatn/EZcall/issues
