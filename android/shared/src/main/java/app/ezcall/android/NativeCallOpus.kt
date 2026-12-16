@@ -46,6 +46,9 @@ internal class NativeCallOpus(packetLimit: Int) : Opus.CallEncoder {
     companion object {
         const val CAPABILITY = "libopus_downlink"
 
+        fun openEncoderOrNull(packetLimit: Int): Opus.CallEncoder? =
+            if (available && packetLimit in 1..1275) runCatching { NativeCallOpus(packetLimit) }.getOrNull() else null
+
         fun preferred(media: CallMedia, receiverSupportsLibOpus: Boolean, guided: Boolean) =
             media == CallMedia.COC && receiverSupportsLibOpus && !guided
 

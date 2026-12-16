@@ -131,7 +131,7 @@ internal class ReceiverAudio(
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         ).setAudioFormat(format).setBufferSizeInBytes(maxOf(minimum, Opus.FRAME_BYTES * 3)).build()
         try {
-            val nativeDecoder = if (directOpus) NativeCallOpus.Decoder.openOrNull() else null
+            val nativeDecoder = NativeCallOpus.Decoder.openOrNull()
             val decoder: Opus.CallDecoder = nativeDecoder ?: Opus.Decoder()
             try {
                 val startThreshold = if (Build.VERSION.SDK_INT >= 31) {
@@ -145,7 +145,7 @@ internal class ReceiverAudio(
                 }
                 onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=$startThreshold frames")
                 val codec = if (nativeDecoder != null) "libopus" else "system"
-                Log.i("EzcallReceiver", "Downlink codec: $codec")
+                Log.i("EzcallReceiver", "Downlink codec: $codec (negotiated=$directOpus)")
                 onTestDetail?.invoke("Downlink codec: $codec")
                 onPlaying()
                 playLive(sink, decoder, live, startThreshold)
@@ -274,7 +274,9 @@ internal class ReceiverAudio(
         var recordedFrames = 0
         var encodedPackets = 0
         val interruption = MicrophoneInterruption()
-        var encoder: Opus.Encoder? = null
+        var encoder: Opus.CallEncoder? = null
+        fun newEncoder(): Opus.CallEncoder =
+            NativeCallOpus.openEncoderOrNull(payloadLimit) ?: Opus.Encoder(payloadLimit)
         fun discardCapturedAudio() {
             halves.clear()
             val previous = encoder
@@ -282,7 +284,7 @@ internal class ReceiverAudio(
             previous?.release()
         }
         try {
-            encoder = Opus.Encoder(payloadLimit)
+            encoder = newEncoder()
             try {
                 synchronized(devices) {
                     if (!running) return
@@ -371,7 +373,7 @@ internal class ReceiverAudio(
                         continue
                     }
                     val frame = if (sendRaw == null) buffer else halves.collect(buffer) ?: continue
-                    val codec = encoder ?: Opus.Encoder(payloadLimit).also { encoder = it }
+                    val codec = encoder ?: newEncoder().also { encoder = it }
                     val packets = codec.encode(frame)
                     encodedPackets += packets.size
                     packets.forEach { send(it, capturedAt, capture) }
