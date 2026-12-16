@@ -190,8 +190,8 @@ After authentication the Sender sends `capabilities` and the Receiver sends `rea
 When `sms_workflow` is `1` and `sms_read_write` is true, incremental sync carries read state in both directions.
 
 - The Receiver sends `sync` with `smsWorkflow: 1` and its cursor.
-- On the final page of a snapshot (`moreSMS` absent or false), the Sender includes `smsReadFloor` and `smsReadCeiling` cursor values in `sync_end`. It also sends one or more `sms_unread_batch` frames with `id` equal to the snapshot request and `rows` containing unread inbox `Sms._ID` values in the snapshot window. Each frame has at most 250 rows and a snapshot has at most 5,000 rows. The Receiver applies unread rows only when committing that snapshot.
-- When the owner changes a message's read state on the Receiver, the Receiver sends `sms_read` with a new request `id`, boolean `read`, and up to 50 `items` of `{id, row}`. The Sender verifies the provider row, SMS ID and its own current write access, updates the provider (`READ` and `SEEN`) and returns the confirmed IDs in `sms_read_result.applied`. Unconfirmed IDs remain omitted; the Receiver shows that status was not confirmed and does not replay blindly.
+- On the final page of a snapshot (`moreSMS` absent or false), the Sender includes `smsReadFloor` and `smsReadCeiling` cursor values in `sync_end`. It also sends zero or more `sms_unread_batch` frames with `id` equal to the snapshot request and `rows` containing unread inbox `Sms._ID` values in the snapshot window. Each frame has at most 250 rows and a snapshot has at most 5,000 rows. The Receiver applies unread rows only when committing that snapshot.
+- When the owner changes a message's read state on the Receiver, the Receiver sends `sms_read` with a new request `id`, boolean `read`, and up to 50 `items` of `{id, row}`. The Sender verifies the provider row, SMS ID and its own current write access, updates `READ` and sets `SEEN` when marking a message read and returns the confirmed IDs in `sms_read_result.applied`. The Sender omits unconfirmed IDs. After 15 seconds without a response, Android and iOS Receivers can retry once with a fresh request ID for eligible pending changes.
 - `sms_read_write` is advertised only while the Sender app has Android permission to update the SMS provider. Older Senders omit the field and Receivers remain local-only.
 
 ### Call history sync
@@ -206,7 +206,7 @@ A Sender advertising `end_status: true` accepts `call_end_status` with a call `i
 
 ### Audio retry and guided prompts
 
-A Sender advertising `audio_retry: true` accepts `audio_retry_support` from a Receiver. While retrying an audio route, the Receiver sends `audio_retry` with the active call `id` and optional `audio_session` instead of `audio_stop`; both sides keep the call and microphone state ready for the next route offer. `audio_stop` retains its original meaning. During guided real-call calibration the Sender sends `audio_calibration_speak` and `audio_calibration_done` with `id`, `audio_session` and `ready_id` to drive Receiver prompts; Receiver readiness and playback checks remain scoped to that activation.
+A Sender advertising `audio_retry: true` accepts `audio_retry_support` from a Receiver. While retrying an audio route, the Sender sends `audio_retry` with the active call `id` and optional `audio_session` instead of `audio_stop`; both sides keep the call and microphone state ready for the next route offer. `audio_stop` retains its original meaning. During guided real-call calibration the Sender sends `audio_calibration_speak` and `audio_calibration_done` with `id`, `audio_session` and `ready_id` to drive Receiver prompts; Receiver readiness and playback checks remain scoped to that activation.
 
 ### Diagnostics exchange
 
