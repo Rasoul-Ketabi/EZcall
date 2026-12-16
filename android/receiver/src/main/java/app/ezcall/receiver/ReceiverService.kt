@@ -1199,14 +1199,15 @@ internal class ReceiverService : Service() {
                 state.canDeleteSms = grants.first == true && message.optBoolean("sms_delete")
                 state.canDeclineWithSms = message.optBoolean("call_decline_sms")
                 val mirror = workflow && grants.first == true && message.optBoolean("sms_read_write")
-                if (!mirror) {
+                val generation = message.opt("sms_read_generation") as? String
+                if (!mirror || generation != state.data.smsLocal.readGeneration) {
                     smsReadRequest = null
                     smsReadPaused = false
                     state.smsReadIssue = 0
                 }
-                if (state.data.smsLocal.mirrorRead != mirror) {
-                    updateData(state.data.copy(smsLocal = state.data.smsLocal.copy(mirrorRead = mirror,
-                        pending = if (mirror) state.data.smsLocal.pending else emptySet())))
+                val local = state.data.smsLocal.withReadAccess(mirror, generation)
+                if (local != state.data.smsLocal && !updateData(state.data.copy(smsLocal = local))) {
+                    smsReadPaused = true
                 }
                 if (restartSync || syncAgain && smsReadRequest == null) {
                     syncAgain = false
