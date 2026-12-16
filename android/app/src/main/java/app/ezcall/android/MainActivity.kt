@@ -129,7 +129,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private val audioBusy get() = SenderTasks.audioSetup.running
-    private val smsDeletionGrantInFlight get() = SenderTasks.smsDeletion.running
+    private val smsAccessGrantInFlight get() = SenderTasks.smsDeletion.running || SenderTasks.smsRead.running
     private val connectionReporting get() = SenderTasks.connectionReport.running
     private val taskListener: () -> Unit = {
         if (!isDestroyed) {
@@ -1187,11 +1187,17 @@ class MainActivity : AppCompatActivity() {
                 group.addView(sharingRow(feature, enabled), space())
             }
             if (!inGuide && Feature.SMS in features && Feature.SMS.active(this)) {
+                val inbox = SenderSmsInbox(this)
+                group.addView(divider(), space())
+                group.addView(sharingToggle(getString(R.string.s_remote_sms_read),
+                    getString(R.string.s_remote_sms_read_detail), visibleSummary = null,
+                    enabled = !smsAccessGrantInFlight && sharingRequestFromGuide == null,
+                    checked = inbox.canMirrorRead(), change = ::allowRemoteSmsRead), space())
                 group.addView(divider(), space())
                 group.addView(sharingToggle(getString(R.string.s_remote_sms_delete),
                     getString(R.string.s_remote_sms_delete_detail), visibleSummary = null,
-                    enabled = !smsDeletionGrantInFlight && sharingRequestFromGuide == null,
-                    checked = SenderSmsInbox(this).canDelete(), change = ::allowRemoteSmsDeletion), space())
+                    enabled = !smsAccessGrantInFlight && sharingRequestFromGuide == null,
+                    checked = inbox.canDelete(), change = ::allowRemoteSmsDeletion), space())
             }
             panel.addView(surfaceCard(group), space(top = 8))
             if (!inGuide && Feature.CALLS in features) addDialerOptions(panel)
@@ -1230,8 +1236,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun allowRemoteSmsRead(enabled: Boolean) {
+        if (smsAccessGrantInFlight) return
+        if (!enabled) {
+            SenderSmsInbox.allowReadState(this, false)
+            renderSharing()
+            return
+        }
+        val inbox = SenderSmsInbox(this)
+        if (inbox.hasWriteAccess()) {
+            SenderSmsInbox.allowReadState(this, true)
+            renderSharing()
+            return
+        }
+        if (!inbox.canTryWirelessAccess() && !ShizukuAudioLauncher.authorized()) {
+            android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_setup, android.widget.Toast.LENGTH_LONG).show()
+            renderSharing()
+            return
+        }
+        ModalSheetBuilder(this).setTitle(R.string.s_remote_sms_read)
+            .setMessage(R.string.s_remote_sms_read_confirm)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> renderSharing() }
+            .setPositiveButton(android.R.string.ok) { _, _ -> grantRemoteSmsRead() }
+            .show().setOnCancelListener { renderSharing() }
+    }
+
+    private fun grantRemoteSmsRead(port: Int? = null) {
+        if (smsAccessGrantInFlight || !Feature.SMS.active(this)) return
+        val context = applicationContext
+        SenderTasks.smsRead.start {
+            val result = runCatching { SenderSmsInbox(context).requestWriteAccess(port) }.getOrDefault(SmsDeleteGrant.DENIED)
+            if (result == SmsDeleteGrant.GRANTED) SenderSmsInbox.allowReadState(context, true)
+            result
+        }
+        renderSharing()
+    }
+
     private fun allowRemoteSmsDeletion(enabled: Boolean) {
-        if (smsDeletionGrantInFlight) return
+        if (smsAccessGrantInFlight) return
         if (!enabled) {
             SenderSmsInbox.allowDeletion(this, false)
             renderSharing()
@@ -1243,7 +1285,7 @@ class MainActivity : AppCompatActivity() {
             renderSharing()
             return
         }
-        if (!inbox.canTryWirelessDeletion() && !ShizukuAudioLauncher.authorized()) {
+        if (!inbox.canTryWirelessAccess() && !ShizukuAudioLauncher.authorized()) {
             android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_setup, android.widget.Toast.LENGTH_LONG).show()
             renderSharing()
             return
@@ -1256,7 +1298,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun grantRemoteSmsDeletion(port: Int? = null) {
-        if (smsDeletionGrantInFlight || !Feature.SMS.active(this)) return
+        if (smsAccessGrantInFlight || !Feature.SMS.active(this)) return
         val context = applicationContext
         SenderTasks.smsDeletion.start {
             val result = runCatching { SenderSmsInbox(context).requestDeleteAccess(port) }.getOrDefault(SmsDeleteGrant.DENIED)
@@ -1273,6 +1315,14 @@ class MainActivity : AppCompatActivity() {
                 SmsDeleteGrant.NEEDS_CONNECT_PORT -> showConnectPort(::grantRemoteSmsDeletion)
                 SmsDeleteGrant.WIRELESS_UNAVAILABLE -> alert(getString(R.string.s_remote_sms_delete_connect_failed))
                 SmsDeleteGrant.DENIED -> alert(getString(R.string.s_remote_sms_delete_unavailable))
+            }
+        }
+        SenderTasks.smsRead.takeOutcome()?.let { outcome ->
+            when (outcome.getOrDefault(SmsDeleteGrant.DENIED)) {
+                SmsDeleteGrant.GRANTED -> Unit
+                SmsDeleteGrant.NEEDS_CONNECT_PORT -> showConnectPort(::grantRemoteSmsRead)
+                SmsDeleteGrant.WIRELESS_UNAVAILABLE -> alert(getString(R.string.s_remote_sms_delete_connect_failed))
+                SmsDeleteGrant.DENIED -> alert(getString(R.string.s_remote_sms_read_unavailable))
             }
         }
         SenderTasks.connectionReport.takeOutcome()?.let { outcome ->

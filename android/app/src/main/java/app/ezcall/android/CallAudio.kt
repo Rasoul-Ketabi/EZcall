@@ -93,7 +93,7 @@ internal class CallAudio(private val context: Context, private val events: Event
         var capturedDownlinkFrames = 0
         var encodedDownlinkFrames = 0
         var encoder: Opus.CallEncoder? = null
-        var decoder: Opus.Decoder? = null
+        var decoder: Opus.CallDecoder? = null
         @Volatile var readiness = 0
         @Volatile var activeReadiness = 0
         @Volatile var lastDecodedAt = 0L
@@ -354,13 +354,14 @@ internal class CallAudio(private val context: Context, private val events: Event
         val injectionOpened = active and AudioBridge.UPLINK != 0
         val directOpus = synchronized(current) {
             if (active and AudioBridge.DOWNLINK != 0) {
-                val direct = if (current.directOpus && !current.preparedWifiReady() && NativeCallOpus.available) {
-                    runCatching { NativeCallOpus(current.downlink.frameLimit) }.getOrNull()
-                } else null
-                current.encoder = direct ?: runCatching { Opus.Encoder(current.downlink.frameLimit) }.getOrNull()
+                current.encoder = NativeCallOpus.openEncoderOrNull(current.downlink.frameLimit)
+                    ?: runCatching { Opus.Encoder(current.downlink.frameLimit) }.getOrNull()
             }
-            if (injectionOpened) current.decoder = runCatching { Opus.Decoder() }.getOrNull()
-            current.encoder is NativeCallOpus
+            if (injectionOpened) {
+                current.decoder = NativeCallOpus.Decoder.openOrNull()
+                    ?: runCatching { Opus.Decoder() }.getOrNull()
+            }
+            current.directOpus && !current.preparedWifiReady() && current.encoder is NativeCallOpus
         }
         if (current.encoder == null || current.decoder == null) {
             endStream("Android couldn't start the Opus codec.")
