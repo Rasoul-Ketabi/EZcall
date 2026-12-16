@@ -54,7 +54,7 @@ During device testing, run **Test connection** on the receiving phone after each
 
 ### Sync SMS read status
 
-When **Text messages** is shared, Sender advertises `sms_read_write` only while it can update the Android SMS provider. If EZcall is not the default SMS app, open **Sharing → Sync SMS read status**, then allow EZcall through Wireless debugging or Shizuku to grant the helper **WRITE_SMS** AppOp. The current messaging app stays the default. When enabled, reading a message on the receiver marks it read on the Sender and refreshes unread state on incremental sync. Turning the toggle off stops mirroring and drops queued read changes.
+When **Text messages** is shared, Sender advertises `sms_read_write` only while it can update the Android SMS provider. If EZcall is not the default SMS app, open **Sharing → Sync SMS read status**, then allow EZcall through Wireless debugging or Shizuku to grant the helper **WRITE_SMS** AppOp. The current messaging app stays the default. When enabled, reading a message on the receiver marks it read on the Sender and refreshes unread state on incremental sync. Turning the toggle off blocks read changes immediately. Updated receivers discard queued changes on the next capability exchange, even after an offline off/on cycle. Older receivers must reconnect while the switch is off to clear their queue. The Android write grant is shared with SMS deletion and remains in place. Each feature has its own switch.
 
 ### Diagnose a missing SMS
 

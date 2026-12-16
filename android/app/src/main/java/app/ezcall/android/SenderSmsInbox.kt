@@ -18,8 +18,7 @@ import java.util.concurrent.TimeUnit
 internal class SenderSmsInbox(private val context: Context) {
     private fun isDefaultSmsApp() = Telephony.Sms.getDefaultSmsPackage(context) == context.packageName
 
-    fun canWrite(): Boolean = Feature.SMS.active(context) && context.hasPermission(permission.READ_SMS) &&
-        isDefaultSmsApp()
+    fun readGeneration() = deletionPreferences(context).getString("sms_read_generation", null)
 
     @Suppress("DEPRECATION")
     private fun hasSmsWriteOp() = context.getSystemService(AppOpsManager::class.java)
@@ -350,7 +349,9 @@ internal class SenderSmsInbox(private val context: Context) {
             RelayService.smsAccessChanged()
         }
         fun allowReadState(context: Context, enabled: Boolean) {
-            deletionPreferences(context).edit().putBoolean(REMOTE_SMS_READ, enabled).apply()
+            deletionPreferences(context).edit().putBoolean(REMOTE_SMS_READ, enabled)
+                .apply { if (!enabled) putString("sms_read_generation", java.util.UUID.randomUUID().toString()) }
+                .apply()
             RelayService.smsAccessChanged()
         }
         fun mirrorSmsRead(stored: Boolean?, defaultSmsApp: Boolean) = stored ?: defaultSmsApp

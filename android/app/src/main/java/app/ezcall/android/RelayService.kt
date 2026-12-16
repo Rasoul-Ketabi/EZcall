@@ -1435,6 +1435,7 @@ internal class RelayService : Service() {
             .put("sms_message_id", true)
             .put("sms_workflow", 1)
             .put("sms_read_write", runCatching { SenderSmsInbox(this).canMirrorRead() }.getOrDefault(false))
+            .put("sms_read_generation", SenderSmsInbox(this).readGeneration())
             .put("sms_delete", runCatching { SenderSmsInbox(this).canDelete() }.getOrDefault(false))
             .put("call_decline_sms", usingNativeCalls &&
                 calls && hasPermission(permission.ANSWER_PHONE_CALLS) && Feature.CALLER.active(this) &&
