@@ -1434,7 +1434,7 @@ internal class RelayService : Service() {
             .put("sms_status", true)
             .put("sms_message_id", true)
             .put("sms_workflow", 1)
-            .put("sms_read_write", runCatching { SenderSmsInbox(this).canWrite() }.getOrDefault(false))
+            .put("sms_read_write", runCatching { SenderSmsInbox(this).canMirrorRead() }.getOrDefault(false))
             .put("sms_delete", runCatching { SenderSmsInbox(this).canDelete() }.getOrDefault(false))
             .put("call_decline_sms", usingNativeCalls &&
                 calls && hasPermission(permission.ANSWER_PHONE_CALLS) && Feature.CALLER.active(this) &&
@@ -4208,7 +4208,7 @@ internal class RelayService : Service() {
 
         fun connectionTestLinks() = instance?.transport?.links().orEmpty()
 
-        fun smsDeletionAccessChanged() {
+        fun smsAccessChanged() {
             val service = instance ?: return
             service.handler.post {
                 if (instance === service && !service.stopped) service.sendCapabilities()
