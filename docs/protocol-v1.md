@@ -48,7 +48,7 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Android | `sms` | SMS fields |
 | Android | `call` | `id`, `address`, `date`, `state`, optional boolean `call_control` for this receiver |
 
-| Android | `capabilities` | `control`, `dial` (booleans), `audio` (`none`, `listen` or `two_way`). Optional booleans `texts`, `contacts`, and `send_sms` report Android grants. Optional `end_call: false` means real calls must be ended on the Sender. An absent field preserves legacy behavior. Optional `incremental_sync` advertises cursor-based sync. Optional `active_call_id` is the current relayed call ID, or an empty string when there is none. |
+| Android | `capabilities` | `control`, `dial` (booleans), `audio` (`none`, `listen` or `two_way`). Optional booleans `texts`, `contacts`, `send_sms`, `end_status`, `compact_ready`, `resume_call`, `persistent_call`, `ring_presented`, `call_controls`, `take_call`, `sim_phone_accounts`, `audio_route`, `audio_route_v2`, `audio_retry`, `sms_status`, `sms_message_id`, `sms_read_write`, `sms_delete`, `call_decline_sms`, `sms_schedule`, `call_history`, `contact_write`, `contact_photo`, integer `sms_workflow`, and string `active_call_id` (empty when none) advertise Sender support. Optional `end_call: false` means real calls must be ended on the Sender. Optional `incremental_sync` advertises cursor-based sync. Optional `sms_lan_v1: true` is sent to a Receiver that supports LAN SMS sync. An absent field preserves legacy behavior. |
 | Receiver | `call_answer` | `id` of a ringing call |
 | Receiver | `ring_presented` | `id` of a real incoming call accepted by the receiver's call UI or alert, when advertised by the Sender |
 | Receiver | `call_end` | `id` of a ringing, active or requested call |
@@ -68,6 +68,20 @@ Messages are UTF-8 JSON objects. Times use Unix epoch milliseconds. Request IDs 
 | Android | `sms_status` | Original `id`, `state` (`pending` or `unknown`). A known final outcome is returned as `sms_result`. |
 | Android | `unpair` | `id` (new UUID). Sent only to a peer that advertised `unpair: "1"` in its authenticated `ready`. |
 | Receiver | `unpair_ack` | Matching `id`, sent after removing the saved pairing and clearing its synced data. |
+| Receiver | `sms_read` | Request `id`, boolean `read`, and up to 50 `items` of `{id, row}` when the Sender advertises `sms_read_write` and the Receiver has `sms_workflow`. |
+| Android | `sms_read_result` | Matching `id` and `applied` array of SMS IDs whose read state the Sender changed. |
+| Android | `sms_unread_batch` | Sync frame with `id` and `rows` array of unread inbox provider row IDs in the snapshot window (up to 250 per frame, 5,000 total). |
+| Android | `calls_batch` | Sync frame with `id` and `items` array of call-history objects. |
+| Receiver | `call_end_status` | `id` of a relayed outgoing call whose end confirmation is still pending. |
+| Android | `call_end_confirmed` | `id` of a relayed call whose end was confirmed by Telecom. |
+| Receiver | `audio_retry_support` | Acknowledges Sender `capabilities.audio_retry` for this session. |
+| Android | `audio_retry` | Active call `id` and optional `audio_session`, replacing `audio_stop` when the Receiver keeps its microphone ready for a route retry. |
+| Android | `audio_calibration_speak`, `audio_calibration_done` | Active call `id`, `audio_session` and `ready_id` for guided real-call calibration prompts. |
+| Android | `audio_probe` | `id` of a real-call audio calibration attempt for Receiver-side playback/activation observations. |
+| Android | `diagnostic_request` | `id` requesting a bounded Receiver diagnostic report. |
+| Receiver | `diagnostic_report` | Matching `id` and bounded `report` object. |
+| Receiver | `phone_tools_set` | `id`, `action`, and action-specific fields for opt-in phone/radio/Wi-Fi tools. |
+| Android | `phone_tools_result` | Matching `id`, `outcome` and action-specific result fields. |
 
 An SMS object has string `id`, `address`, `body`, numeric `date` and `direction` (`in` or `out`). A contact object has string `id`, `name` and string-array `numbers`. Call states are `ringing`, `active` and `ended` with one ID per observed call. An empty call address means the number was unavailable.
 
@@ -147,6 +161,64 @@ The receiver may also send its last `contactsVersion`. Android returns a contact
 For an interrupted SMS send, query the original UUID after reconnecting. The sender keeps recent outcomes for the life of its relay service and can still return the final result of a pending send. A status request never submits an SMS. If the sender returns `unknown`, show that confirmation is unavailable and have the user check the sender before manually retrying.
 
 An optional `sim_routes` object in `sender_status` reports `lines` with `id`, `label`, and `calls`, optional system defaults `call_default` and `sms_default`, and optional `configured` for the owner's EasyCall default. `call_selection_required: true` means the Receiver must send an explicit callable line because the Sender has multiple selectable lines and no default. An absent field leaves older Sender selection behavior in place. Omit `sim` to use the Sender's configured line or Android default. The Receiver can also offer a local preference to choose a line before each call. A requested SIM that is inactive or cannot perform the action is rejected so the operation cannot switch to another line.
+
+### Session capability and ready flags
+
+After authentication the Sender sends `capabilities` and the Receiver sends `ready`. Optional values are negotiated per connection and ignored when absent.
+
+| Direction | Field | Meaning |
+| --- | --- | --- |
+| Receiver `ready` | `rekey: "1"` | Receiver stores the rotated key and will rotate the pairing key after a verified handshake. |
+| Receiver `ready` | `ping_reply: "1"` | Receiver answers Sender `ping` with `pong`. |
+| Receiver `ready` | `sms_tombstones: "1"` | Receiver accepts `sms_deleted_batch` frames during SMS sync. |
+| Receiver `ready` | `diagnostics` | Role string for Receiver diagnostic reports: `android_receiver` or `iphone_receiver`. |
+| Receiver `ready` | `audio_coc_v2: "1"` | Receiver supports the bracketed L2CAP audio channel offer. |
+| Receiver `ready` | `audio_pairs: "1"` | Receiver can play paired 40 ms downlink packets. |
+| Receiver `ready` | `call_progress: "1"` | Receiver reports three-second call audio health, including `mic_expected`. |
+| Receiver `ready` | `audio_route_v2: "1"` | Receiver uses `audio_session` and `ready_id` activation. |
+| Receiver `ready` | `audio_calibration: "1"` | Receiver supports guided number/calibration prompts. |
+| Receiver `ready` | `handset_isolation: "1"` | Receiver reports support for Sender handset isolation checks. |
+| Receiver `ready` | `persistent_call: "1"`, `call_controls: "1"`, `call_ownership: "1"`, `call_end_ack: "1"` | Managed call controls, call ownership and end confirmation support. |
+| Receiver `ready` | `device_name` | Receiver model name for diagnostics. |
+| Receiver `ready` | `lan_audio`, `lan_audio_refresh`, `lan_audio_prepare`, `lan_audio_dial`, `lan_audio_keep` | LAN/Wi-Fi audio preparation, refresh and retention capabilities. |
+| Receiver `ready` | `lan_pcm_10: "1"`, `libopus_downlink: "1"` | LAN PCM downlink and native Opus codec support. |
+| Receiver `ready` | `sms_lan_v1: "1"` | Receiver can receive SMS/contact/call-history pages over an authenticated on-link TCP stream. |
+| Sender `capabilities` | `sms_lan_v1: true` | Sender can send LAN SMS sync pages to this Receiver. |
+
+### Synchronized SMS read state
+
+When `sms_workflow` is `1` and `sms_read_write` is true, incremental sync carries read state in both directions.
+
+- The Receiver sends `sync` with `smsWorkflow: 1` and its cursor.
+- On the final page of a snapshot (`moreSMS` absent or false), the Sender includes `smsReadFloor` and `smsReadCeiling` cursor values in `sync_end`. It also sends zero or more `sms_unread_batch` frames with `id` equal to the snapshot request and `rows` containing unread inbox `Sms._ID` values in the snapshot window. Each frame has at most 250 rows and a snapshot has at most 5,000 rows. The Receiver applies unread rows only when committing that snapshot.
+- When the owner changes a message's read state on the Receiver, the Receiver sends `sms_read` with a new request `id`, boolean `read`, and up to 50 `items` of `{id, row}`. The Sender verifies the provider row, SMS ID and its own current write access, updates `READ` and sets `SEEN` when marking a message read and returns the confirmed IDs in `sms_read_result.applied`. The Sender omits unconfirmed IDs. After 15 seconds without a response, Android and iOS Receivers can retry once with a fresh request ID for eligible pending changes.
+- `sms_read_write` is advertised only while the Sender app has Android permission to update the SMS provider. Older Senders omit the field and Receivers remain local-only.
+
+### Call history sync
+
+When `capabilities.call_history` is true, a Receiver may request call history during `sync` by setting `callHistory: true` and optionally sending its last `callHistoryVersion` (64 lowercase hex digits). The Sender compares its versioned history and, when changed, sends one or more `calls_batch` frames with the snapshot `id` and `items` of call-history objects, then includes the new `callHistoryVersion` in `sync_end`. A version with no `calls_batch` means the history is empty.
+
+Call-history objects have `id` prefixed `history:`, `address` (empty when the number is withheld), `date`, `state: "ended"`, `duration` in seconds, `direction` (`in` or `out`), `missed` boolean, and optional `disposition` (`rejected` or `blocked`). The current limit is 5,000 entries and includes rejected and blocked calls; legacy peers receive the 100-entry limit without those dispositions. Malformed or non-`ended` rows invalidate the snapshot.
+
+### Call-end confirmation
+
+A Sender advertising `end_status: true` accepts `call_end_status` with a call `id` and answers with `call_end_confirmed` carrying the matching call `id` after Telecom confirms the hangup. A Receiver advertising `call_end_ack: "1"` sends `call_end`; if confirmation does not arrive it may query `call_end_status` (after about eight seconds) and treats no confirmation within about twenty seconds as unconfirmed rather than silently repeating the hangup. Older Receivers ignore these fields and rely on call state events.
+
+### Audio retry and guided prompts
+
+A Sender advertising `audio_retry: true` accepts `audio_retry_support` from a Receiver. While retrying an audio route, the Sender sends `audio_retry` with the active call `id` and optional `audio_session` instead of `audio_stop`; both sides keep the call and microphone state ready for the next route offer. `audio_stop` retains its original meaning. During guided real-call calibration the Sender sends `audio_calibration_speak` and `audio_calibration_done` with `id`, `audio_session` and `ready_id` to drive Receiver prompts; Receiver readiness and playback checks remain scoped to that activation.
+
+### Diagnostics exchange
+
+A Receiver advertising a `diagnostics` role can answer `diagnostic_request` with `diagnostic_report`. The matching `id` is a UUID; the report is limited to 7 KB and contains only allowlisted model/OS/app/build fields, connection attempt stages and milestones, and bounded calibration observations. `audio_probe` with a UUID requests the Receiver to record calibration activation/playback observations for the matching report. No phone numbers, message contents, contact rows, keys or raw logs are accepted. A Sender requesting diagnostics sends `diagnostic_request` only to authenticated Receivers that advertised the role.
+
+### Phone, radio and Wi-Fi tools
+
+When the owner enables the relevant opt-in on the Sender, `sender_status.phone_tools` reports available tools and `phone_tools_set` executes an action with a fresh request `id`; the Sender replies with `phone_tools_result` carrying the same `id` and an `outcome` such as `ok`, `unsupported`, `busy`, `invalid`, `unknown`, `expired`, `different_screen`, `menu_setup`, `carrier_unavailable`, `carrier_failed`, `wifi_off`, or `verify_link`. Actions include ringer changes, find-phone (`find`), USSD send/reply/cancel (`ussd_send`, `ussd_reply`, `ussd_cancel` with bounded `text` and `session`), Wi-Fi (`wifi_scan`, `wifi_set`, `wifi_join`, `wifi_off`), radio (`airplane`, `airplane_ack`, `bt_tether`, `data_sim`, `network_type`) and `status`. Radio and Wi-Fi changes require explicit owner opt-in and may require confirmation (`confirmed: true` for airplane mode) and a reconnect acknowledgment when the radio drops the link. Results never include passwords, raw screen dumps or unallowlisted text; USSD responses and Wi-Fi scan results are bounded and displayed only on the authenticated Receiver.
+
+### LAN SMS sync
+
+A Receiver advertising `sms_lan_v1: "1"` may fetch a bounded page over an authenticated TCP stream on the local Wi-Fi link when the Sender advertises `sms_lan_v1: true`. The stream uses per-pair HMAC-SHA256 directional keys (`xcall/v1/sms-lan/c2a` and `xcall/v1/sms-lan/a2c`) and `Wire.frame` framing; pages contain the same `sync_begin`, batch frames and `sync_end` envelopes as Bluetooth sync, are limited to 6,000 frames and 72 MB, and require a verified link-local or private on-link endpoint. The stream uses the existing `sync_lan` negotiation fields, and the Bluetooth `ready` and `capabilities` flags remain authoritative for fallback.
 
 Fixed values for interoperability tests are in [protocol-v1.json](../tests/protocol-v1.json), including audio packets in both directions. Its predictable QR secret and audio key are for tests only.
 
