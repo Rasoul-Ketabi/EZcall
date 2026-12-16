@@ -557,7 +557,7 @@ internal class Peripheral(
     private val retries = mutableMapOf<String, Pair<Long, Long>>()
 
     private fun scheduleInternet(quick: Boolean = false) {
-        if (stoppedInternet) return
+        if (stoppedInternet || !ForkExternalPolicy.allowed(appContext)) return
         handler.removeCallbacks(checkInternet)
         val delay = when (LinkPreference.read(appContext)) {
             LinkPreference.AUTO -> 6000L
@@ -578,12 +578,20 @@ internal class Peripheral(
         if (stoppedInternet) return
         retries.clear()
         handler.removeCallbacks(checkInternet)
+        if (!ForkExternalPolicy.allowed(appContext)) {
+            internet.values.toList().forEach { it.close() }
+            return
+        }
         internet.values.toList().forEach { it.rtc.networkRestored() }
         checkRemote()
     }
 
     private fun checkRemote() {
         if (stoppedInternet) return
+        if (!ForkExternalPolicy.allowed(appContext)) {
+            internet.values.toList().forEach { it.close() }
+            return
+        }
         internet.values.toList().forEach { old ->
             if (allowed.none { it.id == old.id && it.key.contentEquals(old.key) } || readyPeer(old.id) != null)
                 old.close()

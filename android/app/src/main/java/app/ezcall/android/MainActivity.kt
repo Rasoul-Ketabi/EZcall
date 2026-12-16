@@ -1667,6 +1667,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseTest() {
+        if (supportsLegacyExynosAudio()) {
+            alert(getString(R.string.fork_j7_audio))
+            return
+        }
         if (detail != Detail.GUIDE) calibrationPanel = true
         RelayState.calibration.dismissResult()
         renderAudio()
@@ -1800,6 +1804,12 @@ class MainActivity : AppCompatActivity() {
             if (route.detail.text != detail) route.detail.text = detail
         }
         content.addView(settingsGroup(connection, route, sharing, audio, notifications), space(top = 8))
+        content.addView(surfaceCard(sharingToggle(getString(R.string.fork_external_title),
+            getString(R.string.fork_external_detail), visibleSummary = null, enabled = true,
+            checked = ForkExternalPolicy.allowed(this)) {
+            ForkExternalPolicy.set(this, it)
+            RelayService.externalPolicyChanged()
+        }), space(top = 8))
         val advanced = settingsRow(R.drawable.ic_settings, getString(R.string.ez_section_advanced),
             getString(R.string.ez_section_troubleshooting)) { showDetail(Detail.ADVANCED) }
         content.addView(settingsGroup(guide, advanced), space(top = 16))
@@ -1828,7 +1838,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appUpdateRow() = settingsRow(R.drawable.ic_sender_update, getString(R.string.ez_update_check),
-        getString(R.string.ez_update_detail)) { appUpdates.check() }
+        getString(R.string.fork_manual_update)) { alert(getString(R.string.fork_manual_update)) }
 
     private fun renderPermissionPage(icon: Int, title: Int, description: Int, action: () -> Unit) {
         screenHeading(title, description)
@@ -2129,13 +2139,19 @@ class MainActivity : AppCompatActivity() {
             val wireless = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             val rootAvailable = offersRoot && (networkSetup || supportsPstn)
             val shizukuReady = runCatching { Shizuku.pingBinder() && ShizukuAudioLauncher.supported() }.getOrDefault(false)
-            val preferred = recommendedSetupMethod(display.method, wireless, rootAvailable, shizukuReady)
+            val preferred = if (supportsLegacyExynosAudio() && !networkSetup && rootAvailable) CallAudio.Setup.Method.ROOT
+                else recommendedSetupMethod(display.method, wireless, rootAvailable, shizukuReady)
             if (rootAvailable) {
                 rows[CallAudio.Setup.Method.ROOT] = settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
                     getString(if (networkSetup) R.string.s_sender_network_setup_detail else R.string.s_audio_root_detail),
                     enabled = !display.busy) {
                     setupAudio(method = CallAudio.Setup.Method.ROOT)
                 }
+            }
+            if (supportsLegacyExynosAudio() && !networkSetup && rootAvailable) {
+                panel.addView(body(getString(R.string.fork_j7_audio)), space(top = 12))
+                panel.addView(settingsGroup(rows.getValue(CallAudio.Setup.Method.ROOT)), space(top = 8))
+                return@run
             }
             rows[CallAudio.Setup.Method.SHIZUKU] = settingsRow(R.drawable.ic_link, getString(if (display.shizuku) R.string.s_audio_shizuku_restart
                 else R.string.s_audio_shizuku), getString(R.string.s_audio_shizuku_detail),
@@ -2464,6 +2480,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun armAudioCalibration() {
+        if (supportsLegacyExynosAudio()) {
+            alert(getString(R.string.fork_j7_audio))
+            return
+        }
         if (runCatching { getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)) {
             ModalSheetBuilder(this).setTitle(R.string.s_real_audio_title)
                 .setMessage(R.string.s_real_audio_end_first).setPositiveButton(android.R.string.ok, null).show()
@@ -2741,6 +2761,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupAudio(connectPort: Int? = null, method: CallAudio.Setup.Method = CallAudio.Setup.Method.WIRELESS) {
         if (audioBusy) return
+        if (supportsLegacyExynosAudio() && detail != Detail.NETWORK_SETUP && method != CallAudio.Setup.Method.ROOT) {
+            alert(getString(R.string.fork_j7_audio))
+            return
+        }
         if (method == CallAudio.Setup.Method.WIRELESS && !LocalAdb.hasKey()) {
             alert(getString(R.string.s_wireless_first))
             return

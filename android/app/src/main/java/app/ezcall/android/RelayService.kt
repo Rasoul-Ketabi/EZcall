@@ -2573,7 +2573,7 @@ internal class RelayService : Service() {
                 return
             }
         }
-        val fixed = if (testing) calibration.route else peer?.let { UplinkHealth.calibration(this, it.id) }
+        val fixed = if (supportsLegacyExynosAudio()) null else if (testing) calibration.route else peer?.let { UplinkHealth.calibration(this, it.id) }
         val allowHybridRecovery = peer != null && channel.supportsAudioRouteV2() && canRetryAudio(id)
         // A Wi-Fi switch picks Wi-Fi directly; the ring-time preparation would hold an incoming call on Bluetooth.
         // Reopen the winner on its tested transport before resuming ordinary hybrid routing.
@@ -2606,7 +2606,7 @@ internal class RelayService : Service() {
             return
         }
         // Proof can arrive while the cellular streams open. Never wait for it or change a pinned retry.
-        tryPreparedWifi = prepareWifi && wifiFallbackCall != id && probing
+        tryPreparedWifi = !supportsLegacyExynosAudio() && prepareWifi && wifiFallbackCall != id && probing
         if (pinned == CallMedia.COC && media == CallMedia.GATT && peer != null) {
             recordGattRecovery(id, peer)
             handoverEvent("restart")
@@ -2615,7 +2615,7 @@ internal class RelayService : Service() {
         channel.selectMedia(media)
         val isolationSupported = supportsHandsetAudioIsolation()
         val normalRequested = CallAudio.Setup.normalCallMode(this)
-        val manualMode = if (testing) null else peer?.let { UplinkHealth.overrides(this, it.id).mode }
+        val manualMode = if (testing || supportsLegacyExynosAudio()) null else peer?.let { UplinkHealth.overrides(this, it.id).mode }
         val normalOnly = !isolationSupported || (normalRequested && manualMode == null)
         val learnedNormal = UplinkHealth.preferredAutomaticRouteIsNormal(this, peer?.id)
         callSetupWakeLock.acquire(AUDIO_SETUP_TIMEOUT_MS)
@@ -2680,7 +2680,7 @@ internal class RelayService : Service() {
         val isolate = isolationSupported || fixed != null && fixed.method != HandsetMethod.DEFAULT
         if (isolate) silentRecoveryCall = id
         audio.begin(id, audioAttempt, payloadLimit, media, supportsPairs = pairedDownlink,
-            normal = plan.normal, lanPcm = media == CallMedia.WIFI && !tryPreparedWifi && channel.supportsLanPcm(),
+            normal = plan.normal, lanPcm = !supportsLegacyExynosAudio() && media == CallMedia.WIFI && !tryPreparedWifi && channel.supportsLanPcm(),
             calibration = testing, acoustic = testing && calibration.acoustic, digital = testing && calibration.digital,
             guidedCall = if (testing) calibration.guidedCall else null,
             micTrial = testing && calibration.micTrial && peer != null && calibration.waitingFor == peer.id,
@@ -4010,7 +4010,8 @@ internal class RelayService : Service() {
         val connected = channel?.links()?.filterNot(channel::needsRemoteWake)?.mapTo(mutableSetOf()) { it.id }.orEmpty()
         // The relay already holds the active, unpaused credentials. Only pass disposable copies to Push.
         val wakeKeys = credentials.filterNot { it.id in connected }.map { it.key.copyOf() }
-        VoipPush.ring(id, wakeKeys)
+        if (ForkExternalPolicy.allowed(this)) VoipPush.ring(id, wakeKeys)
+        else wakeKeys.forEach { it.fill(0) }
         prepareCallConnection()
     }
 
@@ -4134,6 +4135,7 @@ internal class RelayService : Service() {
 
         fun armAudioCalibration(receiver: String?, micTrial: Boolean = false, compare: Boolean = false,
                                 acoustic: Boolean = false, digital: Boolean = false, endAfterTest: Boolean = false) {
+            if (supportsLegacyExynosAudio()) return
             val service = instance
             if (receiver == null || receiver !in calibrationReceivers() || service == null) {
                 RelayState.calibration.requireReceiverUpdate()
@@ -4186,6 +4188,11 @@ internal class RelayService : Service() {
             if (sent) service.connectionTestLink = receiver
             else if (!retry) ConnectionCheck.signal(LinkStage.ROUND_TRIP, LinkIssue.SEND_FAILED)
             return sent
+        }
+
+        fun externalPolicyChanged() {
+            val service = instance ?: return
+            service.handler.post { service.transport?.internetRestored() }
         }
 
         fun internetPath() = instance?.transport?.internetPath()

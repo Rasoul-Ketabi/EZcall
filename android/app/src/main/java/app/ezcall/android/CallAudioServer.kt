@@ -165,7 +165,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             val opened = runCatching { next.open() }.onFailure {
                 log("Couldn't open call audio: ${it.javaClass.simpleName}")
             }
-            if (opened.isFailure || next.record == null || (!redirect && next.track == null)) {
+            if (opened.isFailure || !next.streamsOpened()) {
                 if (opened.exceptionOrNull() is HandsetIsolationException) next.stage = Stage.ISOLATION
                 next.close()
                 val reason = when {
@@ -216,6 +216,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             }
         }
 
+        private val legacy = supportsLegacyExynosAudio()
+        private var legacyPrepared = false
+        @Volatile private var legacyEpoch = 0
         @Volatile private var running = true
         private val isolateHandset = supportsHandsetAudioIsolation()
         private val holdHandsetSilence = fastCapture && isolateHandset && !requireIsolation
@@ -269,7 +272,22 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         private var voiceAtActivation = 0
         private var trialDeadline: Long? = null
 
+        fun streamsOpened() = if (legacy) legacyPrepared else record != null && (allowRedirect || track != null)
+
         fun open() {
+            if (legacy) {
+                stage = Stage.CALL_MODE
+                if (!LegacyExynosPcm.available() || allowRedirect || fastCapture || calibration ||
+                    requireIsolation || micTrial || acoustic || digital || sim != SimPath.SYSTEM) return
+                val deadline = SystemClock.elapsedRealtime() + CALL_AUDIO_OPEN_TIMEOUT_MS
+                while (audio?.mode != AudioManager.MODE_IN_CALL && SystemClock.elapsedRealtime() < deadline) {
+                    SystemClock.sleep(40)
+                }
+                legacyPrepared = audio?.mode == AudioManager.MODE_IN_CALL
+                if (legacyPrepared) stage = Stage.WAITING_RECEIVER
+                else telephonyAudioUnavailable = true
+                return
+            }
             var interceptionChecked = false
             if (sim != SimPath.SYSTEM && (!requireIsolation || !isolateHandset || !portAuthorization ||
                     micTrial || !sim.allowed(!allowRedirect, method))) {
@@ -337,6 +355,11 @@ class CallAudioServer private constructor(private val token: ByteArray) {
         }
 
         fun begin() {
+            if (legacy) {
+                workers += thread(name = "xcall-j7-downlink") { captureLegacy() }
+                workers += thread(name = "xcall-j7-uplink") { injectLegacy() }
+                return
+            }
             record?.let { input -> workers += thread(name = "xcall-downlink") { capture(input) } }
             workers += thread(name = "xcall-uplink") { inject() }
         }
@@ -366,6 +389,10 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             if (receiverReady || next == 0) pauseRelay()
             if (next == 0) return
             val acknowledgedAt = SystemClock.elapsedRealtime()
+            if (legacy) {
+                activateLegacy(next)
+                return
+            }
             runCatching {
                 stage = Stage.ACTIVATE
                 val redirectDeadline = acknowledgedAt + REDIRECT_READY_TIMEOUT_MS
@@ -524,6 +551,9 @@ class CallAudioServer private constructor(private val token: ByteArray) {
                 playback = handset.playbackState()
             }
             readiness = 0
+            val epoch = legacyEpoch
+            legacyEpoch = 0
+            if (epoch != 0) LegacyExynosPcm.close(epoch)
             probeSession = null
             digitalSession = null
             watch?.cancel(false)
@@ -591,6 +621,121 @@ class CallAudioServer private constructor(private val token: ByteArray) {
             log("$message: ${error.javaClass.simpleName}")
             sendEvidence(evidence)
             runCatching { send(if (routeFailed) AudioBridge.ROUTE_FAILED else AudioBridge.ERROR, message.toByteArray()) }
+        }
+
+        // Keep the tested native 10 ms chunks, assembled into the unchanged 20 ms Wire PCM frame.
+        private fun activateLegacy(next: Int) {
+            runCatching {
+                stage = Stage.ACTIVATE
+                check(audio?.mode == AudioManager.MODE_IN_CALL)
+                legacyEpoch = LegacyExynosPcm.start()
+                activeRoute = "normal"
+                readyAt = SystemClock.elapsedRealtime()
+                lastDownlinkAt = readyAt
+                lastWriteAt = readyAt
+                stage = Stage.ENDED
+                send(AudioBridge.ROUTE_ACTIVE, AudioBridge.tagged(next, byteArrayOf(AudioBridge.MODE_IN_CALL.toByte())))
+                readiness = next
+                watch = routeChecks.scheduleWithFixedDelay({
+                    synchronized(this@CallAudioServer) {
+                        if (readiness == next && legacyEpoch != 0) {
+                            val now = SystemClock.elapsedRealtime()
+                            if (audio?.mode != AudioManager.MODE_IN_CALL ||
+                                now - maxOf(lastDownlinkAt, readyAt) >= STREAM_GAP_MS ||
+                                now - maxOf(lastWriteAt, readyAt) >= STREAM_GAP_MS) {
+                                mediaFailed(Stage.ROUTE_LOST, "J7 Exynos route stopped; use Android handset.",
+                                    IOException("Legacy PCM stream stalled"), expectedReadiness = next)
+                            }
+                        }
+                    }
+                }, 500, 500, TimeUnit.MILLISECONDS)
+                log("J7 Exynos root PCM relay active; 48 kHz, Normal route")
+            }.onFailure { mediaFailed(stage, "J7 Exynos route could not start; use Android handset.", it) }
+        }
+
+        private fun captureLegacy() {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+            val stats = AudioStats("J7 Exynos far-end audio", "captured")
+            try {
+                while (running) {
+                    val epoch = legacyEpoch
+                    val active = readiness
+                    if (epoch == 0 || active == 0) {
+                        stats.flush()
+                        SystemClock.sleep(10)
+                        continue
+                    }
+                    try {
+                        check(audio?.mode == AudioManager.MODE_IN_CALL)
+                        val frame = LegacyExynosPcm.read(epoch) ?: continue
+                        if (running && legacyEpoch == epoch && readiness == active) {
+                            send(AudioBridge.PCM, AudioBridge.tagged(active, frame))
+                            lastDownlinkAt = SystemClock.elapsedRealtime()
+                            downlinkMs.addAndGet(AudioBridge.FRAME_MS.toInt())
+                            stats.add(frame)
+                        }
+                    } catch (error: Exception) {
+                        if (running && legacyEpoch == epoch)
+                            mediaFailed(Stage.CAPTURE, "J7 Exynos downlink stopped; use Android handset.", error,
+                                expectedReadiness = active)
+                    }
+                }
+            } finally { stats.flush() }
+        }
+
+        private fun injectLegacy() {
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+            var epoch = 0
+            var voice = AudioBridge.UplinkPcm(0)
+            var tone: ByteArray? = null
+            var offset = 0
+            val stats = AudioStats("J7 Exynos receiver audio", "received")
+            try {
+                while (running) {
+                    val current = legacyEpoch
+                    val active = readiness
+                    if (current == 0 || active == 0) {
+                        stats.flush()
+                        SystemClock.sleep(10)
+                        continue
+                    }
+                    try {
+                        if (current != epoch) {
+                            epoch = current
+                            voice = AudioBridge.UplinkPcm(0)
+                            tone = null
+                            stats.flush()
+                        }
+                        check(audio?.mode == AudioManager.MODE_IN_CALL)
+                        if (tone == null) {
+                            tone = dtmf.poll()?.let(AudioBridge::dtmfPcm)
+                            offset = 0
+                        }
+                        val received = voice.poll(uplink, SystemClock.elapsedRealtime())
+                        val voiced = stats.add(received)
+                        val ms = AudioBridge.FRAME_MS.toInt()
+                        if (received == null) missingMs.addAndGet(ms) else {
+                            receivedMs.addAndGet(ms)
+                            if (voiced) voicedMs.addAndGet(ms)
+                        }
+                        val frame = voice.frame(received, boost = false)
+                        tone?.let { signal ->
+                            AudioBridge.mixDtmf(frame, signal, offset)
+                            offset += frame.size
+                            if (offset >= signal.size) tone = null
+                        }
+                        if (running && legacyEpoch == current && readiness == active &&
+                            LegacyExynosPcm.write(current, frame)) {
+                            lastWriteAt = SystemClock.elapsedRealtime()
+                            if (received != null) writtenReceiverBytes.addAndGet(frame.size.toLong())
+                        }
+                    } catch (error: Exception) {
+                        if (running && legacyEpoch == current)
+                            mediaFailed(Stage.INJECT, "J7 Exynos uplink stopped; use Android handset.", error,
+                                expectedReadiness = active)
+                    }
+                }
+            } finally { stats.flush() }
         }
 
         private fun capture(input: AudioRecord) {
@@ -1571,6 +1716,7 @@ class CallAudioServer private constructor(private val token: ByteArray) {
 
     // Android 13 system APIs route call audio through the HAL's telephony RX and TX devices when the phone has them.
     private fun canIntercept(): Boolean? {
+        if (supportsLegacyExynosAudio()) return LegacyExynosPcm.available()
         if (!supportsPstnCallAudio()) return false
         return runCatching {
             AudioManager::class.java.getMethod("isPstnCallAudioInterceptable").invoke(audio) as? Boolean
