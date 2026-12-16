@@ -3,15 +3,18 @@ package app.ezcall.android
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.sin
 
 class NativeOpusTest {
     @Test fun nativeEncoderAndDecoderRoundTrip() {
-        assumeTrue(NativeCallOpus.available)
-        val encoder = NativeCallOpus.openEncoderOrNull(96)
+        assertTrue("Missing native library for this ABI", NativeCallOpus.available)
+        for (limit in listOf(47, 96, 192, 1275)) roundTrip(limit)
+    }
+
+    private fun roundTrip(limit: Int) {
+        val encoder = NativeCallOpus.openEncoderOrNull(limit)
         assertNotNull(encoder)
         val decoder = NativeCallOpus.Decoder.openOrNull()
         assertNotNull(decoder)
@@ -22,13 +25,14 @@ class NativeOpusTest {
             pcm[index * 2 + 1] = (value shr 8).toByte()
         }
         try {
-            val packets = encoder!!.encode(pcm)
-            assertTrue(packets.isNotEmpty())
-            assertTrue(packets.all { it.isNotEmpty() && it.size <= 96 })
-            val decoded = decoder!!.decode(packets.first())
-            assertNotNull(decoded)
-            assertEquals(Opus.FRAME_BYTES, decoded!!.size)
-            assertTrue(decoded.any { it.toInt() != 0 })
+            repeat(50) {
+                val packet = encoder!!.encode(pcm).single()
+                assertTrue(packet.size in 1..limit)
+                val decoded = decoder!!.decode(packet)
+                assertNotNull(decoded)
+                assertEquals(Opus.FRAME_BYTES, decoded!!.size)
+                assertTrue(decoded.any { it.toInt() != 0 })
+            }
         } finally {
             encoder?.release()
             decoder?.release()
