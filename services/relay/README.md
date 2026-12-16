@@ -10,7 +10,7 @@ The connection screen distinguishes direct and TURN paths using the selected ICE
 
 ## Local verification
 
-Use Node 22.16 or later and install dependencies with npm. Run `npm test`, then `node smoke.cjs --local --rtc` with the matching Playwright Chromium headless shell installed. This starts a loopback-only hub with an ephemeral signing key and in-memory database. It exercises signed admission, encrypted signaling and synthetic data channels. A handset test is still needed for carrier NAT, Apple attestation, app signing and audio.
+Use Node 24 or later and install dependencies with npm. Run `npm test`, then `node smoke.cjs --local --rtc` with the matching Playwright Chromium headless shell installed. This starts a loopback-only hub with an ephemeral signing key and in-memory database. It exercises signed admission, encrypted signaling and synthetic data channels. A handset test is still needed for carrier NAT, Apple attestation, app signing and audio.
 
 ## Installation authorization
 
