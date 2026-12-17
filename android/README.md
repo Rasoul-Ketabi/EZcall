@@ -121,6 +121,12 @@ On an Android 13 or later Sender with `su` available to the app, open **Settings
 
 Shizuku starts the same local call audio component as the USB and Wireless debugging methods. Receiver pairing continues over Bluetooth.
 
+On Xiaomi, Redmi and POCO, check the Shizuku status on the setup screen. If the permission dialog does not appear, use **No Shizuku permission prompt?** to open Shizuku and check Authorized applications. On a compatible Sender, shell-mode Shizuku may still lack audio routing permissions. Review the separate USB debugging security setting only for trusted debugging devices. Receiver has its own Autostart and battery shortcuts in **Settings → Troubleshooting**.
+
+### Recovery checks after an update
+
+Restart the audio helper before testing the new playback recovery. The loopback protocol remains compatible with an already running helper. Test normal and muted calls, a lost audio activation acknowledgement, a short write stall and a persistent stall. Verify that only the same active session can repeat an acknowledgement, mute and handset isolation persist, and stale speech is discarded. Test calibration and DTMF separately. Check a Bluetooth off/on cycle and a screen-off reconnect with a paired Android Receiver. Repeat on a previously working device and a Xiaomi-family device.
+
 ## Call audio
 
 On a dual-SIM Sender, use **Sharing → Default SIM** to select EasyCall's preferred line for outgoing calls and SMS. Leave it on **Android default** to use the system defaults. The receiver can pick a different available line for an individual call or SMS.

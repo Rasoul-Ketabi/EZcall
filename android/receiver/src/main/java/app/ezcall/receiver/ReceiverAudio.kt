@@ -51,16 +51,29 @@ internal class MicrophoneInterruption {
 
 internal class AudioDeviceLost(message: String) : IllegalStateException(message)
 
+// A healthy interval gives a later, unrelated route change its own repair budget.
+internal class DeviceRepairs(private val limit: Int = 2) {
+    private var failures = 0
+    private var last: Long? = null
+    fun reserve(now: Long): Boolean {
+        if (last?.let { now - it >= 60_000L } == true) failures = 0
+        last = now
+        if (failures >= limit) return false
+        failures++
+        return true
+    }
+}
+
 // A route switch may invalidate just one Android audio handle. Reopen it without replacing the call session.
 internal fun runAudioDevice(active: () -> Boolean, wait: () -> Unit, run: () -> Unit) {
-    var retries = 0
+    val repairs = DeviceRepairs()
     while (active()) {
         try {
             run()
             return
         } catch (error: AudioDeviceLost) {
             if (!active()) return
-            if (retries++ >= 2) throw error
+            if (!repairs.reserve(System.nanoTime() / 1_000_000L)) throw error
             wait()
         }
     }
@@ -85,7 +98,11 @@ internal class ReceiverAudio(
 
     init {
         thread(name = "ezcall-playback") {
-            runCatching { runAudioDevice({ running }, { Thread.sleep(100) }, ::play) }
+            runCatching { runAudioDevice({ running }, {
+                live.clear()
+                onTestDetail?.invoke("Reopening playback after device loss")
+                Thread.sleep(100)
+            }, ::play) }
                 .onFailure { if (running) onError(it) }
         }
     }
@@ -140,7 +157,7 @@ internal class ReceiverAudio(
                 synchronized(devices) {
                     if (!running) return
                     sink.play()
-                    check(sink.playState == AudioTrack.PLAYSTATE_PLAYING)
+                    if (sink.playState != AudioTrack.PLAYSTATE_PLAYING) throw AudioDeviceLost("Playback did not start")
                     playbackDevice = sink
                 }
                 onTestDetail?.invoke("AudioTrack: rate=${sink.sampleRate} Hz buffer=${sink.bufferSizeInFrames} frames threshold=$startThreshold frames")
@@ -169,6 +186,7 @@ internal class ReceiverAudio(
         var writtenSamples = 0L
         var headAdvancedAt = SystemClock.elapsedRealtime()
         var previousHead = 0L
+        val reprime = DeviceRepairs(limit = 1)
         val nativeReserve = maxOf(Opus.FRAME_SAMPLES, startThreshold - 1)
         var decoded = 0
         var empty = 0
@@ -193,6 +211,7 @@ internal class ReceiverAudio(
                 val pending = (writtenSamples - head) and 0xFFFF_FFFFL
                 if (pending > nativeReserve) {
                     if (now - headAdvancedAt >= 500) {
+                        if (!reprime.reserve(now)) throw AudioDeviceLost("Playback head remained stalled")
                         sink.pause()
                         sink.flush()
                         buffer.clear()
@@ -240,7 +259,8 @@ internal class ReceiverAudio(
                 val writeDeadline = SystemClock.elapsedRealtime() + PcmCaptureClock.MAX_DELAY_MS
                 while (running && offset < pcm.size) {
                     val count = sink.write(pcm, offset, pcm.size - offset, AudioTrack.WRITE_NON_BLOCKING)
-                    if (count == AudioTrack.ERROR_DEAD_OBJECT) throw AudioDeviceLost("Playback route disconnected")
+                    if (count == AudioTrack.ERROR_DEAD_OBJECT || count == AudioTrack.ERROR_INVALID_OPERATION)
+                        throw AudioDeviceLost("Playback route disconnected")
                     check(count >= 0) { "Call playback write failed ($count)" }
                     if (count == 0) {
                         if (SystemClock.elapsedRealtime() >= writeDeadline) throw AudioDeviceLost("Playback route stalled")
@@ -323,7 +343,8 @@ internal class ReceiverAudio(
                     }
                     val length = source.read(buffer, filled, buffer.size - filled, AudioRecord.READ_BLOCKING)
                     if (length <= 0) onTestDetail?.invoke("AudioRecord read failed: code=$length")
-                    if (length == AudioRecord.ERROR_DEAD_OBJECT) throw AudioDeviceLost("Microphone route disconnected")
+                    if (length == AudioRecord.ERROR_DEAD_OBJECT || length == AudioRecord.ERROR_INVALID_OPERATION)
+                        throw AudioDeviceLost("Microphone route disconnected")
                     check(length > 0) { "Microphone read failed ($length)" }
                     filled += length
                     if (!running || filled != buffer.size) continue
