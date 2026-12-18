@@ -10,11 +10,11 @@ The connection screen distinguishes direct and TURN paths using the selected ICE
 
 ## Local verification
 
-Use Node 22.16 or later and install dependencies with npm. Run `npm test`, then `node smoke.cjs --local --rtc` with the matching Playwright Chromium headless shell installed. This starts a loopback-only hub with an ephemeral signing key and in-memory database. It exercises signed admission, encrypted signaling and synthetic data channels. A handset test is still needed for carrier NAT, Apple attestation, app signing and audio.
+Use Node 24 or later and install dependencies with npm. Run `npm test`, then `node smoke.cjs --local --rtc` with the matching Playwright Chromium headless shell installed. This starts a loopback-only hub with an ephemeral signing key and in-memory database. It exercises signed admission, encrypted signaling and synthetic data channels. A handset test is still needed for carrier NAT, Apple attestation, app signing and audio.
 
 ## Installation authorization
 
-Both peers must support v2 authorization. The app requests a nonce at `https://signal.nian.trade/v2/challenge`, signs a payload bound to the installation, room set and role, and sends it to `/v2/proof`. Android uses a recognized Play Integrity verdict or hardware attestation with a pinned release certificate. iOS requires production App Attest. The returned Ed25519 ticket expires in two minutes. Each independent hub accepts it once. Both aliases of a Worker share its replay table. Keep the signing key on Hetzner. Only its public key belongs in ticket.mjs.
+Both peers must support v2 authorization. If a challenge times out or returns a server error, clients can reach the same issuer through connect.nian.trade or connect-backup.nian.trade. The gateway forwards only bounded JSON requests for the two public proof endpoints. It never signs tickets. A rejected proof is not retried. The app requests a nonce at `https://signal.nian.trade/v2/challenge`, signs a payload bound to the installation, room set and role, and sends it to `/v2/proof`. Android uses a recognized Play Integrity verdict or hardware attestation with a pinned release certificate. iOS requires production App Attest. The returned Ed25519 ticket expires in two minutes. Each independent hub accepts it once. Both aliases of a Worker share its replay table. Keep the signing key on Hetzner. Only its public key belongs in ticket.mjs.
 
 A reachable Worker alone cannot authorize a new connection during a primary issuer outage. Unsigned releases and devices without a supported proof cannot open a new internet link. Local pairing and established WebRTC channels do not depend on issuing a fresh ticket.
 

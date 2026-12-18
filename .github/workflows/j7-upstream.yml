@@ -27,23 +27,54 @@ jobs:
         run: python3 tools/check-j7-native-source.py
       - name: Build and verify Android
         working-directory: android
-        run: bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :receiver:assembleDebug :receiver:testDebugUnitTest
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :receiver:testDebugUnitTest
+      - name: Build ARM and ARM64 preview APKs
+        working-directory: android
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/j7-preview"
+          mkdir -p "$out"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          align="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          ks="$RUNNER_TEMP/j7-test.jks"
+          keytool -genkeypair -keystore "$ks" -storepass android -keypass android             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -dname 'CN=EZCall J7 CI Preview'
+          for abi in arm arm64; do
+            suffix=""
+            [[ "$abi" == arm ]] || suffix="-arm64"
+            bash ./gradlew --no-daemon -PsenderAbi="$abi" -PreceiverAbi="$abi" :app:assembleRelease :receiver:assembleRelease
+            for module in app receiver; do
+              if [[ "$module" == app ]]; then
+                name="EZCall-Sender-0.1.81-j7-preview2"
+              else
+                name="EZCall-Receiver-0.1.58"
+              fi
+              "$align" -f -P 16 4 "$module/build/outputs/apk/release/$module-release-unsigned.apk" "$RUNNER_TEMP/$module-$abi-aligned.apk"
+              "$signer" sign --ks "$ks" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android                 --out "$out/$name$suffix.apk" "$RUNNER_TEMP/$module-$abi-aligned.apk"
+            done
+          done
       - name: Verify native libraries and APK signatures
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/j7-preview"
-          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/j7-preview/EZCall-Sender-0.1.79-j7-preview1.apk"
-          cp android/receiver/build/outputs/apk/debug/receiver-debug.apk "$RUNNER_TEMP/j7-preview/EZCall-Receiver-debug.apk"
-          python3 - <<'PY'
+          python3 - <<'PYAPK'
+          import os
           import zipfile
-          with zipfile.ZipFile("android/app/build/outputs/apk/debug/app-debug.apk") as z:
-              for abi in ("armeabi-v7a", "arm64-v8a"):
-                  name = f"lib/{abi}/libezcall_exynos.so"
-                  assert z.read(name).startswith(b"\x7fELF"), name
-          PY
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "j7-preview"
+          for variant, abis in [("", {"armeabi-v7a", "arm64-v8a"}), ("-arm64", {"arm64-v8a"})]:
+              for name, native in [
+                  ("EZCall-Sender-0.1.81-j7-preview2", "libezcall_exynos.so"),
+                  ("EZCall-Receiver-0.1.58", "libezcall_opus.so"),
+              ]:
+                  with zipfile.ZipFile(root / f"{name}{variant}.apk") as apk:
+                      libs = {p.split("/")[1] for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
+                      assert libs == abis, (name, variant, libs)
+                      for abi in abis:
+                          assert apk.read(f"lib/{abi}/{native}").startswith(b"\x7fELF"), (name, abi)
+          PYAPK
           for apk in "$RUNNER_TEMP/j7-preview/"*.apk; do
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
-            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk"
           done
           cd "$RUNNER_TEMP/j7-preview"
           sha256sum *.apk > SHA256SUMS.txt
@@ -70,4 +101,4 @@ jobs:
           set -euo pipefail
           sha256sum -c SHA256SUMS.txt
           tag="j7-upstream-${GITHUB_SHA:0:12}"
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" *.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "J7 upstream Android preview" --notes "Debug-signed hardware test build; not yet verified on physical J7. Local BLE/Wi-Fi enabled; remote relay and push opt-in."
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" *.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "J7 upstream Android preview" --notes "CI-signed hardware test build; not verified on physical J7. Not an in-place update for the known-good alpha. Keep that installation and use a spare device. Local BLE/Wi-Fi enabled; remote relay and push opt-in."
