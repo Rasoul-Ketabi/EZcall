@@ -32,6 +32,14 @@ android {
 
     buildFeatures { buildConfig = true }
     buildTypes {
+        debug {
+            when (providers.gradleProperty("j7PreviewAbi").orNull) {
+                null -> Unit // Keep the normal emulator-friendly debug build.
+                "arm" -> ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+                "arm64" -> ndk.abiFilters.add("arm64-v8a")
+                else -> error("j7PreviewAbi must be arm or arm64")
+            }
+        }
         create("playRelease") {
             initWith(getByName("release"))
             matchingFallbacks += "release"

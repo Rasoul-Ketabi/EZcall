@@ -17,6 +17,14 @@ android {
     // Compress native libraries in standalone APKs. Keep emulator support in debug builds.
     packaging.jniLibs.useLegacyPackaging = true
     buildTypes {
+        debug {
+            when (providers.gradleProperty("j7PreviewAbi").orNull) {
+                null -> Unit // Keep the normal emulator-friendly debug build.
+                "arm" -> ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+                "arm64" -> ndk.abiFilters.add("arm64-v8a")
+                else -> error("j7PreviewAbi must be arm or arm64")
+            }
+        }
         release {
             when (providers.gradleProperty("senderAbi").getOrElse("arm")) {
                 "arm" -> ndk.abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
