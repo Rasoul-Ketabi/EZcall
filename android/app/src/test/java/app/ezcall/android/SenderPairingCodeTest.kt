@@ -14,6 +14,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SenderPairingCodeTest {
+    @Test fun highContrastKeepsTheSameSecretAndClearBorder() {
+        val random = Random(116)
+        repeat(64) {
+            val secret = random.nextBytes(32)
+            val payload = "xcall:v1:" + Base64.getUrlEncoder().withoutPadding().encodeToString(secret)
+            for (size in intArrayOf(176, 256, 512)) {
+                val pixels = SenderPairingCode(payload, size).pixels
+                assertEquals(setOf(-1, 0xFF000000.toInt()), pixels.toSet())
+                val edge = size / 16
+                for (i in pixels.indices) {
+                    if (i % size !in edge until size - edge || i / size !in edge until size - edge)
+                        assertEquals(-1, pixels[i])
+                }
+                val source = RGBLuminanceSource(size, size, pixels)
+                val result = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source)),
+                    mapOf(DecodeHintType.TRY_HARDER to true))
+                assertArrayEquals(secret, PairKey.parseQr(result.text))
+            }
+        }
+    }
+
     @Test fun productionPayloadsDecodeWithTheBrandTileAtSupportedSizes() {
         val logo = ImageIO.read(File("src/main/res/drawable-nodpi/sender_header_brand.png"))
         val brand = logo.getRGB(0, 0, logo.width, logo.height, null, 0, logo.width)

@@ -41,5 +41,11 @@
         <item>WebRTC route</item>
         <item>Check again</item>
         <item>VPN</item>
+        <item>Could not reach the verification service. Check your connection and try again. (V1)</item>
+        <item>The server rejected the installation proof. Use an official build on a supported device. (V2)</item>
+        <item>Too many verification requests. Wait a minute and try again. (V3)</item>
+        <item>This phone could not prepare the installation proof. Check for system updates. (V4)</item>
+        <item>Verification session expired or invalid. Check again. (V5)</item>
+        <item>Verification service error. Try again later. (V6)</item>
     </string-array>
 </resources>

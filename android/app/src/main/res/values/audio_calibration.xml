@@ -39,6 +39,8 @@
     <string name="s_test_checking">Digits received. Checking the spoken reply…</string>
     <string name="s_test_hangup_on">Automatic hangup is on</string>
     <string name="s_test_start_manual">Start Pezhvak test</string>
+    <string name="s_test_minimum_volume">Test at minimum call volume</string>
+    <string name="s_test_minimum_warning">Try this if you hear echo or loud speech on the Sender. The microphone stays muted, but people nearby may hear the call. If the test passes, future calls on this route will also use minimum volume. Run the standard test again to replace it.</string>
     <string name="s_test_privacy">Only answer an agreed test call. Keep this Sender in a private room.</string>
     <string name="s_test_auto_wait">Call this SIM from the test line or a third phone. Answer in ezcall on the Receiver. Both phones will play tones. Ignore speech prompts. No speakerphone or special placement needed.</string>
     <string name="s_test_results">Test results</string>

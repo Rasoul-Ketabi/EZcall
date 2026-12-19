@@ -20,6 +20,52 @@ import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.TimeUnit
+import java.io.IOException
+
+// Expose only fixed messages. Never display server bodies, credentials or exception text.
+internal enum class VerificationStatus(val label: Int) {
+    VERIFIED(26), UNKNOWN(27), NETWORK(41), REJECTED(42), LIMITED(43),
+    DEVICE(44), EXPIRED(45), SERVICE(46);
+
+    companion object {
+        fun http(proof: Boolean, code: Int) = when {
+            code == 429 -> LIMITED
+            proof && code == 401 -> EXPIRED
+            proof && code == 403 -> REJECTED
+            else -> SERVICE
+        }
+
+        fun check(ticket: () -> String): VerificationStatus = try {
+            if (ticket().startsWith("v2.")) VERIFIED else SERVICE
+        } catch (error: VerificationFailure) {
+            error.status
+        } catch (_: java.security.GeneralSecurityException) {
+            DEVICE
+        } catch (_: java.security.ProviderException) {
+            DEVICE
+        } catch (_: SecurityException) {
+            DEVICE
+        } catch (_: org.json.JSONException) {
+            SERVICE
+        } catch (_: Exception) {
+            UNKNOWN
+        }
+    }
+}
+
+internal class VerificationFailure(val status: VerificationStatus, val retryChallenge: Boolean = false) : IOException()
+
+internal fun <T> requestChallenge(hosts: List<String>, request: (String) -> T): T {
+    for (host in hosts) {
+        try {
+            return request(host)
+        } catch (error: VerificationFailure) {
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            if (!error.retryChallenge || host == hosts.last()) throw error
+        }
+    }
+    throw VerificationFailure(VerificationStatus.NETWORK)
+}
 
 /** All proofs are made off the main thread. The private key never leaves Android Keystore. */
 internal object RelayProof {
@@ -35,10 +81,18 @@ internal object RelayProof {
             .post(data.toString().toRequestBody(json)).build()
         val call = http.newCall(request)
         if (path == "challenge") call.timeout().timeout(4, TimeUnit.SECONDS)
-        return call.execute().use {
-            if (it.code in 500..599) throw java.io.IOException("Issuer unavailable")
-            check(it.code == 200)
-            JSONObject(it.peekBody(2048).string())
+        try {
+            return call.execute().use {
+                if (it.code != 200) throw VerificationFailure(VerificationStatus.http(path == "proof", it.code),
+                    retryChallenge = it.code in 500..599)
+                JSONObject(it.peekBody(2048).string())
+            }
+        } catch (error: VerificationFailure) {
+            throw error
+        } catch (_: IOException) {
+            throw VerificationFailure(VerificationStatus.NETWORK, retryChallenge = true)
+        } catch (_: org.json.JSONException) {
+            throw VerificationFailure(VerificationStatus.SERVICE, retryChallenge = true)
         }
     }
 
@@ -71,16 +125,14 @@ internal object RelayProof {
         fun challenge(id: String): JSONObject {
             val data = JSONObject().put("id", id)
             // Only retry the challenge. A proof consumes its nonce even on rejection.
-            for (host in listOf(issuer, "connect.nian.trade", "connect-backup.nian.trade").distinct()) {
-                try {
-                    val response = post(host, "challenge", data)
-                    issuer = host
-                    return response
-                } catch (_: java.io.IOException) {
-                    if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                }
+            val hosts = listOf(issuer, "connect.nian.trade", "connect-backup.nian.trade").distinct()
+            return requestChallenge(hosts) { host ->
+                val response = post(host, "challenge", data)
+                if (response.opt("known") !is Boolean || response.optString("nonce").isBlank())
+                    throw VerificationFailure(VerificationStatus.SERVICE, retryChallenge = true)
+                issuer = host
+                response
             }
-            throw java.io.IOException("No verification route available")
         }
         var challenge = challenge(old)
         val known = challenge.getBoolean("known")

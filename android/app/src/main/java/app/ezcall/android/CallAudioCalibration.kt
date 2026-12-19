@@ -36,17 +36,18 @@ internal enum class SimPath(val wire: Int, val rx: Boolean, val tx: Boolean) {
 /** An explicit test owns one real SIM call and tries each eligible route at most once. */
 internal class CallAudioCalibration {
     data class Route(val normal: Boolean, val media: CallMedia, val method: HandsetMethod = HandsetMethod.DEFAULT,
-                     val sim: SimPath = SimPath.SYSTEM) {
+                     val sim: SimPath = SimPath.SYSTEM, val internet: Boolean = false) {
         fun encode() = "${if (normal) "normal" else "redirect"}|${media.wire}" +
             (if (method == HandsetMethod.DEFAULT) "" else "|${method.wire}") +
-            (if (sim == SimPath.SYSTEM) "" else "|${sim.name.lowercase()}")
+            (if (internet) "|internet" else if (sim == SimPath.SYSTEM) "" else "|${sim.name.lowercase()}")
 
         fun simFor(isNormal: Boolean, path: CallMedia) =
             if (normal == isNormal && media == path) sim else SimPath.SYSTEM
 
         // Never apply attenuation to an untested override, mode switch or fallback transport.
-        fun methodFor(isNormal: Boolean, path: CallMedia) =
-            if (normal == isNormal && media == path) method else HandsetMethod.DEFAULT
+        fun methodFor(isNormal: Boolean, path: CallMedia, viaInternet: Boolean = false) =
+            if (normal == isNormal && media == path && (!method.reduced || internet == viaInternet))
+                method else HandsetMethod.DEFAULT
     }
 
     enum class Outcome { VERIFIED, INTERNAL, NO_PLAYBACK, INCONCLUSIVE }
@@ -145,6 +146,7 @@ internal class CallAudioCalibration {
         private set
     var digital = false
         private set
+    private var minimumVolume = false
     var guidedNumber = false
         private set
     var number: GuidedNumber? = null
@@ -232,7 +234,7 @@ internal class CallAudioCalibration {
 
     fun arm(receiver: String? = null, micTrial: Boolean = false, compare: Boolean = false,
             acoustic: Boolean = false, digital: Boolean = false, endAfterTest: Boolean = false,
-            guidedNumber: Boolean = false) {
+            guidedNumber: Boolean = false, minimumVolume: Boolean = false) {
         val pending = retry?.takeIf { it.first == receiver }
         reset(Phase.WAITING)
         retry = pending
@@ -241,6 +243,7 @@ internal class CallAudioCalibration {
         this.acoustic = acoustic && receiver != null && !this.micTrial
         this.digital = digital && receiver != null && !this.micTrial && !this.acoustic
         this.guidedNumber = guidedNumber && receiver != null && !this.micTrial && !tonesOnly && !compare
+        this.minimumVolume = minimumVolume && this.guidedNumber
         this.endAfterTest = endAfterTest && this.digital
         comparing = (compare || tonesOnly) && receiver != null && !this.micTrial
     }
@@ -266,7 +269,7 @@ internal class CallAudioCalibration {
         reset(Phase.UPDATE_RECEIVER)
     }
 
-    fun bind(id: String, candidates: List<Route>, testPorts: Boolean = false) {
+    fun bind(id: String, candidates: List<Route>, testPorts: Boolean = false, internet: Boolean = false) {
         if (phase != Phase.WAITING) return
         callId = id
         guidedCall = if (guidedNumber) GuidedCall() else null
@@ -279,6 +282,9 @@ internal class CallAudioCalibration {
                 }
             }
         remaining = ArrayDeque(when {
+            // Only the explicit, consented test may replace full mute with audible playback.
+            minimumVolume -> routes.filter { it.normal && it.sim == SimPath.SYSTEM }
+                .map { it.copy(method = HandsetMethod.LOW, internet = internet) }
             micTrial -> routes.filter { it.normal }.take(1)
             comparing -> routes.groupBy { it.media }.values.flatMap { group ->
                 group.map { it.copy(method = HandsetMethod.MUTE) } + portTrials(group) +
@@ -421,6 +427,7 @@ internal class CallAudioCalibration {
         // Keep the result type for the final screen. Arming a new test always resets it.
         resetDigitalEvidence()
         guidedNumber = false
+        minimumVolume = false
         if (next != Phase.PASSED && next != Phase.FAILED) acoustic = false
         if (next != Phase.PASSED && next != Phase.INTERNAL && next != Phase.FAILED) digital = false
         if (!digital) endAfterTest = false
@@ -468,6 +475,11 @@ internal class CallAudioCalibration {
             val method = if (parts.size == 2) HandsetMethod.DEFAULT else
                 HandsetMethod.entries.firstOrNull { it.wire.toString() == parts[2] } ?: return null
             if (!normal && method.reduced) return null
+            // WebRTC shares GATT framing. Keep consent for audible playback transport-specific.
+            if (parts.getOrNull(3) == "internet") {
+                if (method != HandsetMethod.LOW || CallMedia.read(parts[1]) != CallMedia.GATT) return null
+                return Route(normal, CallMedia.GATT, method, internet = true)
+            }
             val sim = if (parts.size < 4) SimPath.SYSTEM else
                 SimPath.entries.firstOrNull { it != SimPath.SYSTEM && it.name.lowercase() == parts[3] } ?: return null
             if (!sim.allowed(normal, method)) return null

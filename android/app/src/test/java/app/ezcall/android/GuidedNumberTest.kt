@@ -55,6 +55,40 @@ class GuidedNumberTest {
         assertEquals(GuidedNumber.Answer.IGNORED, late.key('1', GuidedNumber.TIMEOUT_MS))
     }
 
+    @Test fun minimumVolumeNeedsConsentAndVerifiedSpeechOnTheExactRoute() {
+        val c = CallAudioCalibration()
+        val routes = CallAudioCalibration.candidates(listOf(CallMedia.COC, CallMedia.GATT), false, true)
+        c.arm("receiver", guidedNumber = true, minimumVolume = true)
+        c.bind("call", routes, testPorts = true)
+        val low = CallAudioCalibration.Route(true, CallMedia.COC, HandsetMethod.LOW)
+        assertEquals(low, c.route)
+        assertEquals(2, c.progress()!!.total)
+        val probe = emit(32)
+        c.active("call", 0, probe)
+        c.played("call", 8200)
+        c.answerNumber("call", probe, '3', 9300)
+        c.answerNumber("call", probe, '2', 9400)
+        assertNull(c.confirm())
+        assertEquals(GuidedNumber.Answer.CORRECT, c.spokenNumber("call", probe, 32, true, 13000))
+        assertEquals(low, c.confirm())
+        assertEquals(HandsetMethod.DEFAULT, low.methodFor(true, CallMedia.GATT))
+        assertEquals(HandsetMethod.DEFAULT, low.methodFor(false, CallMedia.COC))
+        c.arm("receiver", guidedNumber = true)
+        c.bind("next", routes)
+        assertEquals(HandsetMethod.DEFAULT, c.route!!.method)
+    }
+
+    @Test fun internetAndBluetoothCannotShareMinimumVolumeConsent() {
+        val c = CallAudioCalibration()
+        c.arm("receiver", guidedNumber = true, minimumVolume = true)
+        c.bind("call", listOf(CallAudioCalibration.Route(true, CallMedia.GATT)), internet = true)
+        val saved = checkNotNull(CallAudioCalibration.decode(c.route!!.encode()))
+        assertEquals(HandsetMethod.LOW, saved.methodFor(true, CallMedia.GATT, viaInternet = true))
+        assertEquals(HandsetMethod.DEFAULT, saved.methodFor(true, CallMedia.GATT))
+        assertEquals(HandsetMethod.DEFAULT, saved.copy(internet = false).methodFor(true, CallMedia.GATT, true))
+        assertNull(CallAudioCalibration.decode(saved.copy(media = CallMedia.COC).encode()))
+    }
+
     @Test fun onlyCurrentActivationCanSaveThePath() {
         val c = CallAudioCalibration()
         c.arm("receiver", guidedNumber = true, endAfterTest = true)

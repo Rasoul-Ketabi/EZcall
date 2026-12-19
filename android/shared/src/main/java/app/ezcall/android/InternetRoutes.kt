@@ -102,21 +102,21 @@ internal object InternetRoutes {
         lastAttempt = now
         return true
     }
-    private var verified: Boolean? = null
+    private var verification = VerificationStatus.UNKNOWN
     fun check(context: Context) {
         if (checking || checkCooldown() > 0) return
         checking = true
         var left = hosts.size + 1
         val app = context.applicationContext
         Thread({
-            val ok = runCatching {
+            val status = VerificationStatus.check {
                 val role = if (app.packageName == "app.ezcall.android") "s" else "r"
                 val room = java.security.MessageDigest.getInstance("SHA-256")
                     .digest(java.util.UUID.randomUUID().toString().toByteArray()).joinToString("") { "%02x".format(it) }
-                RelayProof.issue(app, "EZ $role $room").getString("ticket").startsWith("v2.")
-            }.getOrDefault(false)
+                RelayProof.issue(app, "EZ $role $room").getString("ticket")
+            }
             handler.post {
-                verified = ok
+                verification = status
                 if (--left == 0) {
                     checkedAt = SystemClock.elapsedRealtime()
                     checking = false
@@ -162,7 +162,7 @@ internal object InternetRoutes {
                 else -> "${latency[i]} ${labels[37]}"
             }
             "${labels[if (i == 0) 19 else 20]}${if (i > 0) " $i" else ""} · $value"
-        } + "\n" + labels[if (verified == true) 26 else 27] + "\n" + labels[21]
+        } + "\n" + labels[verification.label] + "\n" + labels[21]
     }
 }
 
