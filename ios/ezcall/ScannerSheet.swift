@@ -39,12 +39,15 @@ struct ScannerSheet: View {
                     failed: { problem = true }
                 )
                 .overlay(alignment: .bottom) {
-                    Text(ezText(invalidCode ? "Use the code shown by ezcall on Android." : "Center the QR code in the camera."))
-                        .font(.footnote)
-                        .padding(12)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding()
-                        .allowsHitTesting(false)
+                    VStack(spacing: 8) {
+                        Text(ezText(invalidCode ? "Use the code shown by ezcall on Android." : "Center the QR code in the camera."))
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                        imagePicker
+                    }
+                    .padding(12)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    .padding()
                 }
                 .navigationTitle("Scan QR Code")
                 .navigationBarTitleDisplayMode(.inline)
@@ -56,10 +59,7 @@ struct ScannerSheet: View {
                                          description: Text(DataScannerViewController.isSupported && cameraRefused
                                              ? LocalizedStringKey("Allow camera access to scan the pairing code.")
                                              : LocalizedStringKey("Choose an image of the pairing QR code.")))
-                        PhotosPicker(selection: $pairingImage, matching: .images) {
-                            Label("Choose Pairing Image", systemImage: "photo")
-                        }
-                        .buttonStyle(.borderedProminent)
+                        imagePicker
                         if invalidCode {
                             Text("Use the code shown by ezcall on Android.")
                                 .foregroundStyle(.secondary)
@@ -84,6 +84,13 @@ struct ScannerSheet: View {
         }
         .task(id: pairingImage) { if let pairingImage { await importPairingImage(pairingImage) } }
         .task { await requestCameraIfNeeded() }
+    }
+
+    private var imagePicker: some View {
+        PhotosPicker(selection: $pairingImage, matching: .images) {
+            Label("Choose Pairing Image", systemImage: "photo")
+        }
+        .buttonStyle(.borderedProminent)
     }
 
     private func requestCameraIfNeeded() async {
@@ -136,8 +143,8 @@ private final class ScannerController: UIViewController, DataScannerViewControll
 
     private let scanner = DataScannerViewController(
         recognizedDataTypes: [.barcode(symbologies: [.qr])],
-        qualityLevel: .balanced,
-        recognizesMultipleItems: false,
+        qualityLevel: .accurate,
+        recognizesMultipleItems: true,
         isHighFrameRateTrackingEnabled: false,
         isPinchToZoomEnabled: true,
         isGuidanceEnabled: true,
@@ -184,9 +191,27 @@ private final class ScannerController: UIViewController, DataScannerViewControll
 
     func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem],
                      allItems: [RecognizedItem]) {
-        guard let item = addedItems.first, case .barcode(let barcode) = item,
-              let code = barcode.payloadStringValue else { return }
-        scanned(code)
+        read(allItems)
+    }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, didUpdate updatedItems: [RecognizedItem],
+                     allItems: [RecognizedItem]) {
+        // The first detection can precede a readable payload.
+        read(allItems)
+    }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+        read([item])
+    }
+
+    private func read(_ items: [RecognizedItem]) {
+        let codes = items.compactMap { item -> String? in
+            guard case .barcode(let barcode) = item else { return nil }
+            return barcode.payloadStringValue
+        }
+        if let code = codes.first(where: { RelayWire.pairingSecret($0) != nil }) ?? codes.first {
+            scanned(code)
+        }
     }
 
     func dataScanner(_ dataScanner: DataScannerViewController,

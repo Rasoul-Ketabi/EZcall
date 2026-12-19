@@ -174,6 +174,7 @@ class MainActivity : AppCompatActivity() {
     private val callAudioNavigation = { renderLink(RelayState.current) }
     private var addingReceiver = false
     private var qrImage: Bitmap? = null
+    private var plainQr = false
     private var qrValue: String? = null
     private enum class SetupPermission(val title: Int, val description: Int) {
         NOTIFICATIONS(R.string.s_relay_notifications, R.string.s_notifications_in_status),
@@ -724,6 +725,7 @@ class MainActivity : AppCompatActivity() {
         val qr = state.qr
         if (!inGuide) back.isEnabled = qr != null || pendingForgetReceiver != null
         if (qr == null) {
+            plainQr = false
             qrValue = null
             qrImage = null
         }
@@ -1348,7 +1350,7 @@ class MainActivity : AppCompatActivity() {
                 SenderTasks.ReportResult.SENDER_ONLY -> R.string.s_shared_report_sent_sender_only
                 SenderTasks.ReportResult.SAVED -> R.string.s_report_saved
                 SenderTasks.ReportResult.SAVE_FAILED -> R.string.s_report_save_failed
-                else -> if (reportCoolingDown(this)) return@let offerReportFile()
+                else -> if (reportCoolingDown(this)) return@let offerReportFile(limited = true)
                     else R.string.s_connection_report_send_failed
             }
             android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
@@ -1798,8 +1800,20 @@ class MainActivity : AppCompatActivity() {
             }
             panel.addView(guidedInstructions(waiting = false), space(top = 16))
             panel.addView(body(getString(R.string.s_test_privacy)), space(top = 12))
-            panel.addView(actionButton(getString(R.string.s_test_start_manual), ::armAudioCalibration)
+            panel.addView(actionButton(getString(R.string.s_test_start_manual)) { armAudioCalibration() }
                 .apply { isEnabled = ready }, space(top = 16))
+            if (supportsHandsetAudioIsolation()) {
+                panel.addView(outlineButton(getString(R.string.s_test_minimum_volume)) {
+                    ModalSheetBuilder(this).setTitle(R.string.s_test_minimum_volume)
+                        .setMessage(R.string.s_test_minimum_warning)
+                        .setNegativeButton(R.string.ez_cancel, null)
+                        .setPositiveButton(R.string.s_test_start_manual) { _, _ ->
+                            armAudioCalibration(minimumVolume = true)
+                        }.show()
+                }.apply { isEnabled = ready }, space(top = 8))
+            }
+            panel.addView(textButton(getString(R.string.s_report_save)) { offerReportFile() }
+                .apply { isEnabled = !connectionReporting }, space(top = 8))
             return
         }
         if (waiting && test.guidedNumber) {
@@ -1879,7 +1893,9 @@ class MainActivity : AppCompatActivity() {
         content.addView(settingsGroup(connection, route, sharing, audio, notifications), space(top = 8))
         val advanced = settingsRow(R.drawable.ic_settings, getString(R.string.ez_section_advanced),
             getString(R.string.ez_section_troubleshooting)) { showDetail(Detail.ADVANCED) }
-        content.addView(settingsGroup(guide, advanced), space(top = 16))
+        val save = settingsRow(R.drawable.ic_sender_audio_report, getString(R.string.s_report_save),
+            getString(R.string.s_report_file_notice)) { offerReportFile() }
+        content.addView(settingsGroup(guide, advanced, save), space(top = 16))
         content.addView(surfaceCard(battery.view), space(top = 8))
         content.addView(groupLabel(R.string.s_ui_app_group), space(top = 18))
         val language = settingsRow(R.drawable.ic_language, getString(R.string.ez_language), languageName()) {
@@ -2076,7 +2092,7 @@ class MainActivity : AppCompatActivity() {
             ?: (receivers.singleOrNull { it.connected } ?: receivers.singleOrNull())?.id
         if (calibrating) calibrationPanel = true
         val display = AudioDisplay(audioTitle(), active, configured, audioBusy, paired,
-            relay.connected, callSharingReady() && hasPermission(permission.CALL_PHONE),
+            relay.connected, incomingTestAllowed(),
             paired || (configured && LocalAdb.hasKey()),
             CallAudio.Setup.method(this),
             setupAudioError, rootGranted,
@@ -2320,7 +2336,7 @@ class MainActivity : AppCompatActivity() {
         val calibration = RelayState.calibration
         val phase = calibration.phase
         val ready = !audioBusy && RelayState.current.connected && liveAudio().canTestAudio() &&
-            callSharingReady() && hasPermission(permission.CALL_PHONE)
+            incomingTestAllowed()
         val display = GuideTestDisplay(phase, calibration.route, calibration.progress(), ready, connectionReporting)
         if (shownGuideTest == display) return
         shownGuideTest = display
@@ -2425,7 +2441,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun speechCalibrationMessage(phase: CallAudioCalibration.Phase, ready: Boolean) = when (phase) {
-        CallAudioCalibration.Phase.IDLE -> if (ready) null else R.string.s_real_audio_setup
+        CallAudioCalibration.Phase.IDLE -> when {
+            ready -> null
+            !incomingTestAllowed() -> R.string.s_audio_sharing_needed_detail
+            else -> R.string.s_real_audio_setup
+        }
         CallAudioCalibration.Phase.WAITING -> R.string.s_real_audio_dial
         CallAudioCalibration.Phase.CONNECTING -> R.string.s_calibration_connecting
         CallAudioCalibration.Phase.LISTENING -> R.string.s_calibration_listen
@@ -2549,6 +2569,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun callSharingReady() = Feature.CALLS.active(this) && Feature.CONTROL.active(this)
 
+    // Pezhvak uses an incoming call. Outbound dialing permission is independent.
+    private fun incomingTestAllowed() = callSharingReady() && hasPermission(permission.ANSWER_PHONE_CALLS)
+
     private fun realAudioTestInstructions() = (guidedSteps + R.string.s_test_manual_detail)
         .joinToString("\n\n") { getString(it) }
 
@@ -2558,14 +2581,14 @@ class MainActivity : AppCompatActivity() {
         if (detail == Detail.GUIDE) renderPage() else showDetail(Detail.GUIDE)
     }
 
-    private fun armAudioCalibration() {
+    private fun armAudioCalibration(minimumVolume: Boolean = false) {
         if (runCatching { getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)) {
             ModalSheetBuilder(this).setTitle(R.string.s_real_audio_title)
                 .setMessage(R.string.s_real_audio_end_first).setPositiveButton(android.R.string.ok, null).show()
             return
         }
         fun start(receiver: String?) {
-            RelayService.armAudioCalibration(receiver)
+            RelayService.armAudioCalibration(receiver, minimumVolume = minimumVolume)
             scroll.smoothScrollTo(0, 0)
         }
         val receivers = RelayService.calibrationReceivers()
@@ -2627,8 +2650,9 @@ class MainActivity : AppCompatActivity() {
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> if (uri != null) collectReport(uri) }
 
-    private fun offerReportFile() {
-        ModalSheetBuilder(this).setTitle(R.string.s_connection_report_daily)
+    private fun offerReportFile(limited: Boolean = false) {
+        if (connectionReporting) return
+        ModalSheetBuilder(this).setTitle(if (limited) R.string.s_connection_report_daily else R.string.s_report_save)
             .setMessage(R.string.s_report_file_notice)
             .setNegativeButton(R.string.ez_cancel, null)
             .setPositiveButton(R.string.s_report_save) { _, _ -> saveReport.launch("EZcall-report.json") }
@@ -2637,7 +2661,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendConnectionReport() {
         if (connectionReporting) return
-        if (reportCoolingDown(this)) return offerReportFile()
+        if (reportCoolingDown(this)) return offerReportFile(limited = true)
         val preferences = getPreferences(Context.MODE_PRIVATE)
         if (preferences.getBoolean("shared_connection_report_upload_accepted", false)) {
             collectReport()
@@ -3132,8 +3156,18 @@ class MainActivity : AppCompatActivity() {
             }.show()
     }
 
-    private fun qrView(value: String) = ImageView(this).apply {
-        contentDescription = getString(R.string.s_qr_label)
+    private fun qrView(value: String) = stack().apply {
+        val image = pairingImage(value)
+        addView(image, centered(top = 0))
+        if (!plainQr) addView(tonalButton(getString(R.string.s_qr_high_contrast)) {
+            plainQr = true
+            qrImage = null
+            renderLink(RelayState.current)
+        }, centered(top = 8))
+    }
+
+    private fun pairingImage(value: String) = ImageView(this).apply {
+        contentDescription = getString(if (plainQr) R.string.s_qr_high_contrast else R.string.s_qr_label)
         setImageBitmap(qrBitmap(value))
         adjustViewBounds = true
         maxWidth = dp(256)
@@ -3148,11 +3182,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun qrBitmap(value: String): Bitmap {
         if (value == qrValue) qrImage?.let { return it }
-        val logo = BitmapFactory.decodeResource(resources, R.drawable.sender_header_brand)
-        val brandPixels = IntArray(logo.width * logo.height)
-        logo.getPixels(brandPixels, 0, logo.width, 0, 0, logo.width, logo.height)
         val size = dp(256)
-        val code = SenderPairingCode(value, size, brandPixels, logo.width)
+        val code = if (plainQr) SenderPairingCode(value, size) else {
+            val logo = BitmapFactory.decodeResource(resources, R.drawable.sender_header_brand)
+            val brandPixels = IntArray(logo.width * logo.height)
+            logo.getPixels(brandPixels, 0, logo.width, 0, 0, logo.width, logo.height)
+            SenderPairingCode(value, size, brandPixels, logo.width)
+        }
         return Bitmap.createBitmap(code.pixels, size, size, Bitmap.Config.ARGB_8888).also {
             it.density = resources.displayMetrics.densityDpi
             qrValue = value

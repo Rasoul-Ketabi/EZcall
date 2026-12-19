@@ -2526,7 +2526,7 @@ internal class RelayService : Service() {
                 redirect = supportsHandsetAudioIsolation() && !firmware.automaticNormalOnly,
                 compareModesPerTransport = firmware.compareCalibrationModesPerTransport
             ) else emptyList()
-            calibration.bind(id, candidates, testPorts = supportsHandsetAudioIsolation())
+            calibration.bind(id, candidates, testPorts = supportsHandsetAudioIsolation(), internet = channel.internetAudio())
             if (!calibration.running) {
                 refreshTestOffer()
                 stopReceiverAudio(id)
@@ -2699,7 +2699,7 @@ internal class RelayService : Service() {
         val selected = if (plan.usingBackup) {
             if (fixed != null && peer != null && !testing) UplinkHealth.backup(this, peer.id, fixed) else null
         } else fixed
-        val method = selected?.methodFor(plan.normal, media) ?: HandsetMethod.DEFAULT
+        val method = selected?.methodFor(plan.normal, media, channel.internetAudio()) ?: HandsetMethod.DEFAULT
         activeSimPath = if (plan.useSystem) SimPath.SYSTEM else selected?.simFor(plan.normal, media) ?: SimPath.SYSTEM
         val isolate = isolationSupported || fixed != null && fixed.method != HandsetMethod.DEFAULT
         if (isolate) silentRecoveryCall = id
@@ -4167,16 +4167,17 @@ internal class RelayService : Service() {
         fun calibrationReceivers() = instance?.transport?.links().orEmpty().filter { it.supportsCalibration }.map { it.id }
 
         fun armAudioCalibration(receiver: String?, micTrial: Boolean = false, compare: Boolean = false,
-                                acoustic: Boolean = false, digital: Boolean = false, endAfterTest: Boolean = false) {
+                                acoustic: Boolean = false, digital: Boolean = false, endAfterTest: Boolean = false,
+                                minimumVolume: Boolean = false) {
             val service = instance
             if (receiver == null || receiver !in calibrationReceivers() || service == null) {
                 RelayState.calibration.requireReceiverUpdate()
                 RelayState.set(RelayState.current)
                 return
             }
-            if ((digital || acoustic) && (!supportsHandsetAudioIsolation() || micTrial)) return
+            if ((digital || acoustic || minimumVolume) && (!supportsHandsetAudioIsolation() || micTrial)) return
             RelayState.calibration.arm(receiver, micTrial, compare, acoustic, digital, endAfterTest,
-                guidedNumber = !micTrial && !compare && !acoustic && !digital)
+                guidedNumber = !micTrial && !compare && !acoustic && !digital, minimumVolume = minimumVolume)
             service.refreshTestOffer()
             service.transport?.prepareCoC()
             service.handler.removeCallbacks(service.expireCalibration)

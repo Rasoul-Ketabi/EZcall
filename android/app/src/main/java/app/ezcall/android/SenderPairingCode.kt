@@ -11,14 +11,14 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.google.zxing.qrcode.encoder.ByteMatrix
 import com.google.zxing.qrcode.encoder.Encoder
 
-internal class SenderPairingCode(value: String, private val size: Int, logo: IntArray, logoWidth: Int) {
+internal class SenderPairingCode(value: String, private val size: Int, logo: IntArray? = null, logoWidth: Int = 0) {
     val pixels: IntArray
 
     init {
-        require(logoWidth > 0 && logo.size == logoWidth * logoWidth)
+        require(logo == null || (logoWidth > 0 && logo.size == logoWidth * logoWidth))
         val code = Encoder.encode(value, ErrorCorrectionLevel.H)
         val matrix = requireNotNull(code.matrix)
-        // Some mask patterns confuse the receiver's alignment search once the center is branded.
+        // Check the final pixels. Some masks confuse alignment even without a logo.
         val masks = listOf(code.maskPattern) + (0..7).filterNot { it == code.maskPattern }
         pixels = masks.firstNotNullOfOrNull { mask ->
             val candidateMatrix = if (mask == code.maskPattern) matrix else requireNotNull(
@@ -43,7 +43,8 @@ internal class SenderPairingCode(value: String, private val size: Int, logo: Int
                 val left = start + x * scale
                 val top = start + y * scale
                 for (py in top until top + scale) {
-                    bitmap.fill(if (finder) BLUE else INK, py * size + left, py * size + left + scale)
+                    bitmap.fill(if (logo == null) BLACK else if (finder) BLUE else INK,
+                        py * size + left, py * size + left + scale)
                 }
             }
         }
@@ -69,6 +70,7 @@ internal class SenderPairingCode(value: String, private val size: Int, logo: Int
 
     private companion object {
         const val WHITE = -1
+        const val BLACK = 0xFF000000.toInt()
         const val BLUE = 0xFF174AC0.toInt()
         const val INK = 0xFF101D37.toInt()
     }
