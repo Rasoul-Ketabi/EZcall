@@ -786,6 +786,16 @@ internal class Peripheral(
 
     fun supportsCallControls(id: String) = remote(id) != null || readyPeer(id)?.callControls == true
 
+    /** A preflight may recycle one idle BLE link, never a remote connection or queued control write. */
+    fun retryIdleAudioLink(link: ReceiverLink): Boolean {
+        val peer = readyPeer(link.id) ?: return false
+        if (peer.link !== link || audioActive || remote(link.id) != null || peer.audioAvailable || peer.cocReady ||
+            peer.output != null || peer.urgent.isNotEmpty() || peer.normal.isNotEmpty() ||
+            peer.audio.isNotEmpty() || transmitSlot.pending?.peer === peer) return false
+        disconnect(peer, "Pezhvak retry for unavailable audio")
+        return true
+    }
+
     fun disconnectReceiver(id: String) {
         internet[id]?.close()
         peers.values.filter { (it.link?.id ?: it.credential?.id) == id }.forEach { disconnect(it, "Receiver disconnected") }

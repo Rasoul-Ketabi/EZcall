@@ -49,6 +49,10 @@ If Siri says it can’t access EasyCall, check the app’s access under **Settin
 
 To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, search for **ezcall**, and add **Calls & Messages**. On iOS and iPadOS 16, tap the widget to open Calls. On later versions, use the phone or message shortcut to open Calls or Messages in ezcall. The widget shows the last reported Android connection status below the shortcuts. If the previous standalone **Messages** widget is still on the Home Screen after updating, remove it.
 
+## Sender VPN
+
+Enable Network Extensions with Packet Tunnel Provider for the app and its `.tunnel` extension, then refresh both provisioning profiles. Check the signed app and `ezcallTunnel.appex` for `com.apple.developer.networking.networkextension` with `packet-tunnel-provider`. Preserve the existing capabilities, including the CarPlay requirement below. Run the [hotspot and VPN device checks](../android/README.md#share-the-sender-vpn) from Phone Tools. The VPN session requires a fresh authenticated offer from the paired sender.
+
 ## CarPlay
 
 EasyCall on CarPlay offers calls from Favorites and Recents through the paired Android. The car displays the system CallKit interface for the call. When the Android or EasyCall settings require a SIM choice, choose the SIM on the CarPlay display. Complete pairing, enable two-way Call Audio on Android, and grant the iPhone microphone permission before driving. Siri calling uses the existing `INStartCallIntent` support.

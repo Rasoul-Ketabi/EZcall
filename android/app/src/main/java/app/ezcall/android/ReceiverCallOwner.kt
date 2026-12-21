@@ -6,6 +6,7 @@ internal class ReceiverLink(val id: String, val supportsPingReply: Boolean = fal
                             val supportsEndReceipt: Boolean = false, val diagnosticRole: String? = null,
                             val persistentCall: Boolean = false) {
     var supportsAudioRetry = false
+    var supportsPezhvak = false
     var cocRetryAfter = 0L
 
     fun audioStateType(retrying: Boolean): String? =

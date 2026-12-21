@@ -28,6 +28,7 @@ android {
         versionName = "0.1.58"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
+        buildConfigField("boolean", "HANOFER_TEST", (providers.gradleProperty("hanoferTest").orNull == "true").toString())
     }
 
     buildFeatures { buildConfig = true }

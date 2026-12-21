@@ -5,7 +5,7 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /** Removes a delayed copy of the injected microphone signal from normal-mode call capture. */
-internal class CallEchoFilter {
+internal class CallEchoFilter(private val modemMix: Boolean = false) {
     // shortcut: cancels one coherent echo within 500 ms, add a multi-tap filter if hardware produces several returns.
     private val history = ShortArray(AudioBridge.SAMPLE_RATE / 2 + AudioBridge.FRAME_SAMPLES)
     private val reference = ShortArray(history.size)
@@ -79,8 +79,10 @@ internal class CallEchoFilter {
         // Leave uncorrelated far-end speech alone, including speech in frames without a usable reference.
         if (power < MIN_POWER * captured.size || product * product < 0.45 * power * capturePower) return false
         val gain = (product / power).coerceIn(-2.0, 2.0)
+        // The modem returns a digital copy even at frame boundaries. Keep the crossfade for double talk.
+        val digitalCopy = modemMix && product * product > 0.94 * power * capturePower
         for (index in captured.indices) {
-            val fade = minOf(index, captured.lastIndex - index, FADE_SAMPLES).toDouble() / FADE_SAMPLES
+            val fade = if (digitalCopy) 1.0 else minOf(index, captured.lastIndex - index, FADE_SAMPLES).toDouble() / FADE_SAMPLES
             val residual = captured[index] - gain * fade * reference[delayMatch + index]
             pcmSamples.put(index, residual.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort())
         }

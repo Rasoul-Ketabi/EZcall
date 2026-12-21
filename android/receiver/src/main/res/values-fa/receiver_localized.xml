@@ -151,6 +151,20 @@
     <string name="r_end_on_sender">این تماس را روی گوشی فرستنده رد کنید یا پایان دهید.</string>
     <string name="r_sms_read_partial">گوشی فرستنده نتوانست وضعیت خوانده‌شدن همهٔ پیام‌ها را به‌روز کند.</string>
     <string name="r_sms_read_unconfirmed">گوشی فرستنده به‌روزرسانی وضعیت خوانده‌شدن را تأیید نکرد.</string>
+    <string name="r_join_hotspot">اتصال به هات‌اسپات فرستنده با وای‌فای</string>
+    <string name="vpn_title">استفاده از VPN فرستنده</string>
+    <string name="vpn_enable">در بخش اشتراک‌گذاری فرستنده، دسترسی VPN را برای این گوشی روشن کنید. VPN فرستنده را وصل کنید و به هات‌اسپات آن بپیوندید.</string>
+    <string name="vpn_request">دریافت تنظیمات پروکسی وای‌فای</string>
+    <string name="vpn_retry">به هات‌اسپات وصل شوید و دوباره بزنید</string>
+    <string name="vpn_stop">توقف اشتراک</string>
+    <string name="vpn_instructions">سرور و درگاه پروکسی ‎%1$s‎ — شبکهٔ وای‌فای را ویرایش کنید. در گزینه‌های پیشرفته، پروکسی دستی را انتخاب کنید و سرور و درگاه را جداگانه وارد کنید. فقط ارتباط HTTPS برنامه‌های سازگار پوشش دارد. در پایان یا پس از یک ساعت پروکسی را روی «هیچ‌کدام» بگذارید.</string>
     <string name="r_playback_failed">پخش صدا متوقف شد. انتقال صدای تماس را دوباره امتحان کنید.</string>
     <string name="r_mic_deferred">رسیور را باز کنید و دسترسی میکروفون را بررسی کنید.</string>
+    <string name="vpn_starting">در حال اتصال به VPN فرستنده…</string>
+    <string name="vpn_connect">اتصال به VPN فرستنده</string>
+    <string name="vpn_waiting">روی فرستنده به VPN متصل شوید و ایزی‌کال را در برنامه‌های تحت پوشش قرار دهید.</string>
+    <string name="vpn_connected">متصل به VPN فرستنده · برای توقف بزنید</string>
+    <string name="vpn_blocked">تونل قطع شد و دسترسی اینترنت متوقف است. برای توقف VPN بزنید.</string>
+    <string name="vpn_disconnect">با توقف تونل، اینترنت عادی گوشی دوباره برقرار می‌شود.</string>
+    <string name="vpn_disclosure">ابتدا به هات‌اسپات مطمئن وصل شوید. ایزی‌کال ترافیک اینترنت گوشی از جمله DNS را از تونل رمزگذاری‌شده به فرستندهٔ جفت‌شده و VPN آن می‌فرستد. فرستنده می‌تواند مقصدها را ببیند. ایزی‌کال تاریخچهٔ مرور را ذخیره نمی‌کند. خود ایزی‌کال برای حفظ تماس و جفت‌سازی خارج از تونل می‌ماند. این اتصال جایگزین VPN فعال این گوشی می‌شود.</string>
 </resources>

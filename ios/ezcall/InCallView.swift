@@ -46,7 +46,24 @@ struct InCallView: View {
                             .font(.largeTitle.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 20)
-                        if call.endFailed {
+                        if let turn = relay.pezhvakTurn {
+                            if relay.muted {
+                                Text(senderHealthText("Unmute the microphone to continue."))
+                            } else {
+                                switch turn {
+                                case .invite:
+                                    Text(senderHealthText("The number test passed. Start to send your live voice. Ask the caller to repeat the next two digits in reverse order."))
+                                    Button(senderHealthText("Start microphone test")) { relay.acceptPezhvak(callID) }
+                                        .buttonStyle(.borderedProminent)
+                                case .pending:
+                                    ProgressView(senderHealthText("Waiting for the speech prompt…"))
+                                case .speak(let first, let second):
+                                    Text(senderHealthText("Say %@ then %@ in Persian. Ask the caller to repeat them in reverse order.", first, second))
+                                        .font(.title3.weight(.semibold))
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                            }
+                        } else if call.endFailed {
                             Text("Couldn’t end the call. Try again.")
                         } else if let outputError {
                             Text(ezText(outputError))
@@ -75,7 +92,7 @@ struct InCallView: View {
                                 control("More", "ellipsis", size) { more = true }
                                 control("End", "phone.down.fill", size,
                                         enabled: relay.canEndRelayCall(call.id), tint: .red) { relay.endPhoneCall(call.id) }
-                                control("Keypad", "circle.grid.3x3.fill", size, enabled: relay.canSendCallTones) { keypad = true }
+                                control("Keypad", "circle.grid.3x3.fill", size, enabled: relay.canSendCallTones && relay.pezhvakTurn == nil) { keypad = true }
                             }
                         }
                         .frame(maxWidth: 420)
@@ -151,6 +168,7 @@ struct InCallView: View {
             .onAppear { numberDigits = 0 }
         }
         .onChange(of: relay.numberTest) { _ in keypad = false }
+        .onChange(of: relay.pezhvakTurn) { turn in if turn != nil { keypad = false } }
         .onChange(of: relay.canSendCallTones) { enabled in if !enabled { keypad = false } }
         .onAppear(perform: readRoute)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in readRoute() }

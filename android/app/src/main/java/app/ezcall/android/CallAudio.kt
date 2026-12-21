@@ -21,7 +21,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) = sdk >= Build.VERSION_CODES.TIRAMISU
+internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) =
+    sdk >= Build.VERSION_CODES.TIRAMISU || (sdk == 27 && HanoferAudio.matchesDevice())
 internal fun supportsHandsetAudioIsolation(sdk: Int = Build.VERSION.SDK_INT) = sdk > Build.VERSION_CODES.TIRAMISU
 
 /**
@@ -103,6 +104,17 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     fun connect(launch: Boolean) = post { ensureLink(launch) }
 
+    fun requestHanoferEnd(ringing: Boolean): Boolean {
+        val current = link ?: return false
+        if (!HanoferAudio.matchesDevice() || current.status != Status.TWO_WAY) return false
+        val request = java.nio.ByteBuffer.allocate(9).putLong(SystemClock.elapsedRealtime())
+            .put(if (ringing) 1.toByte() else 2.toByte()).array()
+        return runCatching {
+            AudioBridge.write(current.output, AudioBridge.END_FOREGROUND, request)
+            true
+        }.getOrDefault(false)
+    }
+
     fun begin(callId: String, attempt: Int, payloadLimit: Int, media: CallMedia, supportsPairs: Boolean, normal: Boolean,
               lanPcm: Boolean, calibration: Boolean = false, micTrial: Boolean = false, acoustic: Boolean = false,
               digital: Boolean = false, guidedCall: GuidedCall? = null,
@@ -169,7 +181,8 @@ internal class CallAudio(private val context: Context, private val events: Event
             try {
                 probe.playToSim(SystemClock::elapsedRealtime, Thread::sleep, ::active, { audio.feedback }) { frame ->
                     synchronized(current.output) {
-                        if (active()) AudioBridge.write(current.output, AudioBridge.PCM,
+                        if (active() && (probe.microphone == null || audio.feedback != null))
+                            AudioBridge.write(current.output, AudioBridge.PCM,
                             AudioBridge.tagged(readiness, frame))
                     }
                 }
@@ -258,8 +271,9 @@ internal class CallAudio(private val context: Context, private val events: Event
             val number = Wire.AudioSeal.sequence(packet)
             current.uplink.record(number)
             // Never mix or replay Receiver speech captured during a prompt, retry or closing clip.
-            if (current.number == null && current.playing == null)
-                decoding.execute { decode(current, readiness, payload, receivedAt, number, raw) }
+            val mic = current.number?.microphone
+            if ((current.number == null && current.playing == null) || mic?.transmitting(receivedAt) == true)
+                decoding.execute { decode(current, readiness, payload, receivedAt, number, raw, mic) }
         }
         return true
     }
@@ -387,9 +401,10 @@ internal class CallAudio(private val context: Context, private val events: Event
                 feedback.play(pcm, false, SystemClock.elapsedRealtime())
             } else if (current.numberBank != null) {
                 val probe = current.number
-                if (probe == null || !probe.listening(SystemClock.elapsedRealtime())) {
+                val mic = probe?.microphone
+                if (probe == null || (mic == null && !probe.listening(SystemClock.elapsedRealtime()))) {
                     pcm.fill(0)
-                } else probe.capture(pcm)?.let { reply ->
+                } else (if (mic != null) mic.capture(pcm, SystemClock.elapsedRealtime()) else probe.capture(pcm))?.let { reply ->
                     PersianDigits.recognize(context.applicationContext, reply, {
                         stream === current && current.number === probe && current.activeReadiness == readiness
                     }) { value, available ->
@@ -412,7 +427,8 @@ internal class CallAudio(private val context: Context, private val events: Event
         for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet), raw)
     }
 
-    private fun decode(current: Stream, readiness: Int, payload: ByteArray, receivedAt: Long, number: Long, raw: Boolean) {
+    private fun decode(current: Stream, readiness: Int, payload: ByteArray, receivedAt: Long, number: Long, raw: Boolean,
+                       mic: PezhvakMic?) {
         if (current.activeReadiness != readiness) return
         val frames = synchronized(current) {
             if (!current.open || current.activeReadiness != readiness || current.uplinkExpired(receivedAt)) return
@@ -429,11 +445,13 @@ internal class CallAudio(private val context: Context, private val events: Event
         if (frames.isEmpty()) return
         val output = link?.output ?: return
         synchronized(output) {
+            if (mic != null && (current.number?.microphone !== mic || !mic.transmitting(SystemClock.elapsedRealtime()))) return
             if (stream === current && current.activeReadiness == readiness && !current.uplinkExpired(receivedAt)) {
                 val type = if (raw) AudioBridge.WIFI_UPLINK_PCM else AudioBridge.PCM
                 runCatching {
                     for (pcm in frames) {
                         AudioBridge.write(output, type, AudioBridge.tagged(readiness, pcm))
+                        mic?.sent(pcm, SystemClock.elapsedRealtime())
                     }
                     current.lastDecodedAt = SystemClock.elapsedRealtime()
                 }
@@ -543,7 +561,8 @@ internal class CallAudio(private val context: Context, private val events: Event
             }.apply()
         }
 
-        private fun su() = listOf("/system/bin/su", "/system/xbin/su").firstOrNull { File(it).canExecute() }
+        private fun su() = if (HanoferAudio.matchesDevice()) "/sbin/su"
+            else listOf("/system/bin/su", "/system/xbin/su").firstOrNull { File(it).canExecute() }
 
         fun offersRoot() = su() != null
 

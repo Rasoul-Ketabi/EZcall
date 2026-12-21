@@ -1,0 +1,26 @@
+<resources>
+    <string-array name="ez_pezhvak_states">
+        <item>Checking both phones…</item>
+        <item>Restoring the connection and checking again…</item>
+        <item>Both phones are ready for a Pezhvak test call on Sender. Speech has not been tested yet.</item>
+        <item>Recovery confirmed. Start a Pezhvak call on Sender to check speech.</item>
+        <item>A call or another test is in progress. Try again when it ends.</item>
+        <item>No reply from the other phone. Check the connection on both phones.</item>
+        <item>This pairing is paused. Resume it in Connection.</item>
+        <item>Update both apps for the microphone test. The older test checks only the number exchange.</item>
+        <item>Enable call alerts, call control and permission to answer on Sender.</item>
+        <item>Set up two-way call audio on Sender. Check the selected setup method.</item>
+        <item>Start Shizuku on Sender and allow EZcall to use it.</item>
+        <item>Allow microphone access on the receiving phone and check again.</item>
+        <item>The control link works but the audio channel is unavailable. Check the selected audio route on Sender.</item>
+        <item>This Sender does not support SIM call audio with this setup.</item>
+        <item>Background activity is restricted on Sender. Check its battery settings.</item>
+        <item>Background activity is restricted on the receiving phone.</item>
+        <item>Notifications are off on the receiving phone.</item>
+        <item>Notifications are off on Sender.</item>
+        <item>Allow nearby devices and check Bluetooth on Sender.</item>
+        <item>Check wireless debugging and pairing on Sender.</item>
+        <item>Waiting for the other phone…</item>
+        <item>Reconnecting the call audio component…</item>
+    </string-array>
+</resources>

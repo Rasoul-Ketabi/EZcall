@@ -1,4 +1,5 @@
 import SwiftUI
+import NetworkExtension
 
 struct PhoneToolsStatus: Decodable {
     struct Line: Decodable, Identifiable {
@@ -106,6 +107,8 @@ struct PhoneToolsView: View {
     @State private var wifiNetworks: [SenderWiFiNetwork]?
     @State private var selectedWiFi: SenderWiFiNetwork?
     @State private var wifiPassword = ""
+    @ObservedObject private var tunnel = SenderTunnel.shared
+    @State private var confirmTunnel = false
 
     private static let tools: [PhoneToolDestination] = [
         .wifi, .mobileNetwork, .hotspot, .bluetoothTethering, .internet, .airplane, .ringer, .find
@@ -130,8 +133,11 @@ struct PhoneToolsView: View {
                         Text("Allow remote network control on the sending phone.")
                     } else if relay.senderStatus?.network_ready == false {
                         Text("Open Sharing on the sending phone and set up network controls.")
+                    } else if relay.senderStatus?.hotspotEnabled == true || relay.senderStatus?.internetSharingEnabled == true {
+                        Text(receiverText("Join the sender’s hotspot in Settings → Wi-Fi. Its VPN may not cover connected devices."))
                     }
                 }
+                if relay.status == .connected || tunnel.active { vpnSection }
                 if relay.status == .connected { wifiSection }
                 if busy || controlError != nil || relay.phoneToolResult != nil || relay.networkFailed {
                     Section {
@@ -170,6 +176,13 @@ struct PhoneToolsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: relay.senderStatus?.wifiEnabled) { value in
             if value != true { wifiNetworks = nil }
+        }
+        .task { await tunnel.refresh() }
+        .alert(receiverText("Use Sender VPN?"), isPresented: $confirmTunnel) {
+            Button(receiverText("Connect")) { Task { await tunnel.connect(relay: relay) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(receiverText("EasyCall sends internet traffic and DNS through an encrypted tunnel to the paired sender and its VPN. The sender can see destinations. EasyCall does not store browsing history. This may replace an existing VPN."))
         }
         .alert("Change network setting?", isPresented: Binding(
             get: { confirmation != nil },
@@ -290,6 +303,52 @@ struct PhoneToolsView: View {
                 try await relay.setPhoneToolFromControl(tool, enabled: enabled)
             } catch {
                 controlError = error.localizedDescription
+            }
+        }
+    }
+
+    private var vpnSection: some View {
+        Section {
+            if tunnel.active {
+                if tunnel.status == .reasserting {
+                    Label(receiverText("Tunnel lost. Stop VPN to restore normal internet."), systemImage: "exclamationmark.triangle")
+                } else if tunnel.status == .connected {
+                    Label(receiverText("Connected to Sender VPN"), systemImage: "lock.shield")
+                } else {
+                    ProgressView(receiverText("Updating VPN…"))
+                }
+                Button(receiverText("Stop VPN sharing"), role: .destructive) {
+                    tunnel.stop()
+                    relay.stopVPNShare()
+                }
+            } else if tunnel.busy {
+                ProgressView(receiverText("Updating VPN…"))
+            } else if relay.senderStatus?.vpn_tunnel == true {
+                if relay.senderStatus?.vpn_allowed == true {
+                    Button(receiverText("Connect to Sender VPN")) { confirmTunnel = true }
+                    if tunnel.failed { Text(receiverText("Check the hotspot and VPN permission, then retry.")).foregroundStyle(.secondary) }
+                } else {
+                    Text(receiverText("Connect a VPN on the sender that includes EasyCall."))
+                }
+            } else if relay.senderStatus?.vpn_allowed == true {
+                if let host = relay.senderStatus?.vpn_host, LanAudio.isLocalAddress(host),
+                   let port = relay.senderStatus?.vpn_port, (1...65535).contains(port) {
+                    LabeledContent(receiverText("Proxy server")) { Text(verbatim: host).textSelection(.enabled) }
+                    LabeledContent(receiverText("Proxy port")) { Text(verbatim: String(port)).textSelection(.enabled) }
+                    Button(receiverText("Stop VPN sharing"), role: .destructive) { relay.stopVPNShare() }
+                } else {
+                    Button(receiverText("Get Wi-Fi proxy settings")) { relay.requestVPNShare() }
+                }
+            } else {
+                Text(receiverText("Allow VPN sharing for this iPhone in Sharing on the sender."))
+            }
+        } header: {
+            Text(receiverText("Sender VPN"))
+        } footer: {
+            if relay.senderStatus?.vpn_allowed == true && relay.senderStatus?.vpn_tunnel != true {
+                Text(receiverText("In Settings → Wi-Fi → ⓘ → Configure Proxy, choose Manual. Enter the server and port without authentication. Only HTTPS apps that use the proxy are covered. Turn the proxy off when finished or after one hour."))
+            } else {
+                Text(receiverText("Join the sender’s trusted hotspot. Turn off any manual Wi-Fi proxy before connecting."))
             }
         }
     }

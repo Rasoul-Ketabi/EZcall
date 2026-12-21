@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="s_hanofer_test">هانوفر ۵۳۰۰ 4G · قابلیت آزمایشی با روت. ممکن است صدای برنامه‌های دیگر یا میکروفون گوشی به طرف مقابل برسد. قبل از تماس پخش رسانه را متوقف و اعلان‌ها را بی‌صدا کنید. در Magisk به ایزی‌کال اجازه بدهید.</string>
     <string name="s_shizuku_timeout">سرویس کمکی Shizuku به‌موقع راه نیفتاد. اجازهٔ اجرا در پس‌زمینه را به Shizuku بدهید، آن را دوباره اجرا کنید و دوباره تلاش کنید.</string>
     <string name="s_shizuku_request_failed">درخواست Shizuku تکمیل نشد. در Shizuku مجوز ایزی‌کال را در بخش برنامه‌های مجاز بررسی کنید و دوباره تلاش کنید.</string>
     <string name="s_shizuku_limited">دسترسی Shizuku به صدای تماس محدود است</string>

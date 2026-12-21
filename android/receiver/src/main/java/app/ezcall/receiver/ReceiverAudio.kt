@@ -194,10 +194,17 @@ internal class ReceiverAudio(
         var previousRaw = false
         var nextCalibrationReport = 0L
         var speechEnd: Long? = null
+        var nextReport = headAdvancedAt + 3000
+        var peakRms = 0.0
         try {
             while (running) {
                 val head = sink.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
                 val now = SystemClock.elapsedRealtime()
+                if (BuildConfig.HANOFER_TEST && now >= nextReport) {
+                    Log.i("EzcallReceiver", "Playback: device=${sink.routedDevice?.type} decoded=$decoded empty=$empty head=$head peakRms=${peakRms.toInt()} underruns=${sink.underrunCount}")
+                    nextReport = now + 3000
+                    peakRms = 0.0
+                }
                 if (speechEnd?.let { head >= it } == true) {
                     speechEnd = null
                     nextCalibrationReport = now + 1_000
@@ -269,6 +276,7 @@ internal class ReceiverAudio(
                     offset += count
                 }
                 writtenSamples += offset / 2
+                if (BuildConfig.HANOFER_TEST && decodedAudio) peakRms = maxOf(peakRms, PcmLevel.read(pcm).rms.toDouble())
                 if (onCalibrationSpeech != null && decodedAudio && offset == pcm.size &&
                     speechEnd == null && now >= nextCalibrationReport && PcmLevel.read(pcm).rms >= 240) {
                     speechEnd = writtenSamples

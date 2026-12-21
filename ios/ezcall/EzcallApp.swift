@@ -2633,6 +2633,36 @@ private struct RelaySettings: View {
                 }
             }
 
+            if relay.isPaired {
+                Section {
+                    Button { relay.checkPezhvak() } label: {
+                        Label(senderHealthText("Pezhvak · Check and fix"), systemImage: "stethoscope")
+                    }
+                    .disabled(relay.testing || relay.checkingPezhvak)
+                    if relay.pezhvakResult.contains("MIC") {
+                        if relay.microphone == .undetermined {
+                            Button("Allow Microphone") {
+                                relay.requestMicrophone { relay.checkPezhvak() }
+                            }
+                        } else if relay.microphone == .denied {
+                            Button("Allow Microphone in Settings", action: openSettings)
+                        }
+                    }
+                    if relay.pezhvakResult.contains("ALERTS") {
+                        Button("Open Settings", action: openSettings)
+                    }
+                } footer: {
+                    if relay.pezhvakResult.isEmpty {
+                        Text(senderHealthText("Check the connection, call audio and permissions on both phones."))
+                    } else {
+                        Text(relay.pezhvakSummary).accessibilityAddTraits(.updatesFrequently)
+                    }
+                }
+                .onChange(of: relay.microphone) { permission in
+                    if permission == .granted && relay.pezhvakResult.contains("MIC") { relay.checkPezhvak() }
+                }
+            }
+
             if RelayController.supportsLiveStatus {
                 Section {
                     Button {

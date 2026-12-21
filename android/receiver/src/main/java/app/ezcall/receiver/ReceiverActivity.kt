@@ -83,6 +83,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import app.ezcall.android.ModalSheetBuilder
 import app.ezcall.android.ConnectionCheck
+import app.ezcall.android.Pezhvak
 import app.ezcall.android.LinkIssue
 import app.ezcall.android.XiaomiBackground
 import app.ezcall.android.ModalSheetDialog
@@ -165,9 +166,13 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var syncSetting: SettingRow
     private lateinit var routeSetting: SettingRow
     private lateinit var testSetting: SettingRow
+    private lateinit var pezhvakSetting: SettingRow
+    private var recheckDoctor = false
+    private var doctorAfterNearby = false
     private var backgroundSetting: SettingRow? = null
     private lateinit var senderBattery: SettingRow
     private lateinit var networkNote: TextView
+    private lateinit var vpnSetting: SettingRow
     private lateinit var enableInternet: SettingRow
     private lateinit var internetSwitch: MaterialSwitch
     private lateinit var notificationSetting: SettingRow
@@ -222,6 +227,23 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var adapter: Rows
     private val pairing by lazy { ViewModelProvider(this)[Pairing::class.java] }
     private var photoResult: ((String?) -> Unit)? = null
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK && state.connected && state.vpnTunnel && state.vpnAllowed)
+            ReceiverService.current?.requestVpnShare()
+    }
+
+    private fun startVpnTunnel() {
+        ModalSheetBuilder(this).setTitle(R.string.vpn_title).setMessage(R.string.vpn_disclosure)
+            .setNegativeButton(R.string.ez_cancel, null)
+            .setPositiveButton(R.string.vpn_connect) { _, _ ->
+                runCatching {
+                    val request = android.net.VpnService.prepare(this)
+                    if (request != null) vpnPermission.launch(request)
+                    else ReceiverService.current?.requestVpnShare()
+                }.onFailure { state.vpnError = true; state.changed() }
+            }.show()
+    }
+
     private val photoPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val callback = photoResult
         photoResult = null
@@ -847,10 +869,16 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         if (pairing.hasPending) {
             beginPairing()
+        } else if (doctorAfterNearby && pairKey.exists() && ReceiverBluetooth.canScan(this)) {
+            runPezhvak()
         } else if (pairKey.exists() && ReceiverService.current == null && ReceiverBluetooth.canScan(this)) {
             startReceiver()
         }
         ReceiverService.current?.refreshLocale()
+        if (recheckDoctor && microphoneAllowed()) {
+            recheckDoctor = false
+            runPezhvak()
+        }
         backgroundSetting?.let { row ->
             val status = runCatching {
                 when {
@@ -1250,10 +1278,18 @@ open class ReceiverActivity : AppCompatActivity() {
             dialName ?: state.data.name(it.address, getString(R.string.r_unknown))
         }
         val canEnd = call?.let { ReceiverService.current?.canEnd(it.id) } == true
-        val canTone = call?.let { ReceiverService.current?.canSendTone(it.id) } == true
+        val prompt = call?.let { ReceiverService.current?.microphonePrompt(it.id) }
+        val canTone = prompt == null && call?.let { ReceiverService.current?.canSendTone(it.id) } == true
         val canReply = call?.let { ReceiverService.current?.canReplyToCall(it.id) } == true
         val ending = state.detail == "Ending the call…"
-        val callDetail = state.callError?.takeIf { it.first == call?.id }?.second?.let(::receiverNotice)
+        val callDetail = prompt?.let {
+            when {
+                !state.microphoneLive -> getString(R.string.r_pezhvak_unmute)
+                it is PezhvakTurn.Speak -> getString(R.string.r_pezhvak_say, it.digits.take(1), it.digits.takeLast(1))
+                it === PezhvakTurn.Pending -> getString(R.string.r_pezhvak_ready)
+                else -> getString(R.string.r_pezhvak_explain)
+            }
+        } ?: state.callError?.takeIf { it.first == call?.id }?.second?.let(::receiverNotice)
             ?: when {
                 call == null -> ""
                 state.pendingCall || !state.connected -> receiverNotice(state.detail)
@@ -1266,7 +1302,7 @@ open class ReceiverActivity : AppCompatActivity() {
         val callContents = listOf(call, name, state.pendingCall, state.canControlCurrentCall, callDetail,
             state.microphoneOffered, state.microphoneAvailable, state.microphoneLive, locked,
             state.connected, state.canControl, state.callControls, state.managedCalls, state.inCall?.id,
-            state.callTransport, canEnd, canTone, canReply, ending)
+            state.callTransport, canEnd, canTone, canReply, ending, prompt)
         if (this !is IncomingCallActivity) presentRingingCall { closeDial() }
         if (callPanelContents == callContents) return
         callPanelContents = callContents
@@ -1301,6 +1337,7 @@ open class ReceiverActivity : AppCompatActivity() {
             if (callDetail.isNotBlank()) addView(label(callDetail, R.style.TextAppearance_ezcall_BodyMedium, ink).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, fullWidth(top = 8))
+            pezhvakButton(call)?.let { addView(it, fullWidth(top = 8)) }
             if (state.canControlCurrentCall && canOperate(call)) addView(column().apply {
                 if (ringing) addView(button(getString(R.string.r_answer), R.drawable.ic_call) {
                     microphone { ReceiverService.current?.answer(call.id, it) }
@@ -1427,6 +1464,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(label(getString(R.string.r_call_brand), R.style.TextAppearance_ezcall_TitleSmall))
             }, fullWidth())
             addView(callIdentity(call, name, status, ringing && locked, detail, pending), fullWidth(top = 16))
+            pezhvakButton(call)?.let { addView(it, fullWidth(top = 8)) }
 
             val tools = column().apply {
                 val quick = listOfNotNull(
@@ -1552,6 +1590,16 @@ open class ReceiverActivity : AppCompatActivity() {
             minimumHeight = dp(56)
             cornerRadius = dp(20)
         }
+
+    private fun pezhvakButton(call: ReceivedCall): MaterialButton? {
+        val service = ReceiverService.current ?: return null
+        if (service.microphonePrompt(call.id) !== PezhvakTurn.Invite) return null
+        val session = service.numberSession(call.id) ?: return null
+        return button(getString(R.string.r_pezhvak_accept), R.drawable.receiver_mic) {
+            if (ReceiverService.current === service && service.numberSession(call.id) == session)
+                service.acceptPezhvak(call.id)
+        }.apply { isEnabled = state.microphoneLive }
+    }
 
     private fun keypadControl(call: ReceivedCall, enabled: Boolean) =
         callTool(R.string.r_call_keypad, R.drawable.receiver_keypad, enabled) {
@@ -1921,6 +1969,31 @@ open class ReceiverActivity : AppCompatActivity() {
                         addView(internetSwitch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
                     }
                     addView(enableInternet)
+                    vpnSetting = SettingRow(R.drawable.ic_status, getString(R.string.vpn_title), opensPage = true) {
+                        val endpoint = state.vpnEndpoint
+                        if (state.tunnel != TunnelState.OFF) {
+                            ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.vpn_title)
+                                .setMessage(R.string.vpn_disconnect)
+                                .setPositiveButton(R.string.vpn_stop) { _, _ ->
+                                    ReceiverService.current?.stopVpnShare() ?: ReceiverVpn.stop(this@ReceiverActivity)
+                                }.setNegativeButton(R.string.ez_cancel, null).show()
+                        } else if (state.vpnAllowed && state.vpnTunnel) startVpnTunnel()
+                        else if (endpoint != null) {
+                            ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.vpn_title)
+                                .setMessage(getString(R.string.vpn_instructions, endpoint))
+                                .setPositiveButton(R.string.r_join_hotspot) { _, _ ->
+                                    openSystemSettings(Intent(Settings.ACTION_WIFI_SETTINGS))
+                                }.setNeutralButton(R.string.vpn_stop) { _, _ ->
+                                    ReceiverService.current?.stopVpnShare()
+                                }.setNegativeButton(R.string.ez_cancel, null).show()
+                        } else if (state.vpnAllowed) ReceiverService.current?.requestVpnShare()
+                        else ModalSheetBuilder(this@ReceiverActivity).setMessage(R.string.vpn_enable)
+                            .setPositiveButton(android.R.string.ok, null).show()
+                    }
+                    addView(vpnSetting)
+                    addView(SettingRow(R.drawable.ic_status, getString(R.string.r_join_hotspot), opensPage = true) {
+                        openSystemSettings(Intent(Settings.Panel.ACTION_WIFI))
+                    })
                     addView(SettingRow(R.drawable.ic_status, getString(R.string.ez_tools_title), opensPage = true) {
                         startActivity(Intent(this@ReceiverActivity, PhoneToolsActivity::class.java))
                     })
@@ -1962,6 +2035,14 @@ open class ReceiverActivity : AppCompatActivity() {
             addView(settingsHeading(R.string.ez_section_troubleshooting), fullWidth())
             addView(settingsGroup {
                 testSetting = SettingRow(R.drawable.receiver_check, getString(R.string.r_test)) { testConnection() }
+                pezhvakSetting = SettingRow(R.drawable.receiver_mic, getString(R.string.r_pezhvak)) {
+                    if (!microphoneAllowed() && Pezhvak.MIC in state.pezhvak) {
+                        recheckDoctor = true
+                        if (microphoneDenied && !shouldShowRequestPermissionRationale(permission.RECORD_AUDIO)) openAppSettings()
+                        else requestPermissions(arrayOf(permission.RECORD_AUDIO), MIC)
+                    } else runPezhvak()
+                }
+                addView(pezhvakSetting)
                 addView(testSetting)
                 if (XiaomiBackground.applies()) {
                     addView(SettingRow(R.drawable.ic_battery, getString(R.string.r_background_access)) {
@@ -2140,6 +2221,13 @@ open class ReceiverActivity : AppCompatActivity() {
         serverCheckCard.isVisible = !paired
         syncSetting.isVisible = paired
         testSetting.isEnabled = !ConnectionCheck.running && !state.syncing
+        pezhvakSetting.isVisible = paired
+        pezhvakSetting.isEnabled = !ConnectionCheck.running && state.pezhvak.firstOrNull()?.running != true
+        pezhvakSetting.updateDetail(when {
+            state.pezhvak.isEmpty() -> getString(R.string.r_pezhvak_hint)
+            !microphoneAllowed() && Pezhvak.MIC in state.pezhvak -> getString(R.string.r_pezhvak_permission)
+            else -> Pezhvak.describe(this, R.array.ez_pezhvak_states, state.pezhvak)
+        })
         testSetting.updateDetail(when {
             !paired -> getString(R.string.r_pair_instructions)
             !ReceiverBluetooth.hasPermission(this) -> getString(bluetoothPermissionTitle())
@@ -2176,6 +2264,16 @@ open class ReceiverActivity : AppCompatActivity() {
         syncSetting.isEnabled = idle && state.inCall?.state != "active"
         senderBattery.updateDetail(state.senderBattery?.let { NumberFormat.getPercentInstance().format(it / 100.0) }
             ?: getString(R.string.r_sender_unavailable))
+        vpnSetting.updateDetail(state.vpnEndpoint ?: getString(when {
+            state.tunnel == TunnelState.ONLINE -> R.string.vpn_connected
+            state.tunnel == TunnelState.STARTING -> R.string.vpn_starting
+            state.tunnel == TunnelState.BLOCKED -> R.string.vpn_blocked
+            state.vpnTunnel && !state.vpnAllowed -> R.string.vpn_waiting
+            !state.vpnAllowed -> R.string.vpn_enable
+            state.vpnError -> R.string.vpn_retry
+            state.vpnTunnel -> R.string.vpn_connect
+            else -> R.string.vpn_request
+        }))
         val internetAvailable = state.senderInternet != null
         enableInternet.isEnabled = connected && !state.networkPending && internetAvailable &&
             (state.senderInternet == false || state.senderInternetToggle != null)
@@ -2347,6 +2445,16 @@ open class ReceiverActivity : AppCompatActivity() {
         render()
     }
 
+    private fun runPezhvak() {
+        val service = ReceiverService.current
+        doctorAfterNearby = !state.connected && !ReceiverBluetooth.canScan(this)
+        when {
+            doctorAfterNearby -> recoverConnection()
+            service != null -> service.checkPezhvak()
+            else -> startReceiver(checkPezhvak = true)
+        }
+    }
+
     private fun testConnection() {
         val nearby = ReceiverBluetooth.hasPermission(this)
         val blocked = receiverTestIssue(state.paired, nearby,
@@ -2372,6 +2480,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 val running = ReceiverService.current
                 if (running != null) running.forget()
                 else runCatching { ReceiverVault(this).clear(); pairKey.forget() }.onSuccess {
+                    ReceiverVpn.stop(this)
                     RelayConnectionService.unregister(this)
                     state.attempts = emptyList()
                     state.paired = false
@@ -2949,9 +3058,9 @@ open class ReceiverActivity : AppCompatActivity() {
         } else ReceiverService.current?.forget()
     }
 
-    private fun startReceiver() {
+    private fun startReceiver(checkPezhvak: Boolean = false) {
         statusOverride = null
-        runCatching { ReceiverService.start(this) }.onFailure {
+        runCatching { ReceiverService.start(this, checkPezhvak = checkPezhvak) }.onFailure {
             statusOverride = getString(R.string.r_start_failed)
         }
     }
@@ -2972,6 +3081,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     openSystemSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 } else if (pairing.hasPending) {
                     beginPairing()
+                } else if (doctorAfterNearby && pairKey.exists()) {
+                    runPezhvak()
                 } else if (pairKey.exists() && ReceiverService.current == null) {
                     startReceiver()
                 } else {
@@ -2987,6 +3098,10 @@ open class ReceiverActivity : AppCompatActivity() {
                 val action = micAction
                 micAction = null
                 microphoneDenied = results.firstOrNull() != PackageManager.PERMISSION_GRANTED
+                if (!microphoneDenied && recheckDoctor) {
+                    recheckDoctor = false
+                    runPezhvak()
+                }
                 action?.invoke(!microphoneDenied)
             }
         }

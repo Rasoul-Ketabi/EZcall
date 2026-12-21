@@ -326,6 +326,10 @@ final class RelayController: NSObject, ObservableObject {
     typealias SimRoutes = RelaySIMRoutes
 
     struct SenderStatus: Decodable {
+        let vpn_allowed: Bool?
+        let vpn_tunnel: Bool?
+        let vpn_host: String?
+        let vpn_port: Int?
         let battery: Int?
         let network_allowed: Bool
         let network_ready: Bool?
@@ -414,6 +418,7 @@ final class RelayController: NSObject, ObservableObject {
         let audio_route: Bool?
         let audio_route_v2: Bool?
         let audio_retry: Bool?
+        let pezhvak: Bool?
         let active_call_id: String?
         let texts: Bool?
         let contacts: Bool?
@@ -456,6 +461,7 @@ final class RelayController: NSObject, ObservableObject {
         let audio_calibration: Bool?
         let audio_digital: Bool?
         let audio_number: Bool?
+        let pezhvak_mic: Bool?
         let audio_health: Bool?
         let diagnostic_id: String?
         let libopus_downlink: Bool?
@@ -932,6 +938,98 @@ final class RelayController: NSObject, ObservableObject {
     private var audioStreamID = UUID()
     private var digitalAudioTest = false
     @Published private(set) var numberTest = false
+    @Published private(set) var pezhvakTurn: PezhvakWire.Turn? {
+        didSet {
+            if case .speak = pezhvakTurn { pezhvakSpeechStart = .now }
+            else { pezhvakSpeechStart = nil }
+        }
+    }
+    private var pezhvakSpeechStart: ContinuousClock.Instant?
+
+    // Keep capture local for engine readiness. Only fresh speech after the accepted prompt may leave.
+    private func permitsTestAudio(_ capturedAt: ContinuousClock.Instant) -> Bool {
+        guard microphoneTest && numberTest else { return true }
+        guard let start = pezhvakSpeechStart else { return false }
+        return capturedAt >= start && capturedAt < start.advanced(by: .seconds(18))
+    }
+    @Published private(set) var pezhvakResult: [String] = []
+    private var pezhvakSupported = false
+    private var microphoneTest = false
+    private var doctorRequest: String?
+    private var doctorReply: String?
+    private var doctorTimeout: Timer?
+
+    var checkingPezhvak: Bool { doctorRequest != nil || doctorReply != nil }
+    var pezhvakSummary: String {
+        pezhvakResult.compactMap { code -> String? in
+            switch code {
+            case "CHECKING": return senderHealthText("Checking both phones…")
+            case "REPAIRING": return senderHealthText("Restoring the connection and checking again…")
+            case "READY": return senderHealthText("Both phones are ready for a Pezhvak test call on Sender. Speech has not been tested yet.")
+            case "REPAIRED": return senderHealthText("Recovery confirmed. Start a Pezhvak call on Sender to check speech.")
+            case "BUSY": return senderHealthText("A call or another test is in progress. Try again when it ends.")
+            case "OFFLINE": return senderHealthText("No reply from the other phone. Check the connection on both phones.")
+            case "PAUSED": return senderHealthText("This pairing is paused. Resume it in Connection.")
+            case "UPDATE": return senderHealthText("Update both apps for the microphone test. The older test checks only the number exchange.")
+            case "CONTROL": return senderHealthText("Enable call alerts, call control and permission to answer on Sender.")
+            case "SETUP": return senderHealthText("Set up two-way call audio on Sender. Check the selected setup method.")
+            case "SHIZUKU": return senderHealthText("Start Shizuku on Sender and allow EZcall to use it.")
+            case "MIC": return senderHealthText("Allow microphone access on the receiving phone and check again.")
+            case "MEDIA": return senderHealthText("The control link works but the audio channel is unavailable. Check the selected audio route on Sender.")
+            case "UNSUPPORTED": return senderHealthText("This Sender does not support SIM call audio with this setup.")
+            case "POWER": return senderHealthText("Background activity is restricted on Sender. Check its battery settings.")
+            case "RECEIVER_POWER": return senderHealthText("Background activity is restricted on the receiving phone.")
+            case "ALERTS": return senderHealthText("Notifications are off on the receiving phone.")
+            case "SENDER_ALERTS": return senderHealthText("Notifications are off on Sender.")
+            case "BT": return senderHealthText("Allow nearby devices and check Bluetooth on Sender.")
+            case "WIRELESS": return senderHealthText("Check wireless debugging and pairing on Sender.")
+            case "CONNECTING": return senderHealthText("Waiting for the other phone…")
+            case "ENGINE": return senderHealthText("Reconnecting the call audio component…")
+            default: return nil
+            }
+        }.joined(separator: "\n")
+    }
+
+    private func finishPezhvak(_ codes: [String]) {
+        doctorTimeout?.invalidate()
+        doctorTimeout = nil
+        doctorRequest = nil
+        doctorReply = nil
+        pezhvakResult = codes
+    }
+
+    func checkPezhvak() {
+        guard !checkingPezhvak else { return }
+        guard !callTrafficHasPriority, !calls.audioActive else { finishPezhvak(["BUSY"]); return }
+        guard !connectionPaused else { finishPezhvak(["PAUSED"]); return }
+        refreshAlerts()
+        microphone = RelayMicrophonePermission.current
+        doctorRequest = UUID().uuidString.lowercased()
+        doctorTimeout = after(22) { $0.finishPezhvak(["OFFLINE"]) }
+        if status != .connected || !receivedCapabilities {
+            pezhvakResult = ["CONNECTING"]
+            if !testing { testConnection() }
+        } else {
+            sendPezhvakRequest()
+        }
+    }
+
+    private func sendPezhvakRequest() {
+        guard let id = doctorRequest else { return }
+        guard pezhvakSupported else { finishPezhvak(["UPDATE"]); return }
+        guard !callTrafficHasPriority else { finishPezhvak(["BUSY"]); return }
+        pezhvakResult = ["CHECKING"]
+        if !send(["type": "pezhvak_request", "id": id]) { finishPezhvak(["OFFLINE"]) }
+    }
+
+    func acceptPezhvak(_ id: UUID) {
+        guard case .invite = pezhvakTurn, id == audioCallID, phoneCall?.id == id,
+              callAudioActive, numberTest, microphoneTest, !callReconnecting, !muted,
+              microphone == .granted, let session = audioSession, let ready = pendingReadyID, ready > 0 else { return }
+        if send(PezhvakWire.Accept(id: id.uuidString.lowercased(), audio_session: session, ready_id: ready)) {
+            pezhvakTurn = .pending
+        }
+    }
     private var reportAudioHealth = false
     private var healthReceived = false
     private var healthSent = 0
@@ -1463,6 +1561,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func forgetPhone(keepingData: Bool = false, acknowledging id: String? = nil) {
+        SenderTunnel.shared.stop()
         guard vaultRead else { return }
         if id == nil { stopBluetooth() }
         drainPersistWrites()
@@ -3021,6 +3120,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func pauseAudioEngine(keepingConnection: Bool = false) {
+        if !keepingConnection { pezhvakTurn = nil }
         routeRestart?.invalidate()
         routeRestart = nil
         mutedCoCAudioTimer?.cancel()
@@ -3049,7 +3149,7 @@ final class RelayController: NSObject, ObservableObject {
     private func notifyPhoneAudio(ready: Bool) {
         let type = ready ? "audio_ready" : "audio_paused"
         let previous = pendingReadyID
-        if !ready { pendingReadyID = nil }
+        if !ready { pendingReadyID = nil; pezhvakTurn = nil }
         guard supportsAudioRedirect, handshake == .authenticated, let id = audioCallID else { return }
         if let session = audioSession {
             let revision: Int
@@ -3634,6 +3734,7 @@ final class RelayController: NSObject, ObservableObject {
         ContactCopies.shared.pause()
         if let pending = contactWrite { finishContactWrite(pending.id, status: .unconfirmed) }
         senderStatus = nil
+        SenderTunnel.shared.linkLost()
         let keepAirplaneRequest = allowCallRecovery && shouldConnect &&
             phoneToolCommand?.action == "airplane" && phoneToolCommand?.enabled == true
         if phoneToolPending && !keepAirplaneRequest { finishPhoneTool(PhoneToolsResult(outcome: "unknown")) }
@@ -3641,7 +3742,10 @@ final class RelayController: NSObject, ObservableObject {
         carrierSession = nil
         if networkPending { finishNetwork(false) }
         receivedCapabilities = false
+        pezhvakSupported = false
+        if doctorReply != nil || doctorRequest == nil || !shouldConnect { finishPezhvak([]) }
         supportsEndStatus = false
+        senderCanEndCall = nil
         supportsSmsLAN = false
         smsLANRetryAfter = ContinuousClock.now
         sharesCallHistory = false
@@ -3936,6 +4040,32 @@ final class RelayController: NSObject, ObservableObject {
             dropPeer("Couldn’t start a secure link.")
         }
     }
+
+    func requestVPNShare(tunnelID: String? = nil) {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        if status == .connected, senderStatus?.vpn_allowed == true,
+           getifaddrs(&list) == 0, let list {
+            defer { freeifaddrs(list) }
+            var entry: UnsafeMutablePointer<ifaddrs>? = list
+            while let current = entry {
+                let item = current.pointee
+                entry = item.ifa_next
+                guard String(cString: item.ifa_name) == "en0",
+                      let local = item.ifa_addr, local.pointee.sa_family == UInt8(AF_INET) else { continue }
+                var address = UnsafeRawPointer(local).load(as: sockaddr_in.self).sin_addr
+                var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                guard inet_ntop(AF_INET, &address, &buffer, socklen_t(INET_ADDRSTRLEN)) != nil else { continue }
+                let host = String(cString: buffer)
+                if LanAudio.isLocalAddress(host),
+                   send(["type": tunnelID == nil ? "vpn_join" : "vpn_tunnel",
+                         "id": tunnelID ?? UUID().uuidString, "address": host]) { return }
+            }
+        }
+        if tunnelID != nil { SenderTunnel.shared.fail() }
+        feedback = receiverText("Join the sender’s hotspot and try again.")
+    }
+
+    func stopVPNShare() { send(type: "vpn_stop", id: UUID().uuidString) }
 
     private func send(type: String, id: String? = nil) {
         var envelope = ["type": type]
@@ -4256,10 +4386,32 @@ final class RelayController: NSObject, ObservableObject {
             appendConnectionStep("pong_decoded")
             appendConnectionStep("pong_received")
             finishConnectionTestAttempt(stage: .roundTrip)
+        case "pezhvak_check":
+            guard pezhvakSupported, let id = header.id, UUID(uuidString: id) != nil,
+                  doctorRequest == nil || doctorRequest == id else { return }
+            doctorReply = id
+            microphone = RelayMicrophonePermission.current
+            doctorTimeout?.invalidate()
+            doctorTimeout = after(16) { $0.finishPezhvak(["OFFLINE"]) }
+            pezhvakResult = ["CHECKING"]
+            if !send(PezhvakWire.Status(id: id, mic: microphone == .granted, alerts: alerts == .authorized ||
+                alerts == .provisional || alerts == .ephemeral)) { finishPezhvak(["OFFLINE"]) }
+        case "pezhvak_result":
+            guard let id = header.id, id == doctorReply || id == doctorRequest,
+                  let report = try? decoder.decode(PezhvakWire.Report.self, from: payload) else { return }
+            guard let codes = report.codes else { return }
+            finishPezhvak(codes)
         case "diagnostic_request":
             if let id = header.id { sendConnectionTestReport(id) }
         case "audio_probe":
             recordAudioProbe(header.id)
+        case "vpn_offer":
+            if let offer = try? decoder.decode(SenderTunnel.Offer.self, from: payload) {
+                SenderTunnel.shared.accept(offer)
+            }
+        case "vpn_unavailable":
+            guard SenderTunnel.shared.unavailable(header.id) || senderStatus?.vpn_tunnel != true else { return }
+            feedback = receiverText("Join the sender’s hotspot and try again.")
         case "sender_status":
             if let update = try? decoder.decode(SenderStatus.self, from: payload) {
                 senderStatus = update
@@ -4485,6 +4637,11 @@ final class RelayController: NSObject, ObservableObject {
             }
             if capabilities.contacts == false { ContactCopies.shared.stop() }
             receivedCapabilities = true
+            if firstCapabilities {
+                pezhvakSupported = capabilities.pezhvak == true &&
+                    send(["type": "pezhvak_support", "id": UUID().uuidString.lowercased()])
+                if doctorRequest != nil { sendPezhvakRequest() }
+            }
             var restartSync = false
             if let texts = capabilities.texts {
                 let contacts = capabilities.contacts ?? sharing?.contacts ?? false
@@ -4576,11 +4733,26 @@ final class RelayController: NSObject, ObservableObject {
             }
             audioReport?.add(.senderAudioActive, details: ["mode": route.mode])
             recordAudioProbe(audioDiagnosticID, "active")
+        case "pezhvak_mic", "pezhvak_say":
+            guard microphoneTest, numberTest, callAudio?.calibrating == true, callAudioActive, !callReconnecting,
+                  let prompt = try? decoder.decode(PezhvakWire.Prompt.self, from: payload),
+                  prompt.matches(audioCallID, audioSession, pendingReadyID) else { return }
+            if header.type == "pezhvak_mic", pezhvakTurn == nil { pezhvakTurn = .invite }
+            if header.type == "pezhvak_say", pezhvakTurn == .pending,
+               let turn = PezhvakWire.Turn.speech(prompt.digits) { pezhvakTurn = turn }
         case "audio_calibration_speak", "audio_calibration_done":
             let progress = try decoder.decode(CalibrationProgress.self, from: payload)
             guard callAudio?.calibrating == true, callAudioActive, progress.id == audioCallID,
                   progress.audio_session == audioSession, progress.ready_id == pendingReadyID else { return }
-            if header.type == "audio_calibration_done" { numberTest = false }
+            if header.type == "audio_calibration_done", numberTest {
+                guard !microphoneTest || pezhvakSpeechStart != nil else { return }
+                feedback = microphoneTest
+                    ? senderHealthText("Live speech passed. You can hang up.")
+                    : senderHealthText("The number test passed. Microphone not verified.")
+                numberTest = false
+                pezhvakTurn = nil
+                return
+            }
             feedback = header.type == "audio_calibration_speak" ? String(localized: "Speak into this phone now. Pause between sentences, then ask the other person to reply.")
                 : String(localized: "Call audio setup passed. You can hang up.")
         case "audio_retry", "audio_stop":
@@ -4884,7 +5056,7 @@ final class RelayController: NSObject, ObservableObject {
                 _ = self.send(AudioHealth(id: route.id.uuidString.lowercased(), audio_session: route.audio_session,
                                           ready_id: route.ready_id, window: window, received: self.healthReceived,
                                           sending: !self.muted && self.healthSent >= 20,
-                                          mic_expected: self.callAudio?.uplink == true && !self.muted,
+                                          mic_expected: self.callAudio?.uplink == true && !self.muted && self.permitsTestAudio(.now),
                                           played: self.healthPlayed))
             }
             self.scheduleAudioHealth(route, streamID: streamID, window: window + 1)
@@ -4939,7 +5111,8 @@ final class RelayController: NSObject, ObservableObject {
         audioDiagnosticID = diagnosticID
         if requestedSmsLAN { retrySyncOverBluetooth(backoff: false) }
         audioSession = session
-        reportAudioHealth = start.audio_health == true && start.audio_calibration != true && session != nil
+        reportAudioHealth = session != nil && ((start.audio_health == true && start.audio_calibration != true) ||
+            (start.audio_calibration == true && start.audio_number == true && start.pezhvak_mic == true))
         let streamID = audioStreamID
         armSyncDeadline()
         let lanPCM = session != nil && start.lan_pcm_10 == true
@@ -4972,7 +5145,7 @@ final class RelayController: NSObject, ObservableObject {
                               self.audioSession == session, let ready = self.pendingReadyID else { return }
                         if self.reportAudioHealth {
                             self.healthPlayed = true
-                            return
+                            if !self.microphoneTest { return }
                         }
                         self.recordAudioProbe(diagnosticID, "downlink_played")
                         _ = self.send(CalibrationPlayback(id: id.uuidString.lowercased(), audio_session: session, ready_id: ready))
@@ -4997,7 +5170,7 @@ final class RelayController: NSObject, ObservableObject {
                 DispatchQueue.main.async {
                     guard let self, self.audioStreamID == streamID, self.audioActivation == activation,
                           self.callAudio?.uplink == true, self.callAudioActive, !self.muted,
-                          capturedAt >= self.microphoneMuteChangedAt else { return }
+                          capturedAt >= self.microphoneMuteChangedAt, self.permitsTestAudio(capturedAt) else { return }
                     self.audioReport?.encoded += 1
                     guard ContinuousClock.now < deadline else {
                         self.audioReport?.expired += 1
@@ -5018,6 +5191,8 @@ final class RelayController: NSObject, ObservableObject {
             audio.muted = muted
             digitalAudioTest = start.audio_digital == true && start.audio_calibration == true && session != nil
             numberTest = start.audio_number == true && start.audio_calibration == true && !digitalAudioTest && session != nil
+            microphoneTest = numberTest && start.pezhvak_mic == true
+            pezhvakTurn = nil
             callAudio = audio
             let receiveWifi: (Data) -> Void = { [weak self] packet in
                 guard let self, self.audioStreamID == streamID else { return }
@@ -5063,6 +5238,8 @@ final class RelayController: NSObject, ObservableObject {
         callAudio = nil
         digitalAudioTest = false
         numberTest = false
+        microphoneTest = false
+        pezhvakTurn = nil
         callMedia = nil
         audioCallID = nil
         audioStreamID = UUID()

@@ -41,7 +41,30 @@ private enum CheckFailure: Error {
 
 @main
 struct WireCheck {
+    private static func checkPezhvak() throws {
+        let id = UUID()
+        let prompt = PezhvakWire.Prompt(id: id, audio_session: 3, ready_id: 7, digits: "72")
+        try check(prompt.matches(id, 3, 7), "Pezhvak current session")
+        try check(!prompt.matches(UUID(), 3, 7) && !prompt.matches(id, 2, 7) && !prompt.matches(id, 3, 6),
+                  "Reject delayed prompts from another call, route or activation")
+        try check(PezhvakWire.Turn.speech(prompt.digits) == .speak("7", "2"), "Keep the spoken order")
+        for invalid in ["7", "11", "03", "۱۷", "27 ", "999", "ab"] {
+            try check(PezhvakWire.Turn.speech(invalid) == nil, "Reject an invalid microphone challenge")
+        }
+        try check(PezhvakWire.Report(result: "READY,POWER,ALERTS").codes == ["READY", "POWER", "ALERTS"],
+                  "Display only fixed status codes")
+        for invalid in ["", "CHECKING", "ALERTS", "READY,MIC", "READY,ALERTS,ALERTS", "arbitrary"] {
+            try check(PezhvakWire.Report(result: invalid).codes == nil, "Reject invalid preflight reports")
+        }
+        let accept = PezhvakWire.Accept(id: id.uuidString.lowercased(), audio_session: 3, ready_id: 7)
+        let data = try JSONEncoder().encode(accept)
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        try check(object?["type"] as? String == "pezhvak_accept" && object?["audio_session"] as? Int == 3 &&
+                  object?["ready_id"] as? Int == 7 && object?["digits"] == nil, "Bind acceptance to one audio activation")
+    }
+
     static func main() throws {
+        try checkPezhvak()
         try checkSmsLAN()
         try checkReceiverAuditChanges()
         guard CommandLine.arguments.count == 3 else { throw CheckFailure.invalidFixture }

@@ -2,13 +2,30 @@
 
 To receive on a second Android phone, install [ezcall Receiver](receiver/README.md).
 
-The basic Sender runs on Android 8 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed for cellular calls and SMS. Relayed SIM call audio requires Android 13 or later and compatible hardware.
+The basic Sender runs on Android 8 or later. The phone must support advertising as a Bluetooth LE peripheral. A SIM and telephony support are needed for cellular calls and SMS. Relayed SIM call audio requires Android 13 or later and compatible hardware, with one experimental exception for the [rooted Hanofer 5300 4G](#hanofer-5300-4g).
+
+## Share the sender VPN
+
+1. Pair the phones. In Sender → Sharing, enable **Share this phone’s VPN**. If several phones are paired, choose one. The choice survives service restarts and reboots. Switching it off or forgetting that pairing revokes it. Pausing the pairing stops access until it resumes.
+2. Connect a VPN on Sender that includes EasyCall, supplies a default IPv4 route and permits local Wi-Fi access. Start a password-protected hotspot and join it on the receiver. Hotspot control and VPN access have separate permissions.
+3. Disable any old manual Wi-Fi proxy. In Android Receiver settings or iPhone Phone Tools, choose **Connect to Sender VPN**. Review the disclosure and approve the system VPN prompt. This can replace an existing VPN on the receiver. The sender's VPN credentials stay on the sender.
+4. To end the session, stop the VPN on the receiver. The sender's permission remains enabled. If the pairing, sender VPN or local network is lost, the receiver keeps its tunnel routes while the VPN service runs. Stop the tunnel to restore ordinary connectivity. Reconnect from the receiver to create a fresh session.
+
+This device-wide tunnel handles public TCP and UDP traffic. Android Receiver excludes EasyCall itself to preserve the control and call paths. OS routing exceptions and provider rules still apply. The tunnel forwards IPv6 only when the sender VPN has a default IPv6 route. DNS uses the VPN resolver, or 1.1.1.1 through the VPN if none is supplied. Traffic is encrypted to the paired sender, which can observe destinations. The data path is local and does not use EasyCall cloud servers. A stopped service cannot enforce a kill switch.
+
+Older receivers that only request a manual HTTPS proxy retain the one-hour CONNECT session for public IPv4 port 443. Only apps using that proxy are covered. Remove the manual proxy after use. This fallback authorizes the local IP supplied by the paired phone, so use a trusted hotspot.
+
+### Device checks
+
+Compare the public IP in a browser and another app on both phones. Check DNS, UDP and IPv6 with the VPN active and verify the behavior after stopping the sender VPN, switching networks, unpairing and turning the sender switch off. Test the saved choice after a reboot and verify that a different paired phone cannot start a tunnel. Confirm calls and SMS still work during sharing.
+
+## App updates
 
 Open **Settings → Check for app updates** in Sender or Receiver to check the public EZcall GitHub Releases. After you confirm the download, the app verifies GitHub's SHA-256 digest, the package and build version, the installed app's signing certificate, and Android/device compatibility. You confirm the update again in the Android installer. If Android asks for permission, allow installs from this app in Android settings, then return to continue the selected update.
 
 Sender 0.1.9 uses the new application ID `app.ezcall.android`. Android installs it separately from Sender 0.1.8. Set up sharing and pair the receiver with the new Sender, then repeat Wireless debugging pairing if using call audio. The receiver’s **Forget sending phone** action clears its local synced history.
 
-Open this directory in Android Studio with Android SDK 36 and JDK 21. The checked-in Gradle wrapper can also build and check the app from PowerShell.
+Open this directory in Android Studio with Android SDK 36, JDK 21, NDK 28.2.13676358 and Go 1.25.5 or later on PATH. Gradle builds the Sender VPN gateway for each selected ABI. Run `go test ./...` in `android/vpngateway` to exercise local TLS, forwarding, DNS and access policy. The checked-in Gradle wrapper can also build and check the app from PowerShell.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
@@ -156,9 +173,26 @@ The helper checks its audio permissions and requires a unique telephony port for
 
 Compare all also saves the lowest-loss verified alternative with full mute and both direct paths absent. A route failure can try this alternative once within the existing retry budget before falling back to the system API or changing automatic mode. A locked mode rejects an alternative in another mode. Recalibration replaces or clears the backup. The saved variant is scoped to the same Android build, Receiver, mode and transport. On an active uplink, one near-silent frame per poll may be trimmed when the queue exceeds the transport reserve and the head is at least one reserve old. Startup buffering stays unchanged. Reports include `rx_channels` (1 or 2) and use `sim_path` values `system`, `rx`, `tx` and `both`. Update the push report validator before rollout.
 
+### Hanofer 5300 4G
+
+The regular Sender includes experimental audio support for the tested API 27 ROM with build O11019/1721448493. It requires the exact model and firmware fingerprint, a 64-bit installation and explicit root setup. Other Android 8 devices keep their existing support limits. The primary output on this ROM can reach the caller. Stop playback and silence notifications before answering. The helper checks mixer controls before lowering gain and restores the previous levels when the session ends.
+
+On the 5300 and Galaxy A17, verify an incoming call, mute and unmute on Receiver, two-way speech, ending the call from Receiver and mixer restoration after hangup or a dropped link. Check that the control connection also has an audio path. Run Pezhvak again after reconnecting if only control is available.
+
 ### Pezhvak audio test
 
-The Sender audio page and setup guide offer a single guided test. Start it, call the SIM from a third phone, and answer on the paired Receiver. Ask the caller to repeat each digit in Persian. Enter what you hear on the Receiver call keypad. The Sender verifies playback, the spoken reply and the keypad answer before saving a route. On success both sides hear a closing message. The user controls hangup.
+Start **Check and fix** on the Sender audio page or setup guide, in Android Receiver troubleshooting settings, or under **Settings → Android** on iPhone. Select the intended Receiver if several are paired. The check runs without a call. It checks the paired session, call controls, SIM support, audio helper, media readiness and Receiver microphone permission. Disabled alerts and reported Android background restrictions appear separately.
+
+The Sender can retry the connection, reconnect the existing audio helper and prepare the selected audio link. It can relaunch an authorized Shizuku helper or, for a local check, the selected and already paired wireless helper. Only a local check can recycle an idle hybrid Bluetooth link. A paused pairing, a busy call or a missing grant requires user action. A ready result only means the phones can proceed to a call test.
+
+For a physical test, keep the three phones in separate rooms and agree on the following steps with the caller.
+
+1. Arm the incoming Pezhvak call on the Sender. Call its SIM from a third phone and answer on the chosen Receiver.
+2. The caller repeats the two spoken digits separately in Persian, in order. Enter what you hear on the Receiver call keypad.
+3. On an updated Receiver, tap **Start microphone test** and say the two new digits separately in Persian. The caller repeats them in reverse order. For example, if you say seven then two, they say two then seven.
+4. Wait for the result, then hang up. The Sender saves the route only when all required checks agree in one activation. A legacy Receiver gets the original number test with a limited result. It cannot verify the live microphone.
+
+Repeat with each Receiver platform. Check denied microphone access, an unanswered invitation, silence, incorrect or repeated digits, a dropped link and a cancellation. A failed test must preserve the previous route. Check that a new activation requires new consent and that an ordinary call shows no test prompts.
 
 The Sender bundles an offline Persian Vosk model specialized for digits. It keeps the original acoustic model and speaker adaptation weights. The full language graph is replaced with the symbols used by the runtime grammar. For asset maintenance, run `python tools/pack_guided_audio.py <masters>` from `android` with the original `vosk-model-small-fa-0.42.zip` and the five uncompressed `benji_*.pcm` voice files. Rebuild only from original recordings. The bundled libopus decoder removes pre-skip before using the exact 20 ms clip boundaries.
 

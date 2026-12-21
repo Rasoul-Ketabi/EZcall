@@ -151,6 +151,20 @@
     <string name="r_end_on_sender">Decline or end this call on the sending phone.</string>
     <string name="r_sms_read_partial">The sending phone could not update the read status of every message.</string>
     <string name="r_sms_read_unconfirmed">The sending phone did not confirm the read status update.</string>
+    <string name="r_join_hotspot">Join the sender’s hotspot via Wi-Fi</string>
+    <string name="vpn_title">Use sender VPN</string>
+    <string name="vpn_enable">Allow VPN sharing for this phone in Sender → Sharing. Connect the sender VPN and join its hotspot.</string>
+    <string name="vpn_request">Get Wi-Fi proxy settings</string>
+    <string name="vpn_retry">Join the hotspot and tap to retry</string>
+    <string name="vpn_stop">Stop sharing</string>
+    <string name="vpn_instructions">Proxy server and port: %1$s\n\nEdit this Wi-Fi network. In Advanced options choose Manual proxy and enter the server and port separately. Only HTTPS apps using the proxy are covered. Set Proxy to None when finished or after one hour.</string>
     <string name="r_playback_failed">Playback stopped. Try transferring call audio again.</string>
     <string name="r_mic_deferred">Open Receiver and check microphone access.</string>
+    <string name="vpn_starting">Connecting to sender VPN…</string>
+    <string name="vpn_connect">Connect to sender VPN</string>
+    <string name="vpn_waiting">Connect a VPN on the sender that includes EasyCall.</string>
+    <string name="vpn_connected">Connected to sender VPN · Tap to stop</string>
+    <string name="vpn_blocked">Tunnel lost. Internet access is paused. Tap to stop VPN.</string>
+    <string name="vpn_disconnect">Stopping the tunnel restores the normal internet connection.</string>
+    <string name="vpn_disclosure">Join the trusted hotspot first. EasyCall sends device internet traffic, including DNS, through an encrypted tunnel to the paired sender and its VPN. The sender can see destinations. EasyCall does not store browsing history. EasyCall itself stays outside the tunnel for calls and pairing. This replaces any active VPN on this phone.</string>
 </resources>

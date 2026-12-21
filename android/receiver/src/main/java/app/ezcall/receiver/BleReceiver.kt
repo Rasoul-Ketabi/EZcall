@@ -383,6 +383,8 @@ internal class BleReceiver(
 
     fun usesPinnedWifi() = audioMedia == CallMedia.WIFI
 
+    fun usesGattAudio() = ready && !internetConnected && audioMedia == CallMedia.GATT && audioRx != null
+
     fun audioPayloadLimit() = if (internetConnected) 480 else when (audioMedia) {
         CallMedia.COC -> if (coc?.ready == true) {
             gattLimit().takeIf { it >= BleAudioChannel.MIN_SWITCH_UPLINK }?.coerceAtMost(BleAudioChannel.PAYLOAD_LIMIT)

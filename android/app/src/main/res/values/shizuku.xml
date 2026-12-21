@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="s_hanofer_test">Hanofer 5300 4G · Experimental root support. Other sounds and the phone microphone may reach the caller. Stop media and silence notifications before calls. Allow EasyCall in Magisk.</string>
     <string name="s_shizuku_timeout">The Shizuku helper did not start in time. Allow Shizuku to run in the background, restart Shizuku and try again.</string>
     <string name="s_shizuku_request_failed">Couldn’t complete the Shizuku request. Open Shizuku, check ezcall under Authorized applications and try again.</string>
     <string name="s_shizuku_limited">Shizuku has limited call audio access</string>

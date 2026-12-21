@@ -403,6 +403,8 @@ class MainActivity : AppCompatActivity() {
         showDetail(Detail.AUDIO_SETUP)
     }
 
+    private val shortScreen get() = resources.configuration.screenHeightDp < 480
+
     private fun renderWelcome() {
         val audioSupported = supportsPstnCallAudio()
         content.setPaddingRelative(dp(24), dp(28), dp(24), 0)
@@ -415,7 +417,7 @@ class MainActivity : AppCompatActivity() {
             content.addView(relayStatusCard(R.drawable.ic_headset, getString(R.string.s_call_audio),
                 getString(R.string.s_audio_requires_android_13)), space(top = 16))
         }
-        content.addView(artwork(R.drawable.sender_welcome_art).apply {
+        if (!shortScreen) content.addView(artwork(R.drawable.sender_welcome_art).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
         }, space().apply {
             height = dp(420)
@@ -652,6 +654,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun render(state: RelayState) {
+        if (sharingPanel != null && lastState?.receivers != state.receivers) renderSharing()
         if (relayStarting && state != relayBeforeStart) {
             relayStarting = false
             relayBeforeStart = null
@@ -790,7 +793,7 @@ class MainActivity : AppCompatActivity() {
             } else null
             panel.addView(relayStatusCard(icon, heading, description, accent = !hasError, busy = starting,
                 error = hasError, centered = inGuide, action = action), space())
-        } else if (inGuide) {
+        } else if (inGuide && !shortScreen) {
             panel.addView(artwork(R.drawable.sender_connection_art).apply {
                 background = rounded(getColor(R.color.ezcall_pairing_hero), 22)
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -822,7 +825,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderUnpairedConnection(panel: LinearLayout) {
         val card = stack().apply {
-            addView(artwork(R.drawable.sender_connection_art).apply {
+            if (!shortScreen) addView(artwork(R.drawable.sender_connection_art).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
             }, space().apply { height = dp(200) })
             addView(stack().apply {
@@ -1384,12 +1387,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun vpnDeviceLabel(device: ReceiverDevice): String {
+        val suffix = deviceLabel(device.id.takeLast(6))
+        return device.name?.let { getString(R.string.s_paired_device_named, deviceLabel(it), suffix) }
+            ?: getString(R.string.s_paired_device_number, suffix)
+    }
+
+    private fun changeVpnSharing(enabled: Boolean) {
+        fun select(id: String?) {
+            val paired = PairedReceivers(this)
+            if (id == null || paired.records().any { it.id == id && !it.paused }) {
+                paired.vpnReceiver = id
+                RelayService.vpnPermissionChanged()
+            }
+            renderSharing()
+        }
+        if (!enabled) return select(null)
+        val devices = pairedReceiverDevices(RelayState.current).filterNot { it.paused }
+        when (devices.size) {
+            0 -> { renderSharing(); alert(getString(R.string.vpn_required)) }
+            1 -> select(devices.single().id)
+            else -> {
+                renderSharing()
+                ModalSheetBuilder(this).setTitle(R.string.vpn_choose)
+                    .setItems(devices.map(::vpnDeviceLabel).toTypedArray()) { _, index -> select(devices[index].id) }
+                    .setNegativeButton(R.string.ez_cancel, null).show()
+            }
+        }
+    }
+
     private fun addPhoneTools(panel: LinearLayout) {
         panel.addView(groupLabel(R.string.ez_section_tools), space(top = 18))
         val applying = sharingRequestFromGuide != null
         val toolsAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.PHONE)
         val radiosAllowed = SenderPhoneTools.allowed(this, SenderPhoneTools.RADIOS)
         panel.addView(surfaceCard(stack().apply {
+            val saved = PairedReceivers(this@MainActivity).vpnReceiver
+            val device = pairedReceiverDevices(RelayState.current).firstOrNull { it.id == saved }
+            val help = device?.let { getString(R.string.vpn_granted, vpnDeviceLabel(it)) } ?: getString(R.string.vpn_help)
+            addView(sharingToggle(getString(R.string.vpn_title), help, enabled = !applying,
+                checked = saved != null, change = ::changeVpnSharing), space())
+            addView(divider(), space())
             val internetAllowed = SenderNetworkControl.allowed(this@MainActivity)
             addView(sharingToggle(getString(R.string.s_sender_network_allow), getString(R.string.s_sender_network_help),
                 visibleSummary = null, enabled = !applying, checked = internetAllowed) {
@@ -1752,7 +1790,66 @@ class MainActivity : AppCompatActivity() {
         scroll.smoothScrollTo(0, 0)
     }
 
-    private val guidedSteps = listOf(R.string.s_real_audio_dial, R.string.s_test_repeat, R.string.s_test_keypad)
+    private val guidedSteps = listOf(R.string.s_real_audio_dial, R.string.s_test_repeat, R.string.s_test_keypad,
+        R.string.s_pezhvak_mic)
+
+    private fun checkPezhvak() {
+        val devices = pairedReceiverDevices(RelayState.current)
+        if (devices.isEmpty()) {
+            ModalSheetBuilder(this).setTitle(R.string.s_real_audio_title).setMessage(R.string.s_pezhvak_none)
+                .setPositiveButton(R.string.s_connection) { _, _ -> openSenderPage(Page.CONNECTION) }.show()
+            return
+        }
+        fun check(device: ReceiverDevice) {
+            when {
+                device.paused -> RelayState.reportPezhvak(device.id, listOf(Pezhvak.PAUSED))
+                !RelayService.hasBluetoothPermissions(this) -> RelayState.reportPezhvak(device.id, listOf(Pezhvak.BT))
+                !RelayState.current.running -> {
+                    RelayState.reportPezhvak(device.id, listOf(Pezhvak.CONNECTING))
+                    startRelay(restore = true)
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        if (RelayState.pezhvakReceiver == device.id && RelayState.pezhvak == listOf(Pezhvak.CONNECTING))
+                            RelayService.checkPezhvak(device.id)
+                    }, 2500)
+                }
+                else -> RelayService.checkPezhvak(device.id)
+            }
+        }
+        if (devices.size == 1) return check(devices.single())
+        val names = devices.map { device ->
+            val suffix = device.id.takeLast(4)
+            device.name?.let { getString(R.string.s_paired_device_named, deviceLabel(it), suffix) }
+                ?: getString(R.string.s_paired_device_number, suffix)
+        }
+        ModalSheetBuilder(this).setTitle(R.string.s_calibration_choose_receiver)
+            .setItems(names.toTypedArray()) { _, index -> check(devices[index]) }
+            .setNegativeButton(R.string.ez_cancel, null).show()
+    }
+
+    private fun addDoctor(panel: LinearLayout) {
+        val result = RelayState.pezhvak
+        val main = result.firstOrNull()
+        val running = main?.running == true
+        panel.addView(actionButton(getString(R.string.s_pezhvak_check), ::checkPezhvak).apply {
+            isEnabled = !running && !audioBusy
+        }, space(top = 12))
+        if (main == null) return
+        val description = Pezhvak.describe(this, R.array.ez_pezhvak_states, result)
+        val receiver = pairedReceiverDevices(RelayState.current).firstOrNull { it.id == RelayState.pezhvakReceiver }
+        panel.addView(body(listOfNotNull(receiver?.name?.let(::deviceLabel), description).joinToString("\n")).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, space(top = 10))
+        fun action(title: Int, run: () -> Unit) =
+            panel.addView(textButton(getString(title), run), space(top = 6))
+        when (main) {
+            Pezhvak.CONTROL -> action(R.string.s_ui_sharing_tab) { openSenderPage(Page.SHARING) }
+            Pezhvak.PAUSED, Pezhvak.OFFLINE, Pezhvak.BT -> action(R.string.s_connection) { openSenderPage(Page.CONNECTION) }
+            Pezhvak.SETUP, Pezhvak.SHIZUKU, Pezhvak.WIRELESS -> action(R.string.s_setup_audio, ::openAudioSetup)
+            else -> Unit
+        }
+        if (Pezhvak.POWER in result) action(R.string.s_pezhvak_background) { showDetail(Detail.BATTERY) }
+        if (Pezhvak.SENDER_ALERTS in result) action(R.string.s_relay_notifications) { showDetail(Detail.NOTIFICATIONS) }
+    }
 
     private fun guidedInstructions(waiting: Boolean) = surfaceCard(stack().apply {
         setPaddingRelative(dp(16), dp(16), dp(16), dp(16))
@@ -1795,13 +1892,15 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.ez_close), action = ::closeTestPanel), LinearLayout.LayoutParams(dp(48), dp(48)))
         }, space())
         if (choosing) {
+            addDoctor(panel)
             calibrationMessage(phase, ready)?.let {
                 panel.addView(secondaryText(getString(it)), space(top = 8))
             }
             panel.addView(guidedInstructions(waiting = false), space(top = 16))
             panel.addView(body(getString(R.string.s_test_privacy)), space(top = 12))
-            panel.addView(actionButton(getString(R.string.s_test_start_manual)) { armAudioCalibration() }
-                .apply { isEnabled = ready }, space(top = 16))
+            val canStart = ready && RelayState.pezhvak.firstOrNull()?.running != true
+            panel.addView(tonalButton(getString(R.string.s_pezhvak_complete)) { armAudioCalibration() }
+                .apply { isEnabled = canStart }, space(top = 16))
             if (supportsHandsetAudioIsolation()) {
                 panel.addView(outlineButton(getString(R.string.s_test_minimum_volume)) {
                     ModalSheetBuilder(this).setTitle(R.string.s_test_minimum_volume)
@@ -1810,13 +1909,14 @@ class MainActivity : AppCompatActivity() {
                         .setPositiveButton(R.string.s_test_start_manual) { _, _ ->
                             armAudioCalibration(minimumVolume = true)
                         }.show()
-                }.apply { isEnabled = ready }, space(top = 8))
+                }.apply { isEnabled = canStart }, space(top = 8))
             }
             panel.addView(textButton(getString(R.string.s_report_save)) { offerReportFile() }
                 .apply { isEnabled = !connectionReporting }, space(top = 8))
             return
         }
         if (waiting && test.guidedNumber) {
+            if (!test.requireMic) panel.addView(body(getString(R.string.s_pezhvak_basic)), space(top = 12))
             panel.addView(guidedInstructions(waiting = true), space(top = 16))
             panel.addView(outlineButton(getString(R.string.s_real_audio_cancel)) {
                 RelayService.cancelAudioCalibration()
@@ -2072,7 +2172,9 @@ class MainActivity : AppCompatActivity() {
         val calibratedReceiver: String?,
         val calibratedRoute: CallAudioCalibration.Route?,
         val audioOverrides: UplinkHealth.Overrides,
-        val automaticIssue: ShizukuIssue? = RelayState.automaticSetupIssue
+        val automaticIssue: ShizukuIssue? = RelayState.automaticSetupIssue,
+        val doctor: List<Pezhvak> = RelayState.pezhvak,
+        val doctorReceiver: String? = RelayState.pezhvakReceiver
     ) {
         val shizuku get() = method == CallAudio.Setup.Method.SHIZUKU
     }
@@ -2199,7 +2301,7 @@ class MainActivity : AppCompatActivity() {
             if (!methods && !display.busy) {
                 val controls = stack().apply {
                     setPaddingRelative(dp(12), dp(8), dp(12), dp(8))
-                    if (canTest) addView(actionRow(
+                    if (supportsPstn) addView(actionRow(
                         actionButton(getString(R.string.s_real_audio_title), ::chooseTest)
                     ), space())
                     action?.let { (label, run) ->
@@ -2228,6 +2330,13 @@ class MainActivity : AppCompatActivity() {
         }
         run {
             val rows = linkedMapOf<CallAudio.Setup.Method, SettingsRow>()
+            if (!networkSetup && HanoferAudio.matchesDevice()) {
+                panel.addView(settingsGroup(settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
+                    getString(R.string.s_hanofer_test), enabled = !display.busy) {
+                    setupAudio(method = CallAudio.Setup.Method.ROOT)
+                }), space(top = 12))
+                return@run
+            }
             val wireless = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             val rootAvailable = offersRoot && (networkSetup || supportsPstn)
             val xiaomi = XiaomiBackground.applies()
@@ -2312,7 +2421,9 @@ class MainActivity : AppCompatActivity() {
         val route: CallAudioCalibration.Route?,
         val progress: CallAudioCalibration.Progress?,
         val ready: Boolean,
-        val reporting: Boolean
+        val reporting: Boolean,
+        val doctor: List<Pezhvak> = RelayState.pezhvak,
+        val doctorReceiver: String? = RelayState.pezhvakReceiver
     )
 
     private fun renderGuideAudio() {
@@ -2387,6 +2498,10 @@ class MainActivity : AppCompatActivity() {
                 CallAudioCalibration.Outcome.VERIFIED -> R.string.s_test_verified
                 CallAudioCalibration.Outcome.INTERNAL -> R.string.s_test_internal
                 CallAudioCalibration.Outcome.NO_PLAYBACK -> R.string.s_test_no_playback
+                CallAudioCalibration.Outcome.MIC_INACTIVE -> R.string.s_pezhvak_unconfirmed
+                CallAudioCalibration.Outcome.MIC_SILENT -> R.string.s_pezhvak_silent
+                CallAudioCalibration.Outcome.MIC_REPLY -> R.string.s_pezhvak_reply
+                CallAudioCalibration.Outcome.MEDIA_GAP -> R.string.s_pezhvak_gap
                 CallAudioCalibration.Outcome.INCONCLUSIVE -> R.string.s_test_inconclusive
             }
             if (index > 0) list.addView(divider(), space())
@@ -2449,12 +2564,21 @@ class MainActivity : AppCompatActivity() {
         CallAudioCalibration.Phase.WAITING -> R.string.s_real_audio_dial
         CallAudioCalibration.Phase.CONNECTING -> R.string.s_calibration_connecting
         CallAudioCalibration.Phase.LISTENING -> R.string.s_calibration_listen
-        CallAudioCalibration.Phase.SPEAKING -> if (RelayState.calibration.number?.checkingSpeech == true)
-            R.string.s_test_checking else R.string.s_calibration_speak
+        CallAudioCalibration.Phase.SPEAKING -> when {
+            RelayState.calibration.number?.microphone?.accepted == true -> R.string.s_pezhvak_live
+            RelayState.calibration.number?.microphone != null -> R.string.s_pezhvak_wait
+            RelayState.calibration.number?.checkingSpeech == true -> R.string.s_test_checking
+            else -> R.string.s_calibration_speak
+        }
         CallAudioCalibration.Phase.INTERNAL -> R.string.s_digital_local
         CallAudioCalibration.Phase.PASSED -> if (RelayState.calibration.passedMicTrial) R.string.s_mic_trial_passed
-            else R.string.s_calibration_passed
-        CallAudioCalibration.Phase.FAILED -> R.string.s_calibration_failed
+            else if (RelayState.calibration.micPassed) R.string.s_pezhvak_done else R.string.s_pezhvak_legacy
+        CallAudioCalibration.Phase.FAILED -> when (RelayState.calibration.progress()?.finished?.lastOrNull()?.outcome) {
+            CallAudioCalibration.Outcome.MIC_SILENT -> R.string.s_pezhvak_no_input
+            CallAudioCalibration.Outcome.MIC_INACTIVE, CallAudioCalibration.Outcome.MIC_REPLY,
+            CallAudioCalibration.Outcome.MEDIA_GAP -> R.string.s_pezhvak_inconclusive
+            else -> R.string.s_calibration_failed
+        }
         CallAudioCalibration.Phase.SPEECH_UNAVAILABLE -> R.string.s_calibration_speech_unavailable
         CallAudioCalibration.Phase.AUDIO_UNAVAILABLE -> R.string.s_calibration_audio_unavailable
         CallAudioCalibration.Phase.UPDATE_RECEIVER -> R.string.s_calibration_update_receiver
@@ -2592,6 +2716,9 @@ class MainActivity : AppCompatActivity() {
             scroll.smoothScrollTo(0, 0)
         }
         val receivers = RelayService.calibrationReceivers()
+        if (RelayState.pezhvak.firstOrNull() in listOf(Pezhvak.READY, Pezhvak.REPAIRED)) {
+            RelayState.pezhvakReceiver?.takeIf { it in receivers }?.let { start(it); return }
+        }
         if (receivers.size <= 1) {
             start(receivers.singleOrNull())
             return
@@ -3157,8 +3284,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun qrView(value: String) = stack().apply {
+        val reveal = shortScreen && qrValue != value
         val image = pairingImage(value)
         addView(image, centered(top = 0))
+        if (reveal) scroll.doOnNextLayout {
+            if (!image.isAttachedToWindow) return@doOnNextLayout
+            val bounds = android.graphics.Rect(0, 0, image.width, image.height)
+            content.offsetDescendantRectToMyCoords(image, bounds)
+            scroll.scrollTo(0, bounds.centerY() - scroll.height / 2)
+        }
         if (!plainQr) addView(tonalButton(getString(R.string.s_qr_high_contrast)) {
             plainQr = true
             qrImage = null
@@ -3182,7 +3316,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun qrBitmap(value: String): Bitmap {
         if (value == qrValue) qrImage?.let { return it }
-        val size = dp(256)
+        val size = dp(if (shortScreen) 236 else 256)
         val code = if (plainQr) SenderPairingCode(value, size) else {
             val logo = BitmapFactory.decodeResource(resources, R.drawable.sender_header_brand)
             val brandPixels = IntArray(logo.width * logo.height)

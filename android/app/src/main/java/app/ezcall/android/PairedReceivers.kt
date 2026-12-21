@@ -68,8 +68,14 @@ internal class PairedReceivers(context: Context) {
     }
 
     fun forget(id: String) {
-        check(preferences.edit().remove(PREFIX + id).commit())
+        val edit = preferences.edit().remove(PREFIX + id)
+        if (vpnReceiver == id) edit.remove(VPN_RECEIVER)
+        check(edit.commit())
     }
+
+    var vpnReceiver: String?
+        get() = preferences.getString(VPN_RECEIVER, null)
+        set(value) { preferences.edit().putString(VPN_RECEIVER, value).apply() }
 
     private fun update(record: Record) {
         check(preferences.edit().putString(PREFIX + record.id, encode(record)).commit())
@@ -81,6 +87,7 @@ internal class PairedReceivers(context: Context) {
     companion object {
         const val LIMIT = 8
         private const val PREFIX = "receiver."
+        private const val VPN_RECEIVER = "vpn_receiver"
         fun exists(context: Context): Boolean {
             val preferences = context.getSharedPreferences("pair", Context.MODE_PRIVATE)
             return preferences.contains("secret") || preferences.all.keys.any { it.startsWith(PREFIX) }

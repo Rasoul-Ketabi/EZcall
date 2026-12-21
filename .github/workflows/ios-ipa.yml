@@ -141,7 +141,8 @@ jobs:
           xcrun lipo "$app/ezcall" -verify_arch arm64
           widget="$app/PlugIns/ezcallWidgets.appex"
           autofill="$app/PlugIns/ezcallAutoFill.appex"
-          for bundle in "$app" "$widget" "$autofill"; do
+          tunnel="$app/PlugIns/ezcallTunnel.appex"
+          for bundle in "$app" "$widget" "$autofill" "$tunnel"; do
             test "$(plutil -extract MinimumOSVersion raw "$bundle/Info.plist")" = 16.0
             test "$(plutil -extract UIDeviceFamily.0 raw "$bundle/Info.plist")" = 1
             test "$(plutil -extract UIDeviceFamily.1 raw "$bundle/Info.plist")" = 2
@@ -167,6 +168,9 @@ jobs:
           test "$(plutil -extract EzcallWidgetGroup raw "$autofill/Info.plist")" = "$(plutil -extract EzcallWidgetGroup raw "$app/Info.plist")"
           test "$(plutil -extract CFBundleVersion raw "$autofill/Info.plist")" = "$(plutil -extract CFBundleVersion raw "$app/Info.plist")"
           xcrun lipo "$autofill/ezcallAutoFill" -verify_arch arm64
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$tunnel/Info.plist")" = com.apple.networkextension.packet-tunnel
+          test "$(plutil -extract CFBundleIdentifier raw "$tunnel/Info.plist")" = "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist").tunnel"
+          xcrun lipo "$tunnel/ezcallTunnel" -verify_arch arm64
           package="$(mktemp -d)"
           mkdir "$package/Payload"
           ditto "$app" "$package/Payload/ezcall.app"
