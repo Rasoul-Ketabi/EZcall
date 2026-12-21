@@ -37,8 +37,9 @@ func vpnDial(handle C.longlong) dialFunc {
 
 var gateway struct {
 	sync.Mutex
-	serial int32
-	cancel context.CancelFunc
+	serial    int32
+	cancel    context.CancelFunc
+	connected bool
 }
 
 //export OpenGateway
@@ -66,7 +67,14 @@ func OpenGateway(handle C.longlong, local, peer, dns, blocked *C.char, v6 C.int,
 	id := gateway.serial
 	ctx, cancel := context.WithCancel(context.Background())
 	gateway.cancel = cancel
-	encoded, err := listen(ctx, a, b, p, vpnDial(handle), func() { CloseGateway(C.int(id)) })
+	gateway.connected = false
+	encoded, err := listen(ctx, a, b, p, vpnDial(handle), func() {
+		gateway.Lock()
+		defer gateway.Unlock()
+		if gateway.serial == id && gateway.cancel != nil {
+			gateway.connected = true
+		}
+	}, func() { CloseGateway(C.int(id)) })
 	if err != nil || len(encoded) >= int(length) {
 		cancel()
 		gateway.cancel = nil
@@ -83,6 +91,16 @@ func GatewayAlive(id C.int) C.int {
 	gateway.Lock()
 	defer gateway.Unlock()
 	if gateway.serial == int32(id) && gateway.cancel != nil {
+		return 1
+	}
+	return 0
+}
+
+//export GatewayConnected
+func GatewayConnected(id C.int) C.int {
+	gateway.Lock()
+	defer gateway.Unlock()
+	if gateway.serial == int32(id) && gateway.cancel != nil && gateway.connected {
 		return 1
 	}
 	return 0

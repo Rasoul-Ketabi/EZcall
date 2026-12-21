@@ -1,4 +1,9 @@
 <resources>
+    <string name="ez_health_mic">میکروفون</string>
+    <string name="ez_health_blocked">عبور ترافیک متوقف است</string>
+    <string name="ez_health_retry">تلاش دوباره برای VPN</string>
+    <string name="ez_health_repair">در حال بازیابی VPN…</string>
+    <string name="ez_health_blocked_detail">تا اتصال دوبارهٔ VPN یا توقف اشتراک، عبور ترافیک متوقف می‌ماند.</string>
     <string name="r_pezhvak">پژواک · بررسی و رفع مشکلات</string>
     <string name="r_pezhvak_hint">اتصال، موتور صدا و مجوزهای هر دو گوشی را بررسی کنید.</string>
     <string name="r_pezhvak_accept">شروع آزمایش میکروفون</string>

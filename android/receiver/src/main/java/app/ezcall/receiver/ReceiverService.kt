@@ -104,7 +104,20 @@ internal data class ReceiverWifiNetwork(val ssid: String, val security: String, 
     }
 }
 
+internal class TunnelRetries {
+    private var attempts = 0
+    val delay get() = listOf(1500L, 4000L, 10000L).getOrNull(attempts)
+    fun take(): Boolean {
+        if (delay == null) return false
+        attempts++
+        return true
+    }
+    fun reset() { attempts = 0 }
+}
+
 internal object ReceiverState {
+    var audioPath: Boolean? = null
+    var repairingVpn = false
     var pezhvak: List<Pezhvak> = emptyList()
     val listeners = mutableSetOf<() -> Unit>()
     var data = ReceiverData()
@@ -192,6 +205,16 @@ internal class CallAction(val id: String, val command: String, val startedAt: Lo
 internal class ReceiverCallRecovery(val id: String, private val deadline: Long, val persistent: Boolean = false) {
     var confirmedActive = false
     var requested = false
+    private var attempts = 0
+    fun newLink() {
+        attempts = 0
+        requested = false
+    }
+
+    fun retryDelay(): Long? {
+        if (ending || ++attempts > 2) return null
+        return if (!requested) 400L else 1_500L * attempts
+    }
     var ending = false
         private set
     private var endDeadline = deadline
@@ -323,11 +346,15 @@ internal class ReceiverService : Service() {
             return doctorResult(listOf(Pezhvak.BUSY))
         if (leaving || closing || !state.paired) return doctorResult(listOf(Pezhvak.OFFLINE))
         if (doctorRequest != null) return
+        retryBlockedVpn()
         val token = Companion.id()
         doctorRequest = token
         state.pezhvak = listOf(if (state.connected) Pezhvak.CHECKING else Pezhvak.CONNECTING)
         state.changed()
-        if (state.connected && sharing != null) sendDoctorRequest() else if (!state.connected) retryConnectionTest()
+        if (state.connected && sharing != null) sendDoctorRequest() else if (!state.connected) {
+            retryConnectionTest()
+            reconnectNow()
+        }
         handler.postDelayed({
             if (doctorRequest == token) doctorResult(listOf(Pezhvak.OFFLINE))
         }, 19_000)
@@ -342,6 +369,7 @@ internal class ReceiverService : Service() {
     private fun receiveDoctorCheck(id: String) {
         if (!doctorSupported || !DiagnosticReportWire.validId(id)) return
         if (doctorRequest != null && id != doctorRequest) return
+        if (doctorRequest == null) retryBlockedVpn()
         doctorReply = id
         val mic = checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val sent = send("pezhvak_status", id, JSONObject().put("mic", mic)
@@ -456,7 +484,11 @@ internal class ReceiverService : Service() {
         val contacts = linkedMapOf<String, ReceivedContact>()
         var live = emptyList<ReceivedSms>()
     }
-    private val retryCallRecovery = Runnable { requestCallRecovery() }
+    private val retryCallRecovery = Runnable {
+        val current = recovery ?: return@Runnable
+        if (!current.ending) current.requested = false
+        requestCallRecovery()
+    }
     private val watchRetainedWifi = object : Runnable {
         override fun run() {
             if (recovery == null || !keepsWifiAudio) return
@@ -561,6 +593,7 @@ internal class ReceiverService : Service() {
         state.pezhvak = emptyList()
         clearPreparedLanAudio()
         closing = true
+        state.repairingVpn = false
         updateCallPriority()
         snapshot?.prepared?.discard()
         syncWriter.shutdown()
@@ -657,6 +690,7 @@ internal class ReceiverService : Service() {
     }
 
     fun internetPath() = link?.internetPath()
+    val internetConnected get() = link?.internetConnected == true
     fun internetState() = if (state.callTransport == ReceiverCallTransport.WIFI && state.inCall != null)
         RouteState.WIFI else link?.internetState() ?: RouteState.INACTIVE
     fun tryInternet(): RouteState {
@@ -680,8 +714,53 @@ internal class ReceiverService : Service() {
     }
 
     private var vpnRequest: String? = null
+    private val vpnRetries = TunnelRetries()
+    private val resetVpnRetries = Runnable { if (state.tunnel == TunnelState.ONLINE) vpnRetries.reset() }
+    internal fun canRepairVpn() = ReceiverVpn.repairable() && state.tunnel.canRepair(
+        linked = state.connected && state.paired && !closing && !leaving,
+        allowed = state.vpnTunnel && state.vpnAllowed,
+        callBusy = state.inCall != null || state.pendingCall || recovery != null || audioID != null)
+
+    private val retryVpn = Runnable {
+        if (vpnRequest == null && canRepairVpn() && vpnRetries.take()) requestVpn(repair = true)
+        else { state.repairingVpn = false; state.changed() }
+    }
+
+    private fun scheduleVpn() {
+        val delay = vpnRetries.delay ?: return
+        if (state.repairingVpn || vpnRequest != null || !canRepairVpn()) return
+        state.repairingVpn = true
+        handler.postDelayed(retryVpn, delay)
+        state.changed()
+    }
+
+    fun retryBlockedVpn() {
+        if (state.tunnel != TunnelState.BLOCKED || state.repairingVpn) return
+        vpnRetries.reset()
+        scheduleVpn()
+    }
+
+    fun tunnelChanged(value: TunnelState) {
+        handler.removeCallbacks(retryVpn)
+        handler.removeCallbacks(resetVpnRetries)
+        state.repairingVpn = false
+        when (value) {
+            TunnelState.OFF -> { vpnRequest = null; vpnRetries.reset() }
+            TunnelState.ONLINE -> {
+                state.vpnError = false
+                handler.postDelayed(resetVpnRetries, 30_000)
+            }
+            TunnelState.BLOCKED -> scheduleVpn()
+            TunnelState.STARTING -> Unit
+        }
+        state.changed()
+    }
 
     fun requestVpnShare() {
+        if (state.tunnel == TunnelState.OFF && vpnRequest == null) requestVpn(repair = false)
+    }
+
+    private fun requestVpn(repair: Boolean) {
         val ip = runCatching { ReceiverVpn.wifi(this)?.second?.hostAddress }.getOrNull()
         val id = UUID.randomUUID().toString()
         val tunnel = state.vpnTunnel
@@ -689,22 +768,24 @@ internal class ReceiverService : Service() {
             !send(if (tunnel) "vpn_tunnel" else "vpn_join", id, JSONObject().put("address", ip))
         if (tunnel && !state.vpnError) {
             vpnRequest = id
-            state.tunnel = TunnelState.STARTING
+            if (!repair) state.tunnel = TunnelState.STARTING
             handler.postDelayed({ if (vpnRequest == id) vpnFailed() }, 25_000)
-        }
+        } else if (repair) vpnFailed()
         state.changed()
     }
 
     private fun vpnFailed() {
         vpnRequest = null
+        state.repairingVpn = false
         state.vpnError = true
         if (state.tunnel == TunnelState.STARTING) state.tunnel = TunnelState.OFF
+        scheduleVpn()
         state.changed()
     }
 
     fun stopVpnShare() {
         if (vpnRequest != null) state.tunnel = TunnelState.OFF
-        vpnRequest = null
+        tunnelChanged(TunnelState.OFF)
         ReceiverVpn.stop(this)
         send("vpn_stop", UUID.randomUUID().toString())
         state.changed()
@@ -1300,6 +1381,7 @@ internal class ReceiverService : Service() {
                 }
                 state.canSendSms = message.optBoolean("send_sms")
                 state.audioMode = message.optString("audio", "none")
+                state.audioPath = message.opt("audio_path") as? Boolean
                 supportsAudioRoute = message.optBoolean("audio_route")
                 supportsAudioRouteV2 = message.optBoolean("audio_route_v2")
                 resumeSupported = message.optBoolean("resume_call")
@@ -1416,8 +1498,13 @@ internal class ReceiverService : Service() {
                     if (tier == 0) alerts.cancel(BATTERY_ALERT)
                     batteryTier = tier
                 }
+                val wasAvailable = state.vpnAllowed && state.vpnTunnel
                 state.vpnAllowed = message.optBoolean("vpn_allowed")
                 state.vpnTunnel = message.optBoolean("vpn_tunnel")
+                if (!state.vpnAllowed || !state.vpnTunnel) {
+                    if (vpnRequest != null) vpnFailed()
+                } else if (!wasAvailable) retryBlockedVpn()
+                else scheduleVpn()
                 val host = LanAudio.parseAddress(message.optString("vpn_host"))
                 val port = message.optInt("vpn_port")
                 state.vpnEndpoint = if (state.vpnAllowed && host != null && port in 1..65535)
@@ -1442,9 +1529,13 @@ internal class ReceiverService : Service() {
             }
             "vpn_offer" -> if (id == vpnRequest && state.vpnAllowed && state.vpnTunnel) {
                 vpnRequest = null
-                runCatching { ReceiverVpn.start(this, message) }.onFailure { vpnFailed() }
+                if (state.tunnel == TunnelState.BLOCKED) {
+                    if (!canRepairVpn() || !ReceiverVpn.reconnect(message)) vpnFailed()
+                } else if (state.tunnel == TunnelState.STARTING) {
+                    runCatching { ReceiverVpn.start(this, message) }.onFailure { vpnFailed() }
+                }
             }
-            "vpn_unavailable" -> if (id == vpnRequest || !state.vpnTunnel) vpnFailed()
+            "vpn_unavailable" -> if (id == vpnRequest || (!state.vpnTunnel && state.tunnel == TunnelState.OFF)) vpnFailed()
             "network_result" -> if (pendingNetworkID != null && id == pendingNetworkID) {
                 finishNetwork(message.opt("ok") == true)
             }
@@ -1467,8 +1558,11 @@ internal class ReceiverService : Service() {
                 state.callError = id to detail
                 show(detail)
             }
-            "call_resumed" -> if (recovery?.let { it.id == id && !it.ending } == true) {
+            "call_resumed" -> if (recovery?.let { it.id == id && it.requested && !it.ending } == true) {
                 val retainedWifi = hasRetainedWifiAudio()
+                handler.removeCallbacks(retryCallRecovery)
+                val deferred = incomingAudioOffer?.takeIf { it.first == id }
+                incomingAudioOffer = null
                 recovery = null
                 handler.removeCallbacks(watchRetainedWifi)
                 if (message.optBoolean("audio")) {
@@ -1480,6 +1574,7 @@ internal class ReceiverService : Service() {
                     stopPlayback(notifySender = false)
                     show(if (state.call(id)?.state == "active") getString(R.string.r_call_restoring_audio) else "Call reconnected.")
                 }
+                deferred?.let { startAudio(id, it.second) }
             }
             "sms" -> {
                 val sms = message.sms()
@@ -1691,7 +1786,7 @@ internal class ReceiverService : Service() {
         if (completedAction != null && call.state != "dialing") {
             show(if (call.state == "ended") "Call ended." else "Call connected.")
         }
-        if (call.state != "ringing" || relinquished) {
+        if (recovery == null && (call.state != "ringing" || relinquished)) {
             incomingAudioOffer?.takeIf { it.first == call.id }?.let { (_, offer) ->
                 incomingAudioOffer = null
                 if (call.state == "active" && call.acceptsAudio()) startAudio(call.id, offer)
@@ -2063,6 +2158,7 @@ internal class ReceiverService : Service() {
     private fun updateCallPriority() {
         val priority = !closing && (state.inCall != null || pendingCallID != null)
         link?.setCallPriority(priority)
+        if (!priority) scheduleVpn()
         val active = priority && (state.connected || hasRetainedWifiAudio())
         if (active && !callWakeLock.isHeld) {
             callWakeLock.acquire(30 * 60_000L)
@@ -2143,7 +2239,12 @@ internal class ReceiverService : Service() {
     }
 
     private fun startAudio(id: String, message: JSONObject) {
-        if (recovery != null) return
+        recovery?.let {
+            val pending = incomingAudioOffer?.takeIf { offer -> offer.first == id }?.second?.optInt("audio_session") ?: 0
+            if (it.id == id && it.requested && !it.ending && message.optInt("audio_session") > maxOf(latestAudioSession, pending))
+                incomingAudioOffer = id to message
+            return
+        }
         val answer = pendingCall?.takeIf { it.id == id }?.command
         if (state.call(id)?.waitsForAnswerAudio(answer) == true) {
             incomingAudioOffer = id to message
@@ -2566,6 +2667,7 @@ internal class ReceiverService : Service() {
         audioIntentID = null
         releaseMicrophone()
         muted = false
+        scheduleVpn()
     }
 
     private var batteryTier = 0
@@ -2584,6 +2686,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun disconnected() {
+        handler.removeCallbacks(retryCallRecovery)
         alerts.cancel(BATTERY_ALERT)
         if (closing || leaving) {
             alerts.cancel(LOST_ALERT)
@@ -2636,7 +2739,7 @@ internal class ReceiverService : Service() {
             stopAudio()
         } else recovery?.let {
             it.confirmedActive = false
-            it.requested = false
+            it.newLink()
         }
         if (!hasRetainedWifiAudio()) setCallTransport(null)
         state.connected = false
@@ -2692,6 +2795,7 @@ internal class ReceiverService : Service() {
         state.networkPending = false
         pendingNetworkID = null
         state.audioMode = "none"
+        state.audioPath = null
         if (hadUnconfirmedSms || leaving || closing) {
             if (pendingSmsID != null) setSmsStatus(SMS_UNCONFIRMED)
             pendingSmsID = null
@@ -2738,11 +2842,11 @@ internal class ReceiverService : Service() {
     }
 
     private fun requestCallRecovery() {
-        handler.removeCallbacks(retryCallRecovery)
         val interrupted = recovery ?: return
         if (!state.connected || !resumeSupported) return
         if (!interrupted.ending && state.call(interrupted.id) == null && pendingCall?.id == interrupted.id) return
         val command = interrupted.nextCommand(SystemClock.elapsedRealtime()) ?: return
+        handler.removeCallbacks(retryCallRecovery)
         if (command == "call_end" && !state.canEndRealCalls) {
             finishRecovery("Call status was not confirmed. Check the sending phone.")
             return
@@ -2751,11 +2855,16 @@ internal class ReceiverService : Service() {
             val hasAudio = if (keepsWifiAudio) hasRetainedWifiAudio() else seal != null
             send(command, interrupted.id, JSONObject().put("audio", if (hasAudio) "1" else "0"))
         }
-        if (!interrupted.requested) handler.postDelayed(retryCallRecovery, 300)
+        if (recovery !== interrupted || !state.connected) return
+        if (interrupted.ending) {
+            if (!interrupted.requested) handler.postDelayed(retryCallRecovery, 300)
+        } else interrupted.retryDelay()?.let { handler.postDelayed(retryCallRecovery, it) }
     }
 
     private fun finishRecovery(detail: String = getString(R.string.r_call_connection_lost)) {
         val interrupted = recovery ?: return
+        handler.removeCallbacks(retryCallRecovery)
+        incomingAudioOffer = null
         recovery = null
         stopAudio()
         if (!interrupted.confirmedActive) {

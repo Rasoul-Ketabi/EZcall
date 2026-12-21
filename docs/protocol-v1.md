@@ -97,6 +97,8 @@ The Sender distributes authorized live events over each active authenticated ses
 
 ## Local VPN tunnel
 
+After a transport failure the Receiver keeps the current tunnel interface while its VPN service runs. Pezhvak can request a new offer after 1.5, 4 and 10 seconds between attempts. Every attempt uses a new request ID, certificate and token. Only a blocked session on a live authorized pairing is eligible. Call setup and recovery take priority. Stop cancels pending requests. The Receiver never starts a stopped VPN, requests system permission, or falls back to a proxy during repair. A restored network, restored grant or manual check can start a new retry sequence. On iOS the containing app must be able to run to request credentials.
+
 The sender remembers one receiver ID allowed to use its active VPN. Only that authenticated receiver gets `vpn_tunnel: true` in `sender_status`. The boolean `vpn_allowed` reports current VPN availability. No new transport shares credentials with other pairings.
 
 The receiver sends `vpn_tunnel` with a fresh UUID `id` and its local Wi-Fi IPv4 `address`. The sender checks the grant, live link, local subnet and VPN, then returns `vpn_offer` with the same ID, `host`, `port`, `ipv6`, a base64 DER leaf certificate `cert` and a base64 32-byte `token`. Failure returns `vpn_unavailable`. Only consume an offer for a pending request on the current link. Avoid logging or saving offers. `vpn_stop` closes the active session without changing the saved permission. Older receivers use `vpn_join` for the one-hour HTTPS proxy.
@@ -134,7 +136,11 @@ With `audio_route: true`, a receiver with an active two-way audio engine can sig
 
 An optional `muted_gatt_keepalive: true` in `audio_start` requests synthetic Opus silence on the tested Hanofer 5300 and Galaxy A17 pairing. Only the matching Android Receiver uses it on a muted, active GATT call outside calibration. It never uses microphone samples.
 
+The optional boolean `audio_path` in capabilities reports whether the selected peer has a usable media transport. Its absence means the Sender did not report transport readiness. Confirm actual speech with a test call.
+
 The Sender advertises `pezhvak: true` in capabilities. Updated Receivers acknowledge with `pezhvak_support` on the authenticated session. A Receiver can send `pezhvak_request` with a fresh UUID as `id`. A Sender can also start a check locally. The Sender sends `pezhvak_check` to the selected peer, using the same request ID throughout. The Receiver replies with `pezhvak_status` containing the microphone grant `mic`, notification state `alerts` and optional Android background restriction `restricted` as booleans. Replies must match the request and current link. The Sender allows one check at a time with a 15-second deadline. A busy call takes priority.
+
+If a `call_resumed` reply goes missing, each Receiver can repeat `call_resume` twice on the same link, after 1.5 seconds and then 3 seconds. A queued hangup takes priority. For 12 seconds the Sender can repeat the reply for the same active call and authenticated owner without starting another audio stream. The Receiver can hold a newer matching `audio_start` until the acknowledgement arrives. Clear pending offers and retries on disconnect or call completion.
 
 The final `pezhvak_result.result` is a comma-separated string. The first code is one of `READY`, `REPAIRED`, `BUSY`, `OFFLINE`, `PAUSED`, `UPDATE`, `CONTROL`, `SETUP`, `SHIZUKU`, `MIC`, `MEDIA`, `UNSUPPORTED`, `BT` or `WIRELESS`. Optional warnings are `POWER`, `RECEIVER_POWER`, `ALERTS` and `SENDER_ALERTS`. Reject unknown, duplicate or misplaced codes. Display localized text locally. A preflight never initiates a call or saves a calibration.
 

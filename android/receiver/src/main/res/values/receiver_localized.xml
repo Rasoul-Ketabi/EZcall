@@ -164,7 +164,7 @@
     <string name="vpn_connect">Connect to sender VPN</string>
     <string name="vpn_waiting">Connect a VPN on the sender that includes EasyCall.</string>
     <string name="vpn_connected">Connected to sender VPN · Tap to stop</string>
-    <string name="vpn_blocked">Tunnel lost. Internet access is paused. Tap to stop VPN.</string>
+    <string name="vpn_blocked">Internet access is paused. Tap to retry or stop sharing.</string>
     <string name="vpn_disconnect">Stopping the tunnel restores the normal internet connection.</string>
     <string name="vpn_disclosure">Join the trusted hotspot first. EasyCall sends device internet traffic, including DNS, through an encrypted tunnel to the paired sender and its VPN. The sender can see destinations. EasyCall does not store browsing history. EasyCall itself stays outside the tunnel for calls and pairing. This replaces any active VPN on this phone.</string>
 </resources>

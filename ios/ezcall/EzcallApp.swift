@@ -201,6 +201,7 @@ struct EzcallApp: App {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            if relay.isPaired { await SenderTunnel.shared.refresh(relay: relay) }
             await IOSUpdatePolicy.refreshMinimumSupportedBuild()
         }
         .onChange(of: updateRequired) { required in
@@ -2426,6 +2427,60 @@ private struct InternetSettings: View {
 }
 
 @MainActor
+private struct PezhvakHealth: View {
+    @ObservedObject var relay: RelayController
+    @ObservedObject private var tunnel = SenderTunnel.shared
+
+    private var vpn: String {
+        if tunnel.status == .connected { return "Connected" }
+        if tunnel.status == .reasserting { return tunnel.recovering ? "Restoring VPN…" : "Traffic blocked" }
+        if tunnel.active || tunnel.busy { return "Connecting…" }
+        guard let status = relay.senderStatus else { return "Awaiting status" }
+        if status.vpn_allowed == true { return status.vpn_tunnel == true ? "Ready" : "Proxy available" }
+        return status.vpn_tunnel == true ? "Waiting for Sender VPN" : "Off"
+    }
+
+    private var audio: String {
+        if relay.callReconnecting { return "Reconnecting…" }
+        if relay.callAudioActive { return "In use" }
+        guard relay.status == .connected else { return "Awaiting status" }
+        if relay.audioMode == .off { return "Setup required" }
+        if relay.audioPath == false { return "Audio path unavailable" }
+        return relay.audioMode == .twoWay ? "Two-way" : "Listen only"
+    }
+
+    private func row(_ title: String, _ symbol: String, _ value: String) -> some View {
+        LabeledContent {
+            Text(senderHealthText(value)).multilineTextAlignment(.trailing)
+        } label: { Label(senderHealthText(title), systemImage: symbol) }
+        .accessibilityElement(children: .combine)
+    }
+
+    var body: some View {
+        LabeledContent {
+            if relay.status == .connected {
+                Text(senderHealthText(relay.internetConnected ? "Via internet" : "Via Bluetooth"))
+            } else {
+                Text(LocalizedStringKey(relay.status.title))
+            }
+        } label: { Label(senderHealthText("Connection"), systemImage: "link") }
+        row("Call control", "phone", relay.status != .connected ? "Awaiting status" : relay.callControl ? "Enabled" : "Off")
+        row("Call audio", "waveform", audio)
+        row("Microphone", "mic", relay.microphone == .granted ? "Enabled" : "Needs attention")
+        row("Notifications", "bell", [.authorized, .provisional, .ephemeral].contains(relay.alerts) ? "Enabled" : "Off")
+        row("Shared VPN", "lock.shield", vpn)
+        if tunnel.status == .reasserting {
+            Text(senderHealthText("Traffic blocked until VPN reconnects or you stop sharing.")).font(.footnote)
+            Button(senderHealthText("Retry VPN")) { tunnel.recover(resetAttempts: true) }
+                .disabled(tunnel.recovering || !relay.canRepairVPN)
+            Button(receiverText("Stop VPN sharing"), role: .destructive) {
+                tunnel.stop()
+                relay.stopVPNShare()
+            }
+        }
+    }
+}
+
 private struct RelaySettings: View {
     @ObservedObject var relay: RelayController
     @Binding var phoneToolDestination: PhoneToolDestination?
@@ -2635,6 +2690,7 @@ private struct RelaySettings: View {
 
             if relay.isPaired {
                 Section {
+                    PezhvakHealth(relay: relay)
                     Button { relay.checkPezhvak() } label: {
                         Label(senderHealthText("Pezhvak · Check and fix"), systemImage: "stethoscope")
                     }
@@ -2651,6 +2707,8 @@ private struct RelaySettings: View {
                     if relay.pezhvakResult.contains("ALERTS") {
                         Button("Open Settings", action: openSettings)
                     }
+                } header: {
+                    Text(senderHealthText("Pezhvak · Health"))
                 } footer: {
                     if relay.pezhvakResult.isEmpty {
                         Text(senderHealthText("Check the connection, call audio and permissions on both phones."))

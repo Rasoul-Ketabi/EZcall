@@ -1,4 +1,5 @@
 <resources>
+    <string name="ez_health_paused">Paused</string>
     <string name="s_pezhvak_gap">Audio packets stopped arriving</string>
     <string name="s_pezhvak_unconfirmed">Microphone test not started</string>
     <string name="s_pezhvak_silent">No clear microphone input</string>

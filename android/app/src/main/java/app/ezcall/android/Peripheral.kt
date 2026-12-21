@@ -658,6 +658,7 @@ internal class Peripheral(
     }
 
     private fun remote(id: String?) = internet[id]?.takeIf { it.link != null }
+    fun internetConnected(id: String) = remote(id) != null
     fun internetAudio() = remoteAudio() != null
     fun sampleCallPath(event: String) { remoteAudio()?.rtc?.sampleCall(event) }
     fun needsRemoteWake(link: ReceiverLink) = link.diagnosticRole == "iphone_receiver" && remote(link.id) != null
@@ -787,6 +788,10 @@ internal class Peripheral(
     fun supportsCallControls(id: String) = remote(id) != null || readyPeer(id)?.callControls == true
 
     /** A preflight may recycle one idle BLE link, never a remote connection or queued control write. */
+    fun stalledAudioLink(link: ReceiverLink) = readyPeer(link.id)?.let {
+        it.link === link && it.audioSubscribed && it.mtu <= 23 && !it.cocReady
+    } == true
+
     fun retryIdleAudioLink(link: ReceiverLink): Boolean {
         val peer = readyPeer(link.id) ?: return false
         if (peer.link !== link || audioActive || remote(link.id) != null || peer.audioAvailable || peer.cocReady ||

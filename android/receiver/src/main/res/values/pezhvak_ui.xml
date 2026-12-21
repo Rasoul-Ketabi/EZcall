@@ -1,4 +1,9 @@
 <resources>
+    <string name="ez_health_mic">Microphone</string>
+    <string name="ez_health_blocked">Traffic blocked</string>
+    <string name="ez_health_retry">Retry VPN</string>
+    <string name="ez_health_repair">Restoring VPN…</string>
+    <string name="ez_health_blocked_detail">Traffic blocked until VPN reconnects or you stop sharing.</string>
     <string name="r_pezhvak">Pezhvak · Check and fix</string>
     <string name="r_pezhvak_hint">Check the connection, call audio and permissions on both phones.</string>
     <string name="r_pezhvak_accept">Start microphone test</string>

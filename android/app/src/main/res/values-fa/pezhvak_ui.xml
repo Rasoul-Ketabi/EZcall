@@ -1,4 +1,5 @@
 <resources>
+    <string name="ez_health_paused">متوقف</string>
     <string name="s_pezhvak_gap">انتقال بسته‌های صدا متوقف شد</string>
     <string name="s_pezhvak_unconfirmed">تست میکروفون شروع نشد</string>
     <string name="s_pezhvak_silent">گفتار واضحی از میکروفون نرسید</string>

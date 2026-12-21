@@ -17,6 +17,7 @@ internal interface VpnGatewayLib : Library {
     fun OpenGateway(handle: Long, local: String, peer: String, dns: String, blocked: String,
                     ipv6: Int, result: ByteArray, length: Int): Int
     fun GatewayAlive(id: Int): Int
+    fun GatewayConnected(id: Int): Int
     fun CloseGateway(id: Int)
 }
 
@@ -26,6 +27,7 @@ internal class VpnGateway private constructor(private val id: Int, val local: In
         routes == VpnRoutes.read(properties) && lib.GatewayAlive(id) == 1
 
     fun close() { lib.CloseGateway(id) }
+    fun connected() = lib.GatewayConnected(id) == 1
 
     companion object {
         private val lib by lazy { Native.load("ezvpn", VpnGatewayLib::class.java) }

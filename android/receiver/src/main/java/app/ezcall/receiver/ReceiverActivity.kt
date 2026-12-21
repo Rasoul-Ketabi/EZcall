@@ -84,6 +84,7 @@ import com.google.android.material.color.MaterialColors
 import app.ezcall.android.ModalSheetBuilder
 import app.ezcall.android.ConnectionCheck
 import app.ezcall.android.Pezhvak
+import app.ezcall.android.PezhvakPanel
 import app.ezcall.android.LinkIssue
 import app.ezcall.android.XiaomiBackground
 import app.ezcall.android.ModalSheetDialog
@@ -167,6 +168,8 @@ open class ReceiverActivity : AppCompatActivity() {
     private lateinit var routeSetting: SettingRow
     private lateinit var testSetting: SettingRow
     private lateinit var pezhvakSetting: SettingRow
+    private lateinit var healthPanel: PezhvakPanel
+    private lateinit var healthTitle: TextView
     private var recheckDoctor = false
     private var doctorAfterNearby = false
     private var backgroundSetting: SettingRow? = null
@@ -1973,7 +1976,12 @@ open class ReceiverActivity : AppCompatActivity() {
                         val endpoint = state.vpnEndpoint
                         if (state.tunnel != TunnelState.OFF) {
                             ModalSheetBuilder(this@ReceiverActivity).setTitle(R.string.vpn_title)
-                                .setMessage(R.string.vpn_disconnect)
+                                .setMessage(if (state.tunnel == TunnelState.BLOCKED) R.string.ez_health_blocked_detail
+                                    else R.string.vpn_disconnect)
+                                .apply {
+                                    if (ReceiverService.current?.canRepairVpn() == true && !state.repairingVpn)
+                                        setNeutralButton(R.string.ez_health_retry) { _, _ -> ReceiverService.current?.retryBlockedVpn() }
+                                }
                                 .setPositiveButton(R.string.vpn_stop) { _, _ ->
                                     ReceiverService.current?.stopVpnShare() ?: ReceiverVpn.stop(this@ReceiverActivity)
                                 }.setNegativeButton(R.string.ez_cancel, null).show()
@@ -2034,6 +2042,14 @@ open class ReceiverActivity : AppCompatActivity() {
             }, fullWidth(top = 6, bottom = 18))
             addView(settingsHeading(R.string.ez_section_troubleshooting), fullWidth())
             addView(settingsGroup {
+                healthTitle = heading(getString(R.string.ez_health_title), R.style.TextAppearance_ezcall_TitleMedium)
+                    .apply { setPaddingRelative(dp(16), dp(16), dp(16), dp(4)) }
+                addView(healthTitle, fullWidth())
+                healthPanel = PezhvakPanel(this@ReceiverActivity).configure(listOf(R.string.ez_health_link, R.string.ez_health_control,
+                    R.string.ez_health_audio, R.string.ez_health_mic, R.string.ez_health_alerts, R.string.ez_health_vpn),
+                    R.style.TextAppearance_ezcall_BodyMedium, color(MaterialR.attr.colorOnSurface))
+                    .apply { setPaddingRelative(dp(16), dp(4), dp(16), dp(4)) }
+                addView(healthPanel, fullWidth())
                 testSetting = SettingRow(R.drawable.receiver_check, getString(R.string.r_test)) { testConnection() }
                 pezhvakSetting = SettingRow(R.drawable.receiver_mic, getString(R.string.r_pezhvak)) {
                     if (!microphoneAllowed() && Pezhvak.MIC in state.pezhvak) {
@@ -2222,6 +2238,9 @@ open class ReceiverActivity : AppCompatActivity() {
         syncSetting.isVisible = paired
         testSetting.isEnabled = !ConnectionCheck.running && !state.syncing
         pezhvakSetting.isVisible = paired
+        healthPanel.isVisible = paired
+        healthTitle.isVisible = paired
+        if (paired) updateHealth()
         pezhvakSetting.isEnabled = !ConnectionCheck.running && state.pezhvak.firstOrNull()?.running != true
         pezhvakSetting.updateDetail(when {
             state.pezhvak.isEmpty() -> getString(R.string.r_pezhvak_hint)
@@ -2267,6 +2286,7 @@ open class ReceiverActivity : AppCompatActivity() {
         vpnSetting.updateDetail(state.vpnEndpoint ?: getString(when {
             state.tunnel == TunnelState.ONLINE -> R.string.vpn_connected
             state.tunnel == TunnelState.STARTING -> R.string.vpn_starting
+            state.repairingVpn -> R.string.ez_health_repair
             state.tunnel == TunnelState.BLOCKED -> R.string.vpn_blocked
             state.vpnTunnel && !state.vpnAllowed -> R.string.vpn_waiting
             !state.vpnAllowed -> R.string.vpn_enable
@@ -2309,6 +2329,41 @@ open class ReceiverActivity : AppCompatActivity() {
             permissionStatus(enabled && callChannel?.importance != NotificationManager.IMPORTANCE_NONE))
         if (Build.VERSION.SDK_INT >= 34) lockScreenSetting?.updateDetail(permissionStatus(alerts.canUseFullScreenIntent()))
         microphoneSetting.updateDetail(permissionStatus(microphoneAllowed()))
+    }
+
+    private fun updateHealth() = with(healthPanel) {
+        show(R.string.ez_health_link, when {
+            state.connected && ReceiverService.current?.internetConnected == true -> R.string.ez_health_internet
+            state.connected -> R.string.ez_health_bluetooth
+            state.inCall != null || state.pezhvak.firstOrNull() == Pezhvak.CONNECTING -> R.string.ez_health_recovering
+            else -> R.string.ez_health_offline
+        })
+        show(R.string.ez_health_control, when {
+            !state.connected -> R.string.ez_health_unknown
+            state.canControl -> R.string.ez_health_on
+            else -> R.string.ez_health_needs
+        })
+        show(R.string.ez_health_audio, when {
+            state.microphoneLive -> R.string.ez_health_live
+            !state.connected -> R.string.ez_health_unknown
+            state.audioMode == "none" -> R.string.ez_health_setup
+            state.audioPath == false -> R.string.ez_health_path
+            state.audioMode == "two_way" -> R.string.ez_health_two_way
+            else -> R.string.ez_health_listening
+        })
+        show(R.string.ez_health_mic, if (microphoneAllowed()) R.string.ez_health_on else R.string.ez_health_needs)
+        show(R.string.ez_health_alerts, if (Pezhvak.notifications(this@ReceiverActivity)) R.string.ez_health_on else R.string.ez_health_inactive)
+        show(R.string.ez_health_vpn, when {
+            state.tunnel == TunnelState.ONLINE -> R.string.ez_health_connected
+            state.tunnel == TunnelState.STARTING -> R.string.ez_health_starting
+            state.repairingVpn -> R.string.ez_health_repair
+            state.tunnel == TunnelState.BLOCKED -> R.string.ez_health_blocked
+            !state.connected -> R.string.ez_health_unknown
+            state.vpnEndpoint != null -> R.string.ez_health_proxy
+            state.vpnAllowed -> R.string.ez_health_ready
+            state.vpnTunnel -> R.string.ez_health_vpn_wait
+            else -> R.string.ez_health_inactive
+        })
     }
 
     private fun permissionStatus(allowed: Boolean) = getString(if (allowed) R.string.r_permission_on else R.string.r_permission_off)

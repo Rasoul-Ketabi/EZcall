@@ -24,7 +24,7 @@ type offer struct {
 	Token []byte `json:"token"`
 }
 
-func listen(ctx context.Context, local, peer netip.Addr, p policy, dial dialFunc, done func()) ([]byte, error) {
+func listen(ctx context.Context, local, peer netip.Addr, p policy, dial dialFunc, connected, done func()) ([]byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -79,6 +79,7 @@ func listen(ctx context.Context, local, peer netip.Addr, p policy, dial dialFunc
 			defer halt()
 			defer raw.Close()
 			if _, err := c.Write([]byte{1}); err == nil {
+				connected()
 				servePackets(ctx, c, p, dial)
 			}
 			return

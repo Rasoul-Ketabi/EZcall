@@ -1,4 +1,28 @@
 <resources>
+    <string name="ez_health_title">پژواک · وضعیت سلامت</string>
+    <string name="ez_health_link">اتصال</string>
+    <string name="ez_health_control">کنترل تماس</string>
+    <string name="ez_health_audio">صدای تماس</string>
+    <string name="ez_health_alerts">اعلان‌ها</string>
+    <string name="ez_health_vpn">اشتراک VPN</string>
+    <string name="ez_health_connected">متصل</string>
+    <string name="ez_health_offline">قطع</string>
+    <string name="ez_health_recovering">در حال اتصال دوباره…</string>
+    <string name="ez_health_ready">آماده</string>
+    <string name="ez_health_inactive">خاموش</string>
+    <string name="ez_health_unknown">در انتظار وضعیت</string>
+    <string name="ez_health_on">فعال</string>
+    <string name="ez_health_needs">نیاز به بررسی</string>
+    <string name="ez_health_listening">فقط شنیدن</string>
+    <string name="ez_health_two_way">دوطرفه</string>
+    <string name="ez_health_live">در حال استفاده</string>
+    <string name="ez_health_proxy">پروکسی آماده است</string>
+    <string name="ez_health_vpn_wait">در انتظار VPN فرستنده</string>
+    <string name="ez_health_path">مسیر صدا آماده نیست</string>
+    <string name="ez_health_starting">در حال اتصال…</string>
+    <string name="ez_health_setup">نیاز به تنظیم</string>
+    <string name="ez_health_internet">از طریق اینترنت</string>
+    <string name="ez_health_bluetooth">از طریق بلوتوث</string>
     <string-array name="ez_pezhvak_states">
         <item>در حال بررسی هر دو گوشی…</item>
         <item>در حال بازیابی ارتباط و بررسی دوباره…</item>

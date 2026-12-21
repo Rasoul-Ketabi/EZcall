@@ -106,6 +106,9 @@ class MainActivity : AppCompatActivity() {
     private val rootGranted get() = SenderTasks.audioSetupRun?.rootGranted == true
     private val audioSetupFromGuide get() = audioSetupParent == Detail.GUIDE
     private var connectionPanel: LinearLayout? = null
+    private var linkHealth: LinearLayout? = null
+    private var healthRows: PezhvakPanel? = null
+    private var linkResult: Pair<String?, List<Pezhvak>>? = null
     private var sharingPanel: LinearLayout? = null
     private var guideTestPanel: LinearLayout? = null
     private var guideAudioStatus: MaterialTextView? = null
@@ -451,6 +454,8 @@ class MainActivity : AppCompatActivity() {
     private fun renderPage() {
         pendingForgetReceiver = null
         connectionPanel = null
+        linkHealth = null
+        healthRows = null
         sharingPanel = null
         guideTestPanel = null
         guideAudioStatus = null
@@ -673,6 +678,7 @@ class MainActivity : AppCompatActivity() {
         renderSettingsStatus()
         renderAudio()
         if (changed) renderLink(state)
+        else updateLinkHealth(state)
     }
 
 
@@ -723,6 +729,8 @@ class MainActivity : AppCompatActivity() {
         }
         showPairingWindow(state.qr != null && connectionPanel != null)
         val panel = connectionPanel ?: return
+        linkHealth = null
+        healthRows = null
         val inGuide = detail == Detail.GUIDE
         val paired = PairedReceivers.exists(this)
         val qr = state.qr
@@ -818,6 +826,13 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             if (paired || state.running) renderReceivers(panel, state)
+            if (paired) {
+                val health = stack().apply { setPaddingRelative(dp(16), dp(16), dp(16), dp(16)) }
+                linkHealth = health
+                linkResult = null
+                updateLinkHealth(state)
+                panel.addView(surfaceCard(health), space(top = 12))
+            }
             val guideLabel = if (step != null) R.string.s_ui_resume_guide else R.string.s_guide
             panel.addView(textButton(getString(guideLabel), ::openGuide), space(top = 16))
         }
@@ -1824,6 +1839,39 @@ class MainActivity : AppCompatActivity() {
         ModalSheetBuilder(this).setTitle(R.string.s_calibration_choose_receiver)
             .setItems(names.toTypedArray()) { _, index -> check(devices[index]) }
             .setNegativeButton(R.string.ez_cancel, null).show()
+    }
+
+    private fun updateLinkHealth(state: RelayState) {
+        val panel = linkHealth ?: return
+        val result = RelayState.pezhvakReceiver to RelayState.pezhvak
+        if (linkResult != result) {
+            linkResult = result
+            panel.removeAllViews()
+            panel.addView(sectionTitle(getString(R.string.ez_health_title), R.style.TextAppearance_ezcall_TitleMedium))
+            healthRows = PezhvakPanel(this).configure(listOf(R.string.ez_health_link, R.string.ez_health_control,
+                R.string.ez_health_audio, R.string.ez_health_alerts, R.string.ez_health_vpn),
+                R.style.TextAppearance_ezcall_BodyMedium, color(MaterialR.attr.colorOnSurface))
+            panel.addView(healthRows, space(top = 8))
+            addDoctor(panel)
+        }
+        val selected = state.receivers.firstOrNull { it.id == result.first }
+            ?: state.receivers.singleOrNull { it.connected } ?: state.receivers.singleOrNull()
+        val attached = selected?.connected ?: state.connected
+        val control = Feature.CALLS.active(this) && Feature.CONTROL.active(this) &&
+            hasPermission(permission.ANSWER_PHONE_CALLS)
+        with(healthRows ?: return) {
+            show(R.string.ez_health_link, when {
+                selected?.paused == true -> R.string.ez_health_paused
+                attached && selected != null -> RelayService.linkHealth(selected.id)
+                attached -> R.string.ez_health_connected
+                state.reconnectingReceiver -> R.string.ez_health_recovering
+                else -> R.string.ez_health_offline
+            })
+            show(R.string.ez_health_control, if (control) R.string.ez_health_on else R.string.ez_health_needs)
+            show(R.string.ez_health_audio, if (attached) RelayService.audioHealth(selected?.id) else R.string.ez_health_unknown)
+            show(R.string.ez_health_alerts, if (Pezhvak.notifications(this@MainActivity)) R.string.ez_health_on else R.string.ez_health_inactive)
+            show(R.string.ez_health_vpn, RelayState.vpnStatus)
+        }
     }
 
     private fun addDoctor(panel: LinearLayout) {

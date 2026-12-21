@@ -51,7 +51,8 @@ func TestTunnel(t *testing.T) {
 		go func() { defer b.Close(); io.Copy(b, b) }()
 		return a, nil
 	}
-	encoded, err := listen(ctx, loopback, loopback, p, dial, func() { close(finished) })
+	connected := make(chan struct{})
+	encoded, err := listen(ctx, loopback, loopback, p, dial, func() { close(connected) }, func() { close(finished) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,11 +90,21 @@ func TestTunnel(t *testing.T) {
 		c.Close()
 		t.Fatal("wrong client accepted")
 	}
+	select {
+	case <-connected:
+		t.Fatal("unauthenticated session reported as online")
+	default:
+	}
 	c, err := connect(offer.Token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	select {
+	case <-connected:
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing authenticated session notification")
+	}
 	if _, err = c.Write([]byte{0, 0}); err != nil {
 		t.Fatal(err)
 	}

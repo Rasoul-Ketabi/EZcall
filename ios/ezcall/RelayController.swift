@@ -419,6 +419,7 @@ final class RelayController: NSObject, ObservableObject {
         let audio_route_v2: Bool?
         let audio_retry: Bool?
         let pezhvak: Bool?
+        let audio_path: Bool?
         let active_call_id: String?
         let texts: Bool?
         let contacts: Bool?
@@ -765,6 +766,7 @@ final class RelayController: NSObject, ObservableObject {
         submitDial(request.number, sim: request.sim, prefersSystemUI: request.prefersSystemUI, sceneID: request.sceneID)
     }
     @Published private(set) var audioMode = AudioMode.off
+    @Published private(set) var audioPath: Bool?
     @Published private(set) var callAudioActive = false
     @Published private var receivedCallTransport: RelayLiveState.CallTransport?
     private var lastWiFiAudioAt: ContinuousClock.Instant?
@@ -1002,6 +1004,7 @@ final class RelayController: NSObject, ObservableObject {
         guard !checkingPezhvak else { return }
         guard !callTrafficHasPriority, !calls.audioActive else { finishPezhvak(["BUSY"]); return }
         guard !connectionPaused else { finishPezhvak(["PAUSED"]); return }
+        SenderTunnel.shared.recover(resetAttempts: true)
         refreshAlerts()
         microphone = RelayMicrophonePermission.current
         doctorRequest = UUID().uuidString.lowercased()
@@ -1009,6 +1012,7 @@ final class RelayController: NSObject, ObservableObject {
         if status != .connected || !receivedCapabilities {
             pezhvakResult = ["CONNECTING"]
             if !testing { testConnection() }
+            scheduleInternet(urgent: true)
         } else {
             sendPezhvakRequest()
         }
@@ -1065,6 +1069,8 @@ final class RelayController: NSObject, ObservableObject {
     private var supportsAudioRouteV2 = false
     private var queuedAnswer: UUID?
     private var resumeRequested = false
+    private var resumeRetry: Timer?
+    private var resumeAttempts = 0
     private var recoveryDeadline: ContinuousClock.Instant?
     private var recoveryTimer: Timer?
     private var recoveryTask = UIBackgroundTaskIdentifier.invalid
@@ -3376,6 +3382,9 @@ final class RelayController: NSObject, ObservableObject {
 
     private func networkPathChanged(_ kind: Int) {
         if kind != 0 && !pushRevocations.isEmpty { syncPushRoutes() }
+        if (kind == 1 || kind == 5) && lastPath != 1 && lastPath != 5 {
+            SenderTunnel.shared.recover(resetAttempts: true)
+        }
         if lastPath != kind { relayRetryUntil = .distantPast }
         defer { lastPath = kind }
         guard let lastPath, kind != 0, lastPath != kind, shouldConnect, !isPairing,
@@ -3689,7 +3698,7 @@ final class RelayController: NSObject, ObservableObject {
         if !interruptedPongs.isEmpty { retainConnectionTestReport() }
         writes.removeAll()
         writing = false
-        resumeRequested = false
+        resetResumeRequests()
         supportsAudioRedirect = false
         supportsAudioRouteV2 = false
         latestAudioSession = 0
@@ -3764,6 +3773,7 @@ final class RelayController: NSObject, ObservableObject {
             }
         }
         audioMode = .off
+        audioPath = nil
         if ping != nil && testFailure == nil { recordConnectionTest(.roundTrip, issue: .linkLost) }
         if syncing { finishSync("Sync was interrupted. Previous items were kept.") }
     }
@@ -3857,7 +3867,15 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
+    private func resetResumeRequests() {
+        resumeRetry?.invalidate()
+        resumeRetry = nil
+        resumeAttempts = 0
+        resumeRequested = false
+    }
+
     private func finishCallRecovery() {
+        resetResumeRequests()
         recoveryTimer?.invalidate()
         recoveryTimer = nil
         recoveryDeadline = nil
@@ -3885,7 +3903,8 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func requestCallRecovery() {
-        guard !resumeRequested, let recoveryDeadline, let id = recoveryCallID,
+        guard handshake == .authenticated, !resumeRequested, let recoveryDeadline, let id = recoveryCallID,
+              pendingHangUp?.id != id, hangUpConfirmations[id] == nil,
               let call = managedCalls[id] ?? activeCall, UUID(uuidString: call.id) == id,
               call.state == .active || call.state == .dialing || (recoveringPersistentCall && call.state == .held && call.owned),
               sentOutgoingCall.map({ $0.id == id }) ?? true else { return }
@@ -3900,17 +3919,27 @@ final class RelayController: NSObject, ObservableObject {
         }
         resumeRequested = true
         let hasAudio = keepsWiFiAudio ? canKeepWiFiAudio(for: id) : audioCallID == id
-        send(["type": "call_resume", "id": id.uuidString.lowercased(), "audio": hasAudio ? "1" : "0"])
+        guard send(["type": "call_resume", "id": id.uuidString.lowercased(), "audio": hasAudio ? "1" : "0"]) else { return }
+        resumeAttempts += 1
+        guard resumeAttempts < 3 else { return }
+        resumeRetry = after(1.5 * Double(resumeAttempts)) { relay in
+            guard relay.recoveryCallID == id, relay.resumeRequested, relay.callReconnecting else { return }
+            relay.resumeRequested = false
+            relay.requestCallRecovery()
+        }
     }
 
     private func resumeCall(_ result: CallResumed) {
         guard resumeRequested, let recoveryDeadline, recoveryCallID == result.id,
+              pendingHangUp?.id != result.id, hangUpConfirmations[result.id] == nil,
               let call = managedCalls[result.id] ?? activeCall, UUID(uuidString: call.id) == result.id else { return }
         guard (recoveringPersistentCall && supportsPersistentCall) || ContinuousClock.now < recoveryDeadline else {
             expireCallRecovery()
             return
         }
         calls.setReconnecting(result.id, name: name(for: call.address), reconnecting: false)
+        let deferred = incomingAudioOffer.flatMap { UUID(uuidString: $0.id) == result.id ? $0 : nil }
+        incomingAudioOffer = nil
         finishCallRecovery()
         if result.audio && audioCallID == result.id {
             if keepsWiFiAudio && !canKeepWiFiAudio(for: result.id) {
@@ -3921,6 +3950,7 @@ final class RelayController: NSObject, ObservableObject {
         } else {
             stopAudio()
         }
+        if let deferred { startAudio(deferred) }
         logger.info("Active call resumed, audio active=\(self.callAudioActive)")
         if UIApplication.shared.applicationState == .active, needsSync { checkForUpdates() }
     }
@@ -4039,6 +4069,12 @@ final class RelayController: NSObject, ObservableObject {
         } catch {
             dropPeer("Couldn’t start a secure link.")
         }
+    }
+
+    var canRepairVPN: Bool {
+        status == .connected && handshake == .authenticated && !connectionPaused &&
+            !callTrafficHasPriority && !calls.audioActive && senderStatus?.vpn_allowed == true &&
+            senderStatus?.vpn_tunnel == true
     }
 
     func requestVPNShare(tunnelID: String? = nil) {
@@ -4390,6 +4426,7 @@ final class RelayController: NSObject, ObservableObject {
             guard pezhvakSupported, let id = header.id, UUID(uuidString: id) != nil,
                   doctorRequest == nil || doctorRequest == id else { return }
             doctorReply = id
+            if doctorRequest == nil { SenderTunnel.shared.recover(resetAttempts: true) }
             microphone = RelayMicrophonePermission.current
             doctorTimeout?.invalidate()
             doctorTimeout = after(16) { $0.finishPezhvak(["OFFLINE"]) }
@@ -4414,7 +4451,9 @@ final class RelayController: NSObject, ObservableObject {
             feedback = receiverText("Join the sender’s hotspot and try again.")
         case "sender_status":
             if let update = try? decoder.decode(SenderStatus.self, from: payload) {
+                let vpnReturned = senderStatus?.vpn_allowed != true && update.vpn_allowed == true
                 senderStatus = update
+                SenderTunnel.shared.recover(resetAttempts: vpnReturned)
                 if let level = update.batteryPercent {
                     let tier = level <= 10 ? 2 : (level <= 20 ? 1 : 0)
                     if tier > batteryTier {
@@ -4600,6 +4639,7 @@ final class RelayController: NSObject, ObservableObject {
                 send(type: "audio_retry_support", id: UUID().uuidString.lowercased())
             }
             audioMode = AudioMode(rawValue: capabilities.audio) ?? .off
+            audioPath = capabilities.audio_path
             canSendSMS = capabilities.send_sms ?? false
             canDeleteSMS = capabilities.texts == true && capabilities.sms_delete == true
             canDeclineWithSMS = capabilities.call_decline_sms == true
@@ -4696,7 +4736,12 @@ final class RelayController: NSObject, ObservableObject {
             }
         case "audio_start":
             let offer = try decoder.decode(AudioStart.self, from: payload)
-            if !callReconnecting, let id = UUID(uuidString: offer.id), calls.isAnswering(id), !acceptsCallAudio(id) {
+            if callReconnecting, resumeRequested, let id = UUID(uuidString: offer.id), id == recoveryCallID,
+               (offer.audio_session ?? 0) > latestAudioSession {
+                if (offer.audio_session ?? 0) > (incomingAudioOffer?.audio_session ?? 0) {
+                    incomingAudioOffer = offer
+                }
+            } else if !callReconnecting, let id = UUID(uuidString: offer.id), calls.isAnswering(id), !acceptsCallAudio(id) {
                 incomingAudioOffer = offer
             } else {
                 startAudio(offer)
@@ -4792,8 +4837,9 @@ final class RelayController: NSObject, ObservableObject {
                   !outgoingCallIDs.contains(id) || sentOutgoingCall?.id == id,
                   sentOutgoingCall?.id == id || queuedAnswer == id || calls.has(id) else { return }
             if sentOutgoingCall?.id == id, callReconnecting {
+                let wasResuming = resumeRequested
                 finishCallRecovery()
-                if resumeRequested, activeCall.flatMap({ UUID(uuidString: $0.id) }) == id {
+                if wasResuming, activeCall.flatMap({ UUID(uuidString: $0.id) }) == id {
                     // Android may have gone off-hook while BLE was down. End still works by SIM call UUID.
                     calls.setReconnecting(id, name: name(for: phoneCall?.address ?? ""), reconnecting: false)
                     stopAudio()
@@ -5018,7 +5064,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     private func applyIncomingAudioOffer(for call: RelayCall) {
-        guard let offer = incomingAudioOffer, offer.id == call.id, call.state != .ringing else { return }
+        guard !callReconnecting, let offer = incomingAudioOffer, offer.id == call.id, call.state != .ringing else { return }
         incomingAudioOffer = nil
         if call.state == .active { startAudio(offer) }
     }
@@ -6060,6 +6106,7 @@ final class RelayController: NSObject, ObservableObject {
 
     private func resumeSyncAfterCall() {
         guard !callTrafficHasPriority else { return }
+        SenderTunnel.shared.recover()
         armSyncDeadline()
         flushSMSRead()
         if needsSync, UIApplication.shared.applicationState == .active { checkForUpdates() }

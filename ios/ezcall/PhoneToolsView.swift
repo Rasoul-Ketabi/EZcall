@@ -177,7 +177,7 @@ struct PhoneToolsView: View {
         .onChange(of: relay.senderStatus?.wifiEnabled) { value in
             if value != true { wifiNetworks = nil }
         }
-        .task { await tunnel.refresh() }
+        .task { await tunnel.refresh(relay: relay) }
         .alert(receiverText("Use Sender VPN?"), isPresented: $confirmTunnel) {
             Button(receiverText("Connect")) { Task { await tunnel.connect(relay: relay) } }
             Button("Cancel", role: .cancel) {}
@@ -311,7 +311,12 @@ struct PhoneToolsView: View {
         Section {
             if tunnel.active {
                 if tunnel.status == .reasserting {
-                    Label(receiverText("Tunnel lost. Stop VPN to restore normal internet."), systemImage: "exclamationmark.triangle")
+                    Label(senderHealthText("Traffic blocked until VPN reconnects or you stop sharing."), systemImage: "exclamationmark.triangle")
+                    if tunnel.recovering { ProgressView(senderHealthText("Restoring VPN…")) }
+                    else {
+                        Button(senderHealthText("Retry VPN")) { tunnel.recover(resetAttempts: true) }
+                            .disabled(!relay.canRepairVPN)
+                    }
                 } else if tunnel.status == .connected {
                     Label(receiverText("Connected to Sender VPN"), systemImage: "lock.shield")
                 } else {

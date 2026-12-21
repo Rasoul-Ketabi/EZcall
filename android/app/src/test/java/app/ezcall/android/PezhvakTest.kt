@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PezhvakTest {
+    @Test fun resumeReceiptIsScopedToLiveLinkCallAndWindow() {
+        val first = ReceiverLink("sender")
+        first.acknowledgedResume("a", false, 1000)
+        assertEquals(false, first.resumeReply("a", 5500))
+        assertNull(first.resumeReply("b", 5500))
+        assertNull(ReceiverLink("sender").resumeReply("a", 5500))
+        assertNull(first.resumeReply("a", 13_001))
+        first.acknowledgedResume("b", true, 14_000)
+        assertEquals(true, first.resumeReply("b", 14_500))
+    }
+
     private val speech = ByteArray(AudioBridge.FRAME_BYTES) { if (it % 2 == 0) 0 else 3 }
     private val silence = ByteArray(AudioBridge.FRAME_BYTES)
 

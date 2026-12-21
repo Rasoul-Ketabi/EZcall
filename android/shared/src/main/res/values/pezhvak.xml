@@ -1,4 +1,28 @@
 <resources>
+    <string name="ez_health_title">Pezhvak · Health</string>
+    <string name="ez_health_link">Connection</string>
+    <string name="ez_health_control">Call control</string>
+    <string name="ez_health_audio">Call audio</string>
+    <string name="ez_health_alerts">Notifications</string>
+    <string name="ez_health_vpn">Shared VPN</string>
+    <string name="ez_health_connected">Connected</string>
+    <string name="ez_health_offline">Disconnected</string>
+    <string name="ez_health_recovering">Reconnecting…</string>
+    <string name="ez_health_ready">Ready</string>
+    <string name="ez_health_inactive">Off</string>
+    <string name="ez_health_unknown">Awaiting status</string>
+    <string name="ez_health_on">Enabled</string>
+    <string name="ez_health_needs">Needs attention</string>
+    <string name="ez_health_listening">Listen only</string>
+    <string name="ez_health_two_way">Two-way</string>
+    <string name="ez_health_live">In use</string>
+    <string name="ez_health_proxy">Proxy available</string>
+    <string name="ez_health_vpn_wait">Waiting for Sender VPN</string>
+    <string name="ez_health_path">Audio path unavailable</string>
+    <string name="ez_health_starting">Connecting…</string>
+    <string name="ez_health_setup">Setup required</string>
+    <string name="ez_health_internet">Via internet</string>
+    <string name="ez_health_bluetooth">Via Bluetooth</string>
     <string-array name="ez_pezhvak_states">
         <item>Checking both phones…</item>
         <item>Restoring the connection and checking again…</item>

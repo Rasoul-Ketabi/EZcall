@@ -78,6 +78,12 @@ internal data class RelayState(
         var audio: CallAudio.Status? = null
             private set
         var automaticSetupIssue: AudioSetupDiagnostics.ShizukuIssue? = null
+        var vpnStatus = R.string.ez_health_inactive
+            set(value) {
+                if (field == value) return
+                field = value
+                listener?.invoke(current)
+            }
         val calibration = CallAudioCalibration()
         var pezhvak: List<Pezhvak> = emptyList()
             private set
@@ -941,6 +947,8 @@ internal class RelayService : Service() {
                 onReady = ::authenticated,
                 onAudioAvailabilityChanged = {
                     sendCapabilities(it.id)
+                    checkIdleAudio(it)
+                    RelayState.listener?.invoke(RelayState.current)
                     val retry = audioRetry
                     val action = retry?.whenMediaReady(owner.owns(retry.callId, it.id))
                     if (action != null) {
@@ -1006,7 +1014,21 @@ internal class RelayService : Service() {
                     (address == null || java.net.NetworkInterface.getByInetAddress(address) != null) &&
                     vpnGateway?.active(vpnManager.getLinkProperties(network)) != false
             }.getOrDefault(false)
-            if (!valid) stopVpnSharing() else handler.postDelayed(this, 2000)
+            if (!valid) stopVpnSharing() else {
+                updateVpnStatus()
+                handler.postDelayed(this, 2000)
+            }
+        }
+    }
+
+    private fun updateVpnStatus() {
+        RelayState.vpnStatus = when {
+            stopped || pairings.vpnReceiver == null -> R.string.ez_health_inactive
+            vpnGateway?.connected() == true -> R.string.ez_health_connected
+            vpnShare != null -> R.string.ez_health_proxy
+            vpnPeer != null -> R.string.ez_health_starting
+            readyVpn() == null -> R.string.ez_health_vpn_wait
+            else -> R.string.ez_health_ready
         }
     }
 
@@ -1342,6 +1364,7 @@ internal class RelayService : Service() {
             startVisible(connected = true)
             sendEndReceipt(link.id)
             sendCapabilities(link.id)
+            checkIdleAudio(link)
             val resumingOwnedCall = recoveringCall?.let { owner.owns(it.id, link.id) } == true
             if (!resumingOwnedCall) publishSenderStatus(link.id)
             radioCommand?.takeIf { it.acceptsAcknowledgement(link, it.id) }?.let {
@@ -1361,7 +1384,31 @@ internal class RelayService : Service() {
         return true
     }
 
+    // A control-only connection can remain at the default ATT MTU. Give normal
+    // negotiation time, then allow one idle reconnect per pairing per service run.
+    private val checkedAudio = mutableSetOf<ReceiverLink>()
+    private val resetAudioLinks = mutableSetOf<String>()
+
+    private fun checkIdleAudio(link: ReceiverLink) {
+        if (link.id in resetAudioLinks || !checkedAudio.add(link)) return
+        handler.postDelayed({
+            checkedAudio.remove(link)
+            val channel = transport ?: return@postDelayed
+            if (stopped || !channel.isCurrent(link) || !channel.stalledAudioLink(link) ||
+                link.id in resetAudioLinks || !supportsPstnCallAudio() || !CallAudio.Setup.enabled(this) ||
+                UplinkHealth.mediaPreference(this, link.id) != CallMediaPreference.HYBRID ||
+                call != null || audioCall != null || owner.claim != null || recoveringCall != null ||
+                doctor != null || calibration.running || calibration.phase == CallAudioCalibration.Phase.WAITING ||
+                SenderTasks.audioSetup.running || radioCommand != null || vpnPeer === link ||
+                link in pendingForget || link in snapshots || link in wifiPreparations ||
+                !controlAllowed(permission.ANSWER_PHONE_CALLS) ||
+                runCatching { getSystemService(TelecomManager::class.java).isInCall }.getOrDefault(true)) return@postDelayed
+            if (channel.retryIdleAudioLink(link)) resetAudioLinks.add(link.id)
+        }, 12_000)
+    }
+
     private fun publishLinks(detail: String? = null) {
+        updateVpnStatus()
         transport?.setPairingVisible(enrollment != null)
         val connected = transport?.links().orEmpty().map { it.id }.toSet()
         val receivers = runCatching { pairings.records() }.getOrDefault(emptyList()).map {
@@ -1561,6 +1608,7 @@ internal class RelayService : Service() {
             .put("pezhvak", true)
             .put("active_call_id", call?.takeUnless { it.id == handsetAudioCall || it.state == "ended" }?.id.orEmpty())
             .put("audio", advertisedAudioMode(receiver).wire)
+            .put("audio_path", transport?.audioReady(receiver, UplinkHealth.mediaPreference(this, receiver)) == true)
             .put("texts", texts || liveSmsAllowed())
             .put("incremental_sync", true)
             .put("sms_status", true)
@@ -1590,6 +1638,7 @@ internal class RelayService : Service() {
     private fun liveSmsAllowed() = Feature.SMS.optedIn(this) && hasPermission(permission.RECEIVE_SMS)
 
     private fun publishSenderStatus(receiver: String? = null) {
+        updateVpnStatus()
         if (!RelayState.current.connected || stopped) return
         val allowed = SenderNetworkControl.allowed(this)
         val battery = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -2169,7 +2218,7 @@ internal class RelayService : Service() {
                 if (held) {
                     if (transport?.sendTo(receiver, PhoneData.packet("call_resumed", callId).put("audio", false)) == true &&
                         recoveringCall?.id == callId) recoveringCall = null
-                } else if (owner.owns(callId, receiver)) resumeCall(callId, receiver, message.optString("audio") == "1")
+                } else if (owner.owns(callId, receiver)) resumeCall(callId, link, message.optString("audio") == "1")
                 else sendCallError(callId, "This call is unavailable on this device.", receiver)
             }
             "audio_ready", "audio_paused" -> {
@@ -2385,12 +2434,19 @@ internal class RelayService : Service() {
         sendEndReceipt(receiver, id)
     }
 
-    private fun resumeCall(id: String, receiver: String, wantsAudio: Boolean) {
+    private fun resumeCall(id: String, link: ReceiverLink, wantsAudio: Boolean) {
+        val receiver = link.id
         val recovery = recoveringCall
         val tracked = call?.takeIf { it.id == id && it.id == relayedCall && it.canRecoverCallLink }
         val relayed = tracked != null &&
             Feature.CALLS.active(this) && Feature.CONTROL.active(this)
-        if (recovery == null && relayed) return
+        if (recovery == null && relayed) {
+            link.resumeReply(id, SystemClock.elapsedRealtime())?.let { retained ->
+                transport?.sendTo(receiver, PhoneData.packet("call_resumed", id).put("audio",
+                    retained && wantsAudio && audioCall == id && audioPublished && !stoppingAudio))
+            }
+            return
+        }
         if (recovery?.accepts(id, SystemClock.elapsedRealtime()) != true || !relayed) {
             sendCallError(id, "The call is no longer available on the receiving phone.")
             return
@@ -2402,6 +2458,7 @@ internal class RelayService : Service() {
             tracked?.state == "active" && audioCall == id && audioPublished &&
             !audioRouteV2 && !channel.supportsAudioRouteV2())
         if (!channel.sendTo(receiver, PhoneData.packet("call_resumed", id).put("audio", audio))) return
+        link.acknowledgedResume(id, audio, SystemClock.elapsedRealtime())
         recoveringCall = null
         Log.i("EzcallRelay", "Bluetooth call recovered; retained audio=$audio")
         if (retainedWifi) {
@@ -4459,6 +4516,7 @@ internal class RelayService : Service() {
         unlisten()
         doctor = null
         RelayState.reportPezhvak(null, emptyList())
+        RelayState.vpnStatus = R.string.ez_health_inactive
         handler.removeCallbacksAndMessages(null)
         worker.shutdownNow()
         liveWorker.shutdownNow()
@@ -4475,6 +4533,26 @@ internal class RelayService : Service() {
         const val ACTION_ADD_RECEIVER = "app.ezcall.android.ADD_RECEIVER"
         const val NOTIFICATION_CHANNEL = "relay"
         @Volatile private var instance: RelayService? = null
+
+        fun linkHealth(receiver: String) = if (instance?.transport?.internetConnected(receiver) == true)
+            R.string.ez_health_internet else R.string.ez_health_bluetooth
+
+        fun audioHealth(receiver: String?): Int {
+            val service = instance ?: return R.string.ez_health_unknown
+            if (receiver != null) {
+                if (service.recoveringCall?.let { service.owner.owns(it.id, receiver) } == true)
+                    return R.string.ez_health_recovering
+                if (service.audioCommitted && service.audioCall?.let { service.owner.owns(it, receiver) } == true)
+                    return R.string.ez_health_live
+                if (service.transport?.audioReady(receiver, UplinkHealth.mediaPreference(service, receiver)) == false)
+                    return R.string.ez_health_path
+            }
+            return when (receiver?.let(service::advertisedAudioMode) ?: RelayState.audio) {
+                CallAudio.Status.TWO_WAY -> R.string.ez_health_two_way
+                CallAudio.Status.LISTEN -> R.string.ez_health_listening
+                else -> R.string.ez_health_setup
+            }
+        }
 
         fun vpnPermissionChanged() {
             val service = instance ?: return
