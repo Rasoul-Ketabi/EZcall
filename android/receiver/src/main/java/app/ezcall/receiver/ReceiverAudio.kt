@@ -237,7 +237,7 @@ internal class ReceiverAudio(
                 val head = sink.playbackHeadPosition.toLong() and 0xFFFF_FFFFL
                 val now = SystemClock.elapsedRealtime()
                 if (BuildConfig.HANOFER_TEST && now >= nextReport) {
-                    Log.i("EzcallReceiver", "Playback: device=${sink.routedDevice?.type} decoded=$decoded empty=$empty head=$head peakRms=${peakRms.toInt()} underruns=${sink.underrunCount}")
+                    Log.i("EzcallReceiver", "Playback: device=${sink.routedDevice?.type} decoded=${counters.decoded} empty=${counters.empty} head=$head peakRms=${peakRms.toInt()} underruns=${sink.underrunCount}")
                     nextReport = now + 3000
                     peakRms = 0.0
                 }
