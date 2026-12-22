@@ -928,6 +928,9 @@ final class RelayController: NSObject, ObservableObject {
     private var unsavedSMSPages = 0
     private var refreshingInBackground = false
     private var initialized = false
+    @Published private(set) var vaultLoading = true
+    private var vaultRestoreInProgress = false
+    private var vaultLoadTask: Task<Void, Never>?
     private var vaultRead = false
     private lazy var calls = CallBridge()
     private var voipRegistry: PKPushRegistry?
@@ -1552,7 +1555,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func refreshPasscodes() {
-        guard #available(iOS 18.0, *) else { return }
+        guard #available(iOS 18.0, *), vaultRead else { return }
         passcodeRefresh?.cancel()
         if !isPaired || sharing?.texts == false { try? RelayPasscodeStore.write([]) }
         passcodeRefresh = Task { @MainActor [weak self] in
@@ -2011,7 +2014,7 @@ final class RelayController: NSObject, ObservableObject {
     }
 
     func refreshInBackground() async {
-        start()
+        await waitUntilVaultReady()
         refreshAlerts()
         await removeExpiredSMSCodeNotifications()
         guard isPaired, lastSyncedAt != nil else { return }
@@ -3337,30 +3340,95 @@ final class RelayController: NSObject, ObservableObject {
         contactIndex.contact(for: address)
     }
 
+    private struct VaultLoadResult: Sendable {
+        let pairing: PairingRecord?
+        let inboxKey: Data?
+        let data: RelayData
+        let generation: UUID?
+        let pendingSMS: PendingSMSRequest?
+        let contacts: RelayContactIndex
+    }
+
     private func restoreVault() {
+        guard !vaultRestoreInProgress else { return }
+        vaultRestoreInProgress = true
+        vaultLoading = true
         let unlocked = UIApplication.shared.isProtectedDataAvailable
+        let record: PairingRecord?
+        let storedKey: Data?
         do {
-            let record = try LocalVault.loadPairing(canInitialize: unlocked)
-            var storedInboxKey = try LocalVault.inboxKey()
-            let key = storedInboxKey ?? record?.cacheKey
-            var restored = try LocalVault.loadData(using: key)
+            record = try LocalVault.loadPairing(canInitialize: unlocked)
+            storedKey = try LocalVault.inboxKey()
+        } catch {
+            vaultRestoreInProgress = false
+            vaultLoading = false
+            LocalVault.currentGeneration = nil
+            status = .unavailable
+            feedback = unlocked ? "Couldn’t open the saved inbox. Your data was kept."
+                : "Unlock this iPhone to read the saved link."
+            return
+        }
+        let key = storedKey ?? record?.cacheKey
+        let worker = Task.detached(priority: .userInitiated) { () throws -> VaultLoadResult in
+            let snapshot = try LocalVault.loadSnapshot(using: key)
+            var restored = snapshot.data
+            var loadedGeneration = snapshot.generation
+            var inboxKey = storedKey
             if let archive = try LocalVault.loadArchive() {
                 let archiveKey = key ?? SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
                 restored.keepHistory(from: archive)
                 try LocalVault.keepInboxKey(archiveKey)
-                try LocalVault.saveData(restored, using: archiveKey)
-                storedInboxKey = archiveKey
+                let generation = UUID()
+                try LocalVault.writeRestoredSnapshot(restored, using: archiveKey, generation: generation)
+                loadedGeneration = generation
+                inboxKey = archiveKey
                 try LocalVault.removeArchive()
             }
-            inboxKey = storedInboxKey
-            pairing = record
-            if record != nil { registerForVoIPPushes() }
-            data = restored
-            if record != nil {
+            let pending = record.flatMap { LocalVault.pendingSMS(using: $0.cacheKey) }
+            return VaultLoadResult(pairing: record, inboxKey: inboxKey, data: restored,
+                                   generation: loadedGeneration, pendingSMS: pending,
+                                   contacts: RelayContactIndex(restored))
+        }
+        vaultLoadTask = Task { [weak self] in
+            let result: Result<VaultLoadResult, Error>
+            do { result = .success(try await worker.value) }
+            catch { result = .failure(error) }
+            guard let self else { return }
+            self.vaultRestoreInProgress = false
+            self.applyRestoredVault(result, unlocked: unlocked)
+            self.vaultLoadTask = nil
+            self.vaultLoading = false
+        }
+    }
+
+    /// Waits for the cold-start vault restore so callers that can suspend never act on a half-open inbox.
+    func waitUntilVaultReady() async {
+        start()
+        while !vaultRead {
+            guard let task = vaultLoadTask else { return }
+            await task.value
+            if vaultRead || !vaultRestoreInProgress { return }
+        }
+    }
+
+    private func applyRestoredVault(_ result: Result<VaultLoadResult, Error>, unlocked: Bool) {
+        switch result {
+        case .failure:
+            LocalVault.currentGeneration = nil
+            status = .unavailable
+            feedback = unlocked ? "Couldn’t open the saved inbox. Your data was kept."
+                : "Unlock this iPhone to read the saved link."
+        case .success(let loaded):
+            LocalVault.currentGeneration = loaded.generation
+            inboxKey = loaded.inboxKey
+            pairing = loaded.pairing
+            if loaded.pairing != nil { registerForVoIPPushes() }
+            data = loaded.data
+            if loaded.pairing != nil {
                 lastSyncedAt = UserDefaults.standard.object(forKey: lastSyncPreference) as? Date
             }
             if status == .unavailable { feedback = nil }
-            if let record, let pending = LocalVault.pendingSMS(using: record.cacheKey) {
+            if let pending = loaded.pendingSMS {
                 smsRequest = pending.id
                 if let reaction = pending.reaction {
                     outgoingSMS = OutgoingSMS(id: pending.id, address: reaction.address, body: reaction.body,
@@ -3371,10 +3439,12 @@ final class RelayController: NSObject, ObservableObject {
                 sendingSMS = true
             }
             vaultRead = true
-            isPaired = record != nil
+            isPaired = loaded.pairing != nil
             updateNotificationBadge()
-            indexContacts()
-            guard record != nil else { return }
+            indexContacts(loaded.contacts)
+            finishSMSNotificationCodeCopy()
+            refreshPasscodes()
+            guard loaded.pairing != nil else { return }
             let endedCalls = data.endCalls()
             let reconciledSMS = data.reconcileSentSMS()
             let needsCallBaseline = data.callsViewedAt == nil
@@ -3388,10 +3458,6 @@ final class RelayController: NSObject, ObservableObject {
             }) {
                 trackLiveStatus(activity)
             }
-        } catch {
-            status = .unavailable
-            feedback = unlocked ? "Couldn’t open the saved inbox. Your data was kept."
-                : "Unlock this iPhone to read the saved link."
         }
     }
 
@@ -4264,6 +4330,7 @@ final class RelayController: NSObject, ObservableObject {
     private func prepareSenderControl(waitingForStatus: () -> Bool) async throws {
         start()
         protectedDataBecameAvailable()
+        await waitUntilVaultReady()
         guard isPaired, let pairingID = widgetPairingID else {
             throw SenderControlError(localizedStringResource: "Link your Android to EasyCall first.")
         }
@@ -5744,7 +5811,7 @@ final class RelayController: NSObject, ObservableObject {
             let unsavedPages = unsavedSMSPages
             let workflow = smsWorkflow
             let importStartedAt = smsImportStartedAt
-            let work = Task.detached(priority: .utility) { () throws -> (RelayData?, LocalVault.PreparedSync?, [RelaySMS], [RelaySMS], Set<String>) in
+            let work = Task.detached(priority: .utility) { () throws -> (RelayData?, LocalVault.PreparedSync?, [RelaySMS], [RelaySMS], Set<String>, RelayContactIndex?) in
                 var newAlerts: [RelaySMS] = []
                 var removed: Set<String> = []
                 if updateSMS || updateContacts || updateCalls {
@@ -5801,17 +5868,19 @@ final class RelayController: NSObject, ObservableObject {
                             !before.messages.contains { $0.id.hasPrefix("sent:") }
                         // The saved cursor stays behind any deferred pages, so a restart can fetch them again.
                         if SMSImportCheckpoint.canDefer(historicalPage: historicalPage, unsavedPages: unsavedPages) {
-                            return (newData, nil, [], [], [])
+                            return (newData, nil, [], [], [], nil)
                         }
                         let prepared = try LocalVault.prepareSyncSave(newData, using: key)
-                        return (newData, prepared, cleared, newAlerts, removed)
+                        let index = (updateContacts || before.smsLocal?.senderCountry != newData.smsLocal?.senderCountry)
+                            ? RelayContactIndex(newData) : nil
+                        return (newData, prepared, cleared, newAlerts, removed, index)
                     }
                 }
-                return (nil, nil, [], newAlerts, removed)
+                return (nil, nil, [], newAlerts, removed, nil)
             }
             Task { [weak self] in
                 do {
-                    let (next, prepared, cleared, newAlerts, removed) = try await work.value
+                    let (next, prepared, cleared, newAlerts, removed, index) = try await work.value
                     defer { prepared?.discard() }
                     guard let self, self.sync?.id == snapshot.id else { return }
                     guard self.dataRevision == revision, self.dataKey == key,
@@ -5833,7 +5902,7 @@ final class RelayController: NSObject, ObservableObject {
                         self.data = next
                         if UIApplication.shared.applicationState != .active { self.flushSMSImportCheckpoint() }
                         if !cleared.isEmpty { self.removeSMSNotifications(for: cleared) }
-                        if updateContacts || before.smsLocal?.senderCountry != self.data.smsLocal?.senderCountry { self.indexContacts() }
+                        if let index { self.indexContacts(index) }
                     }
                     self.removeSMSNotifications(ids: removed)
                     self.removeDeletedPasscodes(removed)
@@ -5979,9 +6048,9 @@ final class RelayController: NSObject, ObservableObject {
         }
     }
 
-    private func indexContacts() {
+    private func indexContacts(_ prepared: RelayContactIndex? = nil) {
         clearContactThumbnails()
-        contactIndex = RelayContactIndex(data)
+        contactIndex = prepared ?? RelayContactIndex(data)
         smsContactRevision &+= 1
         EzcallSiriShortcuts.updateAppShortcutParameters()
         publishWidgetHistory()
