@@ -70,7 +70,18 @@ internal class PairedReceivers(context: Context) {
     fun forget(id: String) {
         val edit = preferences.edit().remove(PREFIX + id)
         if (vpnReceiver == id) edit.remove(VPN_RECEIVER)
+        edit.remove("recordings.$id")
         check(edit.commit())
+    }
+
+    fun sharesRecordings(id: String) = preferences.getBoolean("recordings.$id", false) &&
+        records().any { it.id == id && !it.paused }
+
+    fun shareRecordings(id: String, allowed: Boolean) {
+        if (allowed && records().none { it.id == id && !it.paused }) return
+        val edit = preferences.edit()
+        if (allowed) edit.putBoolean("recordings.$id", true) else edit.remove("recordings.$id")
+        edit.apply()
     }
 
     var vpnReceiver: String?

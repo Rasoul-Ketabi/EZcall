@@ -98,9 +98,47 @@ internal data class RelayState(
             pezhvak = result
             listener?.invoke(current)
         }
+        var recordingCallId: String? = null
+            private set
+        var recordingStartedAt: Long = 0L
+            private set
+        var recordingAvailableCallId: String? = null
+            private set
+        var recordingMessage: String? = null
+            private set
+        val recordingListeners = mutableSetOf<() -> Unit>()
         @Volatile var lastAudioDelivery: String? = null
         @Volatile var lastUplinkReception: String? = null
         @Volatile var lastAudioSetup: String? = null
+
+        fun setRecordingState(callId: String?, startedAt: Long = 0L, message: String? = null) {
+            if (recordingCallId == callId && recordingStartedAt == startedAt && recordingMessage == message) return
+            recordingCallId = callId
+            recordingStartedAt = startedAt
+            recordingMessage = message
+            callAudioListeners.toList().forEach { it() }
+            recordingListeners.toList().forEach { it() }
+        }
+
+        fun setRecordingAvailable(callId: String?) {
+            if (recordingAvailableCallId == callId) return
+            recordingAvailableCallId = callId
+            notifyRecordingsChanged()
+            callAudioListeners.toList().forEach { it() }
+        }
+
+        fun notifyRecordingsChanged() {
+            recordingListeners.toList().forEach { it() }
+        }
+
+        fun clearRecordingState() {
+            recordingCallId = null
+            recordingStartedAt = 0L
+            recordingAvailableCallId = null
+            recordingMessage = null
+            callAudioListeners.toList().forEach { it() }
+            recordingListeners.toList().forEach { it() }
+        }
 
         fun set(state: RelayState) {
             val linkChanged = current.connected != state.connected
@@ -133,6 +171,8 @@ internal class RelayService : Service() {
     // Live SMS stays on its own queue, in arrival order, so a full snapshot on `worker` cannot delay it.
     private val liveWorker = Executors.newSingleThreadExecutor()
     private val networkWorker = Executors.newSingleThreadExecutor()
+    private val recordingWorker = Executors.newSingleThreadExecutor()
+    private val recordingServers = mutableMapOf<String, Pair<String, RecordingLanServer>>()
     private val phoneToolsWorker = Executors.newSingleThreadExecutor()
     private val phoneTools = SenderPhoneTools(this)
     private var radioStatus: JSONObject? = null
@@ -212,6 +252,11 @@ internal class RelayService : Service() {
     private var advertiserRetries = 0
     private val retryTransport = Runnable { openTransport() }
     @Volatile private var callAudio: CallAudio? = null
+    private val callRecorder by lazy {
+        CallRecorder(applicationContext, onState = { status ->
+            handler.post { if (!stopped) onRecordingState(status) }
+        })
+    }
     // The call that the receiving phone answered or placed. Only that call's audio moves to the receiving phone.
     private var relayedCall: String? = null
     private var handsetAudioCall: String? = null
@@ -513,6 +558,9 @@ internal class RelayService : Service() {
                     return@post
                 }
                 audioCommitted = true
+                if (!calibration.running && relayedCall == id && call?.id == id && call?.state == "active") {
+                    RelayState.setRecordingAvailable(id)
+                }
                 // A sender records a single selected ICE route per active non-calibration call.
                 if (id != sampledInternetCall && calibration.callId != id && transport?.internetAudio() == true) {
                     handler.postDelayed({
@@ -602,6 +650,7 @@ internal class RelayService : Service() {
                 audioReadiness = 0
                 audioCommitted = false
                 audioPublished = false
+                RelayState.setRecordingAvailable(null)
                 closeLanAudio()
                 transport?.setAudioActive(false)
                 if (calibration.running && calibration.callId == callId) {
@@ -1884,6 +1933,7 @@ internal class RelayService : Service() {
             .put("contact_photo", contacts)
             .put("send_sms", Feature.SEND_SMS.active(this))
             .put(LocalHotspotProtocol.CAPABILITY, localHotspotAllowed())
+            .put("recordings", pairings.sharesRecordings(receiver))
         if (liveLinks.any { it.id == receiver && it.supportsSmsLan }) packet.put(LanSmsSync.CAPABILITY, true)
         transport?.sendTo(receiver, packet)
     }
@@ -2451,6 +2501,12 @@ internal class RelayService : Service() {
                     wantsLan = link.supportsSmsLan && message.opt(LanSmsSync.CAPABILITY) == true)
             }
             "contact_save" -> saveContact(link, id, message)
+            "recordings", "recording_fetch" -> when {
+                !pairings.sharesRecordings(link.id) -> transport?.sendTo(link.id,
+                    PhoneData.packet("recording_error", id).put("message", getString(R.string.s_recording_denied)))
+                type == "recordings" -> listRecordings(link, id)
+                else -> fetchRecording(link, id, message)
+            }
             "call_control" -> controlNativeCall(callId, receiver, message.opt("action") as? String)
             "call_answer" -> answer(callId, receiver)
             "ring_presented" -> if (usingNativeCalls && Feature.CALLS.active(this) &&
@@ -4500,6 +4556,7 @@ internal class RelayService : Service() {
         if (releasedAudio != null) restoreHandsetAudio(releasedAudio)
         call = active?.call ?: primary?.call ?: controlled.firstOrNull()?.call
             ?: rows.firstOrNull { it.call.id == silentRecoveryCall && it.call.state == "active" }?.call
+        stopRecordingIfCallInactive()
         // A dialing call carries the network's ringback tone, so its audio opens before the answer.
         nativeAudioDesired = if (localAudio) null else (active ?: controlled.firstOrNull {
             it.call.state == "dialing" && it.call.id != ringbackFailedCall && nativeCalls.carriesRingback(it.call.id)
@@ -4655,6 +4712,8 @@ internal class RelayService : Service() {
         }
         call = null
         updateLocalHotspotForCall()
+        stopRecordingIfCallInactive()
+        RelayState.setRecordingAvailable(null)
     }
 
     private fun cancelAnonymousRing() {
@@ -4698,6 +4757,7 @@ internal class RelayService : Service() {
             .withCallerSharing(Feature.CALLER.active(this))
         if (update == previous) return
         call = update
+        stopRecordingIfCallInactive()
         if (state == "ringing" && previous?.state != "ringing") requestCallWake(update.id)
         if (update.id != handsetAudioCall || state == "ended") publishCall(update)
         if (state == "ringing") prepareCallWifi(update.id)
@@ -4821,6 +4881,188 @@ internal class RelayService : Service() {
         }
     }
 
+    private fun onRecordingState(status: CallRecorder.Status) {
+        when (status) {
+            is CallRecorder.Status.Recording -> {
+                callAudio?.setRecordingTap(status.meta.callId, callRecorder)
+                RelayState.setRecordingState(status.meta.callId, status.meta.startedAt)
+            }
+            is CallRecorder.Status.Finished -> {
+                if (RelayState.recordingCallId == status.callId &&
+                    callRecorder.activeCallId != status.callId) {
+                    callAudio?.setRecordingTap(null, null)
+                    RelayState.setRecordingState(null)
+                }
+                RelayState.notifyRecordingsChanged()
+            }
+            is CallRecorder.Status.Failed -> {
+                if (RelayState.recordingCallId == status.callId &&
+                    callRecorder.activeCallId != status.callId) {
+                    callAudio?.setRecordingTap(null, null)
+                    RelayState.setRecordingState(null, message = status.message)
+                }
+                RelayState.notifyRecordingsChanged()
+            }
+        }
+    }
+
+    private fun toggleRecording(callId: String?, address: String, name: String?) {
+        val id = callId ?: audioCall ?: call?.id ?: return
+        val activeId = callRecorder.activeCallId
+        if (activeId == id) {
+            callRecorder.stop(id)
+            callAudio?.setRecordingTap(null, null)
+            RelayState.setRecordingState(null)
+            RelayState.notifyRecordingsChanged()
+            return
+        }
+        // A session that is still draining/finalizing has no activeCallId yet keeps busy=true.
+        if (activeId != null || callRecorder.busy) {
+            RelayState.setRecordingState(null, message = getString(R.string.s_recording_busy))
+            return
+        }
+        val current = call?.takeIf { it.id == id }
+        if (audioCall != id || !audioCommitted || current == null || current.state != "active") {
+            RelayState.setRecordingState(null, message = getString(R.string.s_recording_unavailable))
+            return
+        }
+        when (val started = callRecorder.start(
+            id,
+            address.ifBlank { current.address },
+            name,
+            current.direction,
+            current.sim,
+        )) {
+            is CallRecorder.StartResult.Started -> {
+                callAudio?.setRecordingTap(id, callRecorder)
+                RelayState.setRecordingState(id, started.meta.startedAt)
+                RelayState.notifyRecordingsChanged()
+            }
+            CallRecorder.StartResult.Busy -> {
+                RelayState.setRecordingState(null, message = getString(R.string.s_recording_busy))
+            }
+            CallRecorder.StartResult.Failed -> {
+                callAudio?.setRecordingTap(null, null)
+                RelayState.setRecordingState(null, message = getString(R.string.s_recording_failed))
+            }
+        }
+    }
+
+    private fun listRecordings(link: ReceiverLink, id: String) {
+        val generation = activeGeneration
+        recordingWorker.execute {
+            val items = runCatching { RecordingStore.get(this).list() }.getOrDefault(emptyList())
+            handler.post {
+                if (stopped || generation != activeGeneration || link !in liveLinks || !pairings.sharesRecordings(link.id)) return@post
+                val array = org.json.JSONArray()
+                val response = PhoneData.packet("recordings_batch", id).put("items", array)
+                var remaining = Wire.MAX_FRAME - 25 - response.toString().toByteArray().size
+                for (entry in items.take(100)) {
+                    val item = entry.toWire()
+                    remaining -= item.toString().toByteArray().size + 1
+                    if (remaining < 0) break
+                    array.put(item)
+                }
+                transport?.sendTo(link.id, response)
+            }
+        }
+    }
+
+    private fun fetchRecording(link: ReceiverLink, requestId: String, message: JSONObject) {
+        val recordingId = (message.opt("recording") as? String)?.takeIf {
+            it.matches(Regex("[0-9a-fA-F-]{36}"))
+        }
+        val generation = activeGeneration
+        if (recordingId == null) {
+            transport?.sendTo(link.id, PhoneData.packet("recording_error", requestId)
+                .put("message", getString(R.string.s_recording_missing)))
+            return
+        }
+        closeRecordingServers(link.id)
+        recordingWorker.execute {
+            val reader = runCatching { RecordingStore.get(this).open(recordingId) }.getOrNull()
+            if (reader == null) {
+                handler.post {
+                    if (!stopped && generation == activeGeneration && link in liveLinks) {
+                        transport?.sendTo(link.id, PhoneData.packet("recording_error", requestId)
+                            .put("message", getString(R.string.s_recording_missing)))
+                    }
+                }
+                return@execute
+            }
+            // Only a direct on-link Wi-Fi route is used for bulk transfer; Bluetooth handles queries.
+            val server = runCatching { RecordingLanServer.listen(reader, LanAudio.wifiAddresses(this)) }.getOrNull()
+            if (server == null || server.bytes <= 0) {
+                runCatching { reader.close() }
+                runCatching { server?.close() }
+                handler.post {
+                    if (!stopped && generation == activeGeneration && link in liveLinks) {
+                        transport?.sendTo(link.id, PhoneData.packet("recording_error", requestId)
+                            .put("message", getString(R.string.s_recording_need_wifi)))
+                    }
+                }
+                return@execute
+            }
+            val offerPacket = PhoneData.packet("recording_lan", requestId)
+            val offer = server.offer(recordingId)
+            try {
+                offer.write(offerPacket)
+            } finally {
+                // The JSON/base64 strings are immutable JVM copies; wipe the owned key copy we made.
+                offer.key.fill(0)
+            }
+            val serverId = java.util.UUID.randomUUID().toString()
+            synchronized(recordingServers) { recordingServers[serverId] = link.id to server }
+            handler.post {
+                if (stopped || generation != activeGeneration || link !in liveLinks || !pairings.sharesRecordings(link.id)) {
+                    closeRecordingServer(serverId)
+                    return@post
+                }
+                val queued = transport?.sendTo(link.id, offerPacket) == true
+                if (!queued) {
+                    closeRecordingServer(serverId)
+                    return@post
+                }
+                server.start { ok ->
+                    closeRecordingServer(serverId)
+                    Log.i("EzcallRelay", "Recording LAN transfer completed=$ok")
+                }
+            }
+        }
+    }
+
+    private fun closeRecordingServer(requestId: String) {
+        val server = synchronized(recordingServers) { recordingServers.remove(requestId)?.second }
+        server?.close()
+    }
+
+    private fun closeRecordingServers(receiver: String? = null) {
+        val closing = synchronized(recordingServers) {
+            val keys = if (receiver == null) recordingServers.keys.toList()
+            else recordingServers.filterValues { it.first == receiver }.keys.toList()
+            keys.mapNotNull { recordingServers.remove(it)?.second }
+        }
+        closing.forEach { runCatching { it.close() } }
+    }
+
+    private fun stopRecordingIfCallInactive() {
+        val id = RelayState.recordingCallId ?: callRecorder.activeCallId
+        val current = call
+        val active = current?.takeIf { it.state == "active" }
+        if (id != null && (active?.id != id)) {
+            callRecorder.stop(id)
+            callAudio?.setRecordingTap(null, null)
+            RelayState.setRecordingState(null)
+            RelayState.notifyRecordingsChanged()
+        }
+        if (RelayState.recordingCallId == null && active?.id != RelayState.recordingAvailableCallId) {
+            RelayState.setRecordingAvailable(null)
+        }
+        if (RelayState.recordingMessage != null && active?.id != RelayState.recordingAvailableCallId) {
+            RelayState.setRecordingState(null)
+        }
+    }
+
     private fun pauseReceiver(id: String, paused: Boolean) {
         runCatching {
             pairings.pause(id, paused)
@@ -4834,6 +5076,7 @@ internal class RelayService : Service() {
             releaseReceiverAudio(id)
             transport?.links()?.firstOrNull { it.id == id }?.let(liveLinks::remove)
             transport?.disconnectReceiver(id)
+            closeRecordingServers(id)
         }
         publishLinks()
         updateLocalHotspot()
@@ -4844,6 +5087,7 @@ internal class RelayService : Service() {
             stopWith("Couldn’t remove the saved pairing. Try again.")
             return
         }
+        closeRecordingServers(receiver)
         smsResults.remove(receiver)
         runCatching { smsOutbox.forgetReceiver(receiver) }
         val channel = transport
@@ -4911,6 +5155,9 @@ internal class RelayService : Service() {
         RelayState.refreshSharing = null
         RelayState.setAudio(null)
         closeLanAudio()
+        callRecorder.close()
+        callAudio?.setRecordingTap(null, null)
+        RelayState.clearRecordingState()
         callAudio?.close()
         callAudio = null
         releaseCallSetupWakeLock()
@@ -4923,9 +5170,11 @@ internal class RelayService : Service() {
         RelayState.reportPezhvak(null, emptyList())
         RelayState.vpnStatus = R.string.ez_health_inactive
         handler.removeCallbacksAndMessages(null)
+        closeRecordingServers()
         worker.shutdownNow()
         liveWorker.shutdownNow()
         networkWorker.shutdownNow()
+        recordingWorker.shutdownNow()
         phoneToolsWorker.shutdown()
         stopForeground(STOP_FOREGROUND_REMOVE)
         RelayState.set(RelayState(detail = failure))
@@ -5013,6 +5262,25 @@ internal class RelayService : Service() {
         fun callMediaPreferenceChanged(receiverId: String? = null) {
             instance?.let { service ->
                 service.handler.post { if (instance === service) service.changeCallMedia(receiverId) }
+            }
+        }
+
+        fun recordingsPermissionChanged(id: String) {
+            instance?.run {
+                closeRecordingServers(id)
+                sendCapabilities(id)
+            }
+        }
+
+        fun setCallRecording(callId: String, enabled: Boolean, address: String = "", name: String? = null) {
+            instance?.let { service ->
+                service.handler.post {
+                    if (instance !== service || service.stopped) return@post
+                    val active = service.callRecorder.activeCallId
+                    if (enabled && (active != null || RelayState.recordingAvailableCallId != callId)) return@post
+                    if (!enabled && active != callId) return@post
+                    service.toggleRecording(callId, address, name)
+                }
             }
         }
 

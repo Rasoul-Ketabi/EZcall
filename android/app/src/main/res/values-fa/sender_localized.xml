@@ -172,4 +172,26 @@
     <string name="s_wireless_pair_port">پورت جفت‌سازی (اختیاری)</string>
     <string name="s_send_sms_permission">برای ارسال پیامک، دسترسی پیامک را در مجوزهای برنامه در اندروید فعال کنید. اشتراک‌گذاری صندوق پیامک انتخابی جداگانه است.</string>
     <string name="s_read_sms_permission">برای اینکه ایزی‌کال پیامک موردنظر را پیدا کند، دسترسی پیامک را در مجوزهای برنامه در اندروید فعال کنید.</string>
+    <string name="s_recordings">ضبط تماس‌ها</string>
+    <string name="s_recordings_detail">ضبط‌ها در این گوشی رمزگذاری می‌شوند. دسترسی به‌طور پیش‌فرض خاموش است.</string>
+    <string name="s_recordings_empty">هنوز تماسی ضبط نشده است. وقتی صدای تماس به گوشی گیرنده منتقل می‌شود، از صفحهٔ تماس ضبط را شروع کنید.</string>
+    <string name="s_recording_play">پخش</string>
+    <string name="s_recording_stop">توقف</string>
+    <string name="s_recording_playing">در حال پخش</string>
+    <string name="s_recording_tap_to_play">برای پخش بزنید</string>
+    <string name="s_recording_delete">حذف</string>
+    <string name="s_recording_delete_title">حذف ضبط؟</string>
+    <string name="s_recording_delete_detail">این ضبط رمزنگاری‌شده از این گوشی حذف می‌شود و قابل بازگشت نیست.</string>
+    <string name="s_recording_play_failed">پخش این ضبط ممکن نشد.</string>
+    <string name="s_recording_unavailable">ضبط به صدای دوطرفهٔ فعال تماس روی این گوشی نیاز دارد.</string>
+    <string name="s_recording_failed">شروع ضبط ممکن نشد. فضای خالی را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="s_recording_busy">تماس دیگری در حال ضبط است. ابتدا آن را متوقف کنید.</string>
+    <string name="s_recording_missing">این ضبط دیگر روی گوشی نیست.</string>
+    <string name="s_recording_need_wifi">برای انتقال این ضبط، هر دو گوشی را به یک Wi-Fi وصل کنید.</string>
+    <string name="s_recording_grant">اشتراک ضبط‌ها با %1$s</string>
+    <string name="s_recording_grant_detail">اجازهٔ مشاهدهٔ نام‌ها، شماره‌ها و همهٔ ضبط‌ها. با قطع دسترسی نسخه‌های دانلودشده پاک نمی‌شوند.</string>
+    <string name="s_recording_denied">دسترسی به ضبط‌ها خاموش است.</string>
+    <string name="s_recording_consent">فقط با رضایت همهٔ افراد حاضر در تماس ضبط کنید. ضبط شروع شود؟</string>
+    <string name="s_recording_finish">توقف ضبط</string>
+    <string name="s_recording_wait">پخش فایل پس از پایان تماس ممکن است.</string>
 </resources>

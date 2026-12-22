@@ -43,6 +43,11 @@ jobs:
           xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/LocalData.swift ios/ezcall/DialLink.swift ios/ezcall/SmsWorkflow.swift ios/ezcall/RelayPasscode.swift ios/Checks/WireCheck.swift -o "$RUNNER_TEMP/ezcall-wire-check"
           "$RUNNER_TEMP/ezcall-wire-check" tests/protocol-v1.json tests/protocol-scenario.json
 
+      - name: Verify recording format and LAN transfer
+        run: |
+          xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/RecordingCore.swift ios/Checks/RecordingsCheck.swift -o "$RUNNER_TEMP/ezcall-recordings-check"
+          "$RUNNER_TEMP/ezcall-recordings-check"
+
       - name: Verify call playback buffering
         run: |
           xcrun --sdk macosx swiftc ios/ezcall/RelayWire.swift ios/ezcall/CallAudio.swift ios/Checks/AudioJitterCheck.swift -o "$RUNNER_TEMP/ezcall-audio-check"

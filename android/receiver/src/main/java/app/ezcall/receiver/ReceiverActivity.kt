@@ -2104,8 +2104,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     opensPage = true, click = ::openAutofillSettings).apply {
                     updateDetail(getString(R.string.r_sms_autofill_detail))
                 })
-            }, fullWidth(top = 8, bottom = 20))
-            addView(pairedSettings, fullWidth(bottom = 20))
+                addView(SettingRow(R.drawable.ic_recordings, getString(R.string.r_recordings), opensPage = true) {
+                    startActivity(Intent(this@ReceiverActivity, ReceiverRecordingsActivity::class.java))
+                }.apply { updateDetail(getString(R.string.r_recordings_detail)) })
+            }, fullWidth(top = 6, bottom = 18))
+            addView(pairedSettings, fullWidth(bottom = 18))
             addView(settingsHeading(R.string.ez_section_advanced), fullWidth())
             addView(settingsGroup {
                 addView(SettingRow(R.drawable.ic_language, getString(R.string.ez_language), opensPage = true) {
@@ -2645,8 +2648,15 @@ open class ReceiverActivity : AppCompatActivity() {
             .setMessage(R.string.r_remove_details)
             .setNegativeButton(R.string.ez_cancel, null).setDestructiveButton(R.string.ez_forget) { _, _ ->
                 val running = ReceiverService.current
-                if (running != null) running.forget()
-                else runCatching {
+                if (running != null) {
+                    running.forget { ok ->
+                        if (isDestroyed) return@forget
+                        if (ok) {
+                            statusOverride = null
+                            showSettings(false)
+                        } else render()
+                    }
+                } else runCatching {
                     clearStoredReceiverData(ReceiverVault(this), pairKey)
                 }.onSuccess {
                     ReceiverVpn.stop(this)

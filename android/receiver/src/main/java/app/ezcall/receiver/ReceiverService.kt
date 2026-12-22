@@ -38,6 +38,10 @@ import app.ezcall.android.LanAudio
 import app.ezcall.android.LanPcm
 import app.ezcall.android.NativeCallOpus
 import app.ezcall.android.PairKey
+import app.ezcall.android.RecordingLanClient
+import app.ezcall.android.RecordingLanOffer
+import app.ezcall.android.RecordingMeta
+import app.ezcall.android.RecordingStore
 import app.ezcall.android.PcmCaptureClock
 import app.ezcall.android.SenderNetwork
 import app.ezcall.android.LocalHotspotProtocol
@@ -57,6 +61,9 @@ import app.ezcall.android.DiagnosticReportWire
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+private const val RECORDINGS_TIMEOUT_MS = 20_000L
 
 internal enum class ReceiverCallTransport(val icon: Int, val label: Int) {
     INTERNET(R.drawable.receiver_internet, R.string.r_internet),
@@ -194,6 +201,12 @@ internal object ReceiverState {
     @Volatile var microphoneAvailable = false
     @Volatile var microphoneLive = false
     var lastCallAudio: AudioTestLog? = null
+    var recordingSupported = false
+    var recordings: List<RecordingMeta>? = null
+    var recordingsLoading = false
+    var recordingsError: String? = null
+    var recordingDownloadId: String? = null
+    var recordingDownloadError: String? = null
     fun changed() { listeners.toList().forEach { it() } }
 }
 
@@ -273,6 +286,9 @@ internal fun syncOutcome(detail: String): Boolean? = when (detail) {
 internal class ReceiverService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val syncWriter = Executors.newSingleThreadExecutor()
+    private val recordingIo = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "ezcall-receiver-recording").apply { isDaemon = true }
+    }
     private var widgetStatus: Pair<Int, Boolean?>? = null
     private val refreshStatusWidget: () -> Unit = {
         val status = ReceiverStatusWidget.status() to state.senderWifi
@@ -283,6 +299,15 @@ internal class ReceiverService : Service() {
     }
     private lateinit var vault: ReceiverVault
     private lateinit var key: PairKey
+    private var recordingsRequestId: String? = null
+    private var pendingDownloadRequestId: String? = null
+    private var pendingDownloadMeta: RecordingMeta? = null
+    private var pendingPreparation: PendingRecordingImport? = null
+    private var downloadPreparing = false
+    @Volatile private var pendingDownload: RecordingDownload? = null
+    private var downloadGeneration = 0L
+    private var downloadTimerGeneration = -1L
+    private var downloadStartedAt = 0L
     private var link: BleReceiver? = null
     private var localHotspot: ReceiverLocalHotspot? = null
     private var refreshingLocalHotspot = false
@@ -466,6 +491,17 @@ internal class ReceiverService : Service() {
     private var incrementalSync = false
     private var supportsSmsLan = false
     private var smsLanRetryAfter = 0L
+    private val downloadTimeout = Runnable {
+        if (downloadTimerGeneration != downloadGeneration) return@Runnable
+        val now = SystemClock.elapsedRealtime()
+        val clock = currentDownloadClock() ?: return@Runnable
+        if (clock.expired(now)) {
+            failRecordingDownload(getString(R.string.r_recordings_transfer_failed))
+        } else {
+            scheduleDownloadTimeout(now, clock)
+        }
+    }
+
     private val syncTimeout = Runnable {
         Log.w("EzcallSms", "receiver sync_timeout")
         if (snapshot?.wantsLan == true) retrySyncOverBle()
@@ -639,6 +675,7 @@ internal class ReceiverService : Service() {
         doctorReply = null
         state.pezhvak = emptyList()
         clearPreparedLanAudio()
+        resetRecordingRequests()
         closing = true
         state.repairingVpn = false
         localHotspot?.close()
@@ -646,6 +683,7 @@ internal class ReceiverService : Service() {
         updateCallPriority()
         snapshot?.prepared?.discard()
         syncWriter.shutdown()
+        recordingIo.shutdown()
         handler.removeCallbacksAndMessages(null)
         link?.stop()
         stopAudio()
@@ -656,41 +694,57 @@ internal class ReceiverService : Service() {
         super.onDestroy()
     }
 
-    fun forget() {
+    fun forget(onFinished: (Boolean) -> Unit = {}) {
         if (leaving) return
         // Block queued writes before clearing so relayed data cannot reappear after the reset.
         leaving = true
         dropPendingPersist()
-        if (!runCatching { clearStoredReceiverData(vault, key) }.isSuccess) {
+        val scheduled = runCatching {
+            afterStoppingRecordingImports {
+                val cleared = runCatching { clearStoredReceiverData(vault, key) }
+                handler.post {
+                    if (cleared.isFailure) {
+                        leaving = false
+                        // Writes dropped above are restored from the live state.
+                        if (state.paired) persist(state.data, full = true)
+                        show("Could not remove the saved link. Try again.")
+                        onFinished(false)
+                        return@post
+                    }
+                    ReceiverVpn.stop(this)
+                    CallReminder.clear(this)
+                    clearLocalHotspotNeeds()
+                    localHotspot?.onSenderDisconnected()
+                    senderSupportsHotspot = false
+                    RelayConnectionService.unregister(this)
+                    enrolling = false
+                    state.paired = false
+                    ConnectionCheck.reset(this)
+                    diagnosticPreferences.edit().clear().apply()
+                    syncPreferences.edit().clear().apply()
+                    callAudioReportPreferences().edit().clear().apply()
+                    RecentOtpIndex.clear()
+                    state.lastSyncedAt = null
+                    state.syncFailed = false
+                    audioDiagnosticId = null
+                    runCatching { clearDownloadedRecordings() }
+                    state.data = ReceiverData()
+                    state.attempts = emptyList()
+                    clearSmsAlerts()
+                    alerts.cancel(CALL_ALERT)
+                    show("Pairing removed.")
+                    stopAudio()
+                    onFinished(true)
+                    stopSelf()
+                }
+            }
+        }
+        if (scheduled.isFailure) {
             leaving = false
-            // Writes dropped above are restored from the live state.
             if (state.paired) persist(state.data, full = true)
             show("Could not remove the saved link. Try again.")
-            return
+            onFinished(false)
         }
-        ReceiverVpn.stop(this)
-        CallReminder.clear(this)
-        RelayConnectionService.unregister(this)
-        clearLocalHotspotNeeds()
-        localHotspot?.onSenderDisconnected()
-        senderSupportsHotspot = false
-        enrolling = false
-        state.paired = false
-        ConnectionCheck.reset(this)
-        diagnosticPreferences.edit().clear().apply()
-        syncPreferences.edit().clear().apply()
-        callAudioReportPreferences().edit().clear().apply()
-        RecentOtpIndex.clear()
-        state.lastSyncedAt = null
-        state.syncFailed = false
-        audioDiagnosticId = null
-        state.data = ReceiverData()
-        state.attempts = emptyList()
-        clearSmsAlerts()
-        alerts.cancel(CALL_ALERT)
-        show("Pairing removed.")
-        stopAudio()
-        stopSelf()
     }
 
     fun sync() {
@@ -1487,6 +1541,13 @@ internal class ReceiverService : Service() {
                 } else if (hotspotSupported) {
                     localHotspot?.onSenderConnected()
                 }
+                state.recordingSupported = message.opt("recordings") == true
+                if (recordingCapabilityReset(state.recordingSupported, state.connected)) {
+                    resetRecordingRequests()
+                    state.recordingsLoading = false
+                    state.recordings = null
+                    state.recordingDownloadError = null
+                }
                 val workflow = message.optInt("sms_workflow") == 1
                 val workflowChanged = smsWorkflow != workflow
                 smsWorkflow = workflow
@@ -1777,35 +1838,49 @@ internal class ReceiverService : Service() {
                     show(messageText.ifEmpty { getString(R.string.r_call_audio_unavailable) }.take(250))
                 }
             }
+            "recordings_batch" -> receiveRecordings(id, message)
+            "recording_lan" -> receiveRecordingLan(id, message)
+            "recording_error" -> receiveRecordingError(id, message)
             "sync_lan", "sync_begin", "sms_batch", "sms_deleted_batch", "sms_unread_batch",
             "contacts_batch", "calls_batch", "sync_end", "error" -> receiveSyncControl(type, id, message)
             "unpair" -> if (runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) {
                 // Stop reconnecting first: the Sender has already forgotten this phone.
                 leaving = true
-                try {
-                    dropPendingPersist()
-                    runCatching { clearStoredReceiverData(vault, key) }
-                        .onFailure { Log.w("EzcallReceiver", "Could not clear receiver data", it) }
-                    runCatching { RelayConnectionService.unregister(this) }
-                    ReceiverVpn.stop(this)
-                    CallReminder.clear(this)
-                    state.paired = false
-                    runCatching { ConnectionCheck.reset(this) }
-                    diagnosticPreferences.edit().clear().apply()
-                    syncPreferences.edit().clear().apply()
-                    callAudioReportPreferences().edit().clear().apply()
-                    RecentOtpIndex.clear()
-                    state.lastSyncedAt = null
-                    state.syncFailed = false
-                    audioDiagnosticId = null
-                    state.data = ReceiverData()
-                    state.attempts = emptyList()
-                    runCatching { stopAudio() }
-                    runCatching { clearSmsAlerts() }
-                    alerts.cancel(CALL_ALERT)
-                    send("unpair_ack", id)
-                    show("The sending phone removed this link.")
-                } finally {
+                dropPendingPersist()
+                val scheduled = runCatching {
+                    afterStoppingRecordingImports {
+                        runCatching { clearStoredReceiverData(vault, key) }
+                            .onFailure { Log.w("EzcallReceiver", "Could not clear receiver data", it) }
+                        handler.post {
+                            ReceiverVpn.stop(this)
+                            CallReminder.clear(this)
+                            clearLocalHotspotNeeds()
+                            localHotspot?.onSenderDisconnected()
+                            senderSupportsHotspot = false
+                            runCatching { RelayConnectionService.unregister(this) }
+                            state.paired = false
+                            runCatching { ConnectionCheck.reset(this) }
+                            diagnosticPreferences.edit().clear().apply()
+                            syncPreferences.edit().clear().apply()
+                            callAudioReportPreferences().edit().clear().apply()
+                            RecentOtpIndex.clear()
+                            state.lastSyncedAt = null
+                            state.syncFailed = false
+                            audioDiagnosticId = null
+                            state.data = ReceiverData()
+                            state.attempts = emptyList()
+                            runCatching { clearDownloadedRecordings() }
+                            runCatching { stopAudio() }
+                            runCatching { clearSmsAlerts() }
+                            alerts.cancel(CALL_ALERT)
+                            send("unpair_ack", id)
+                            show("The sending phone removed this link.")
+                            handler.postDelayed({ stopSelf() }, 700)
+                        }
+                    }
+                }
+                if (scheduled.isFailure) {
+                    Log.w("EzcallReceiver", "Could not clear receiver data", scheduled.exceptionOrNull())
                     handler.postDelayed({ stopSelf() }, 700)
                 }
             }
@@ -1915,6 +1990,346 @@ internal class ReceiverService : Service() {
         val saved = updateData(data)
         Log.i("EzcallSms", "receiver live known=$known saved=$saved named=${sms.address.any(Char::isLetter)}")
         if (saved && !known && data.smsLocal.unread(sms)) alertSms(live)
+    }
+
+    fun refreshRecordings() {
+        val current = state
+        if (!current.connected || !current.recordingSupported) {
+            current.recordingsError = getString(if (!current.connected) R.string.r_recordings_connect
+                else R.string.r_recordings_sender_update)
+            current.recordingsLoading = false
+            current.changed()
+            return
+        }
+        val id = UUID.randomUUID().toString()
+        recordingsRequestId = id
+        current.recordingsLoading = true
+        current.recordingsError = null
+        current.changed()
+        if (!send("recordings", id)) {
+            recordingsRequestId = null
+            current.recordingsLoading = false
+            current.recordingsError = getString(R.string.r_recordings_failed)
+            current.changed()
+            return
+        }
+        handler.postDelayed({
+            if (recordingsRequestId == id) {
+                recordingsRequestId = null
+                state.recordingsLoading = false
+                state.recordingsError = getString(R.string.r_recordings_failed)
+                state.changed()
+            }
+        }, RECORDINGS_TIMEOUT_MS)
+    }
+
+    fun downloadRecording(meta: RecordingMeta) {
+        if (leaving || closing || state.recordingDownloadId != null) return
+        if (!state.connected || !state.recordingSupported) {
+            state.recordingDownloadError = getString(R.string.r_recordings_connect)
+            state.changed()
+            return
+        }
+        cancelPendingPreparation()?.let(::abortStoredImport)
+        val request = UUID.randomUUID().toString()
+        downloadGeneration++
+        downloadStartedAt = SystemClock.elapsedRealtime()
+        pendingDownload = null
+        pendingDownloadRequestId = request
+        pendingDownloadMeta = meta
+        state.recordingDownloadId = meta.id
+        state.recordingDownloadError = null
+        state.changed()
+        if (!send("recording_fetch", request, JSONObject().put("recording", meta.id))) {
+            failRecordingDownload(getString(R.string.r_recordings_failed))
+            return
+        }
+        scheduleDownloadTimeout()
+    }
+
+    private fun currentDownloadClock(): RecordingDownloadClock? {
+        val generation = downloadGeneration
+        pendingDownload?.let { active ->
+            if (active.generation != generation) return null
+            return RecordingDownloadClock(active.startedAt, active.totalBytes, active.progressAt.get())
+        }
+        pendingPreparation?.let { preparing ->
+            if (preparing.generation != generation) return null
+            return RecordingDownloadClock(preparing.startedAt, preparing.offer.bytes, preparing.progressAt)
+        }
+        if (pendingDownloadRequestId != null) return RecordingDownloadClock(downloadStartedAt, null)
+        return null
+    }
+
+    private fun scheduleDownloadTimeout(
+        now: Long = SystemClock.elapsedRealtime(),
+        clock: RecordingDownloadClock? = null,
+    ) {
+        handler.removeCallbacks(downloadTimeout)
+        val generation = downloadGeneration
+        val resolved = clock ?: currentDownloadClock()
+        if (resolved == null) {
+            downloadTimerGeneration = -1L
+            return
+        }
+        downloadTimerGeneration = generation
+        handler.postDelayed(downloadTimeout, resolved.nextDelay(now))
+    }
+
+    private fun receiveRecordings(id: String, message: JSONObject) {
+        if (id != recordingsRequestId) return
+        recordingsRequestId = null
+        state.recordingsLoading = false
+        val items = message.optJSONArray("items")
+        if (items == null || items.length() > 100) {
+            state.recordingsError = getString(R.string.r_recordings_failed)
+            state.changed()
+            return
+        }
+        val parsed = ArrayList<RecordingMeta>(items.length())
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            RecordingStore.readWire(item)?.let(parsed::add)
+        }
+        state.recordings = parsed
+        state.recordingsError = null
+        state.recordingDownloadError = null
+        state.changed()
+    }
+
+    private fun receiveRecordingError(id: String, message: JSONObject) {
+        if (id == recordingsRequestId) {
+            recordingsRequestId = null
+            state.recordingsLoading = false
+            state.recordingsError = senderNotice(message.optString("message", "Could not load recordings.").take(250))
+            state.changed()
+            return
+        }
+        if (id != pendingDownloadRequestId) return
+        failRecordingDownload(senderNotice(message.optString("message", "Could not transfer this recording.").take(250)))
+    }
+
+    private fun receiveRecordingLan(id: String, message: JSONObject) {
+        val meta = pendingDownloadMeta?.takeIf { id == pendingDownloadRequestId } ?: return
+        if (pendingDownload != null || pendingPreparation != null || downloadPreparing) {
+            failRecordingDownload(getString(R.string.r_recordings_transfer_failed))
+            return
+        }
+        val offer = RecordingLanOffer.read(message)
+        if (offer == null || offer.recordingId != meta.id) {
+            offer?.key?.fill(0)
+            failRecordingDownload(getString(R.string.r_recordings_transfer_failed))
+            return
+        }
+        val generation = downloadGeneration
+        val requestId = id
+        val token = PendingRecordingImport(
+            generation = generation,
+            requestId = requestId,
+            meta = meta,
+            offer = offer,
+            startedAt = downloadStartedAt,
+            progressAt = SystemClock.elapsedRealtime(),
+        )
+        downloadPreparing = true
+        pendingPreparation = token
+        // The offer supplies the byte count, so the fetch-started overall deadline now includes
+        // the size allowance while encrypted import setup runs on the recording I/O worker.
+        scheduleDownloadTimeout()
+        // Disk/key setup for the encrypted import happens on the I/O worker, never main. The
+        // worker aborts a cancelled import in the same task instead of relying on a main hop.
+        runRecordingIo {
+            val store = runCatching { RecordingStore.get(applicationContext) }.getOrNull()
+            if (store == null) {
+                token.preparationFailed()
+                handler.post { failRecordingPreparation(token) }
+                return@runRecordingIo
+            }
+            RecordingImportPreparation(
+                store = store,
+                token = token,
+                onPrepared = { handler.post { finishRecordingPreparation(token, store) } },
+                onFailed = { handler.post { failRecordingPreparation(token) } },
+            ).run()
+        }
+    }
+
+    private fun finishRecordingPreparation(token: PendingRecordingImport, store: RecordingStore) {
+        val generation = token.generation
+        val requestId = token.requestId
+        val stillCurrent = generation == downloadGeneration &&
+            pendingDownloadRequestId == requestId &&
+            pendingDownloadMeta?.id == token.meta.id &&
+            pendingDownload == null &&
+            pendingPreparation === token &&
+            !leaving && !closing
+        val imported = token.claim(stillCurrent)
+        if (imported == null) {
+            token.cancel()?.let(::abortStoredImport)
+            return
+        }
+        pendingPreparation = null
+        downloadPreparing = false
+        val offer = token.offer
+        val meta = token.meta
+        val client = RecordingLanClient(offer)
+        val active = RecordingDownload(
+            generation = generation,
+            requestId = requestId,
+            meta = meta,
+            totalBytes = offer.bytes,
+            cancelClient = {
+                client.cancel(0L)
+                offer.key.fill(0)
+            },
+            appendImport = { chunk -> store.appendImport(imported, chunk) },
+            finishImport = { store.finishImport(imported) },
+            abortImport = { store.abortImport(imported) },
+            elapsed = { SystemClock.elapsedRealtime() },
+            // The transfer shares the overall deadline started by recording_fetch, while its
+            // 30-second no-progress window starts now that the active import is ready.
+            startedAt = token.startedAt,
+            initialProgressAt = SystemClock.elapsedRealtime(),
+        )
+        pendingDownload = active
+        scheduleDownloadTimeout()
+        val started = runCatching {
+            client.start(applicationContext, onChunk = { chunk ->
+                active.append(chunk)
+            }, onFinished = { ok ->
+                completeRecordingDownload(active, ok)
+            })
+        }.isSuccess
+        if (!started) {
+            failRecordingDownload(getString(R.string.r_recordings_transfer_failed))
+        }
+    }
+
+    private fun failRecordingPreparation(token: PendingRecordingImport) {
+        if (pendingPreparation !== token) return
+        pendingPreparation = null
+        if (downloadGeneration != token.generation || pendingDownloadRequestId != token.requestId) {
+            downloadPreparing = false
+            return
+        }
+        downloadPreparing = false
+        failRecordingDownload(getString(R.string.r_recordings_transfer_failed))
+    }
+
+    private fun cancelPendingPreparation(): RecordingStore.ActiveImport? =
+        pendingPreparation?.also { pendingPreparation = null }?.cancel()
+
+    private fun abortStoredImport(imported: RecordingStore.ActiveImport) {
+        runRecordingIo { runCatching { RecordingStore.get(applicationContext).abortImport(imported) } }
+    }
+
+
+    private fun completeRecordingDownload(active: RecordingDownload, ok: Boolean) {
+        // State reconciliation stays on main; the blocking finishImport runs on the I/O worker.
+        handler.post {
+            if (pendingDownload !== active || active.generation != downloadGeneration) {
+                active.cancel()
+                runRecordingIo { active.dispose() }
+                return@post
+            }
+            downloadTimerGeneration = -1L
+            handler.removeCallbacks(downloadTimeout)
+            val generation = downloadGeneration
+            runRecordingIo {
+                val meta = active.finish(ok)
+                handler.post {
+                    if (pendingDownload !== active) return@post
+                    pendingDownload = null
+                    pendingDownloadRequestId = null
+                    pendingDownloadMeta = null
+                    downloadPreparing = false
+                    downloadGeneration++
+                    // A reset/fail may have changed state while finishImport was queued; only clear
+                    // the UI when this completion still owns the current state.
+                    if (generation == downloadGeneration - 1) {
+                        state.recordingDownloadId = null
+                        state.recordingDownloadError = if (meta != null) null else getString(R.string.r_recordings_transfer_failed)
+                        state.changed()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resetRecordingRequests() {
+        val active = pendingDownload
+        val staged = cancelPendingPreparation()
+        pendingDownload = null
+        pendingDownloadRequestId = null
+        pendingDownloadMeta = null
+        downloadPreparing = false
+        downloadGeneration++
+        downloadTimerGeneration = -1L
+        handler.removeCallbacks(downloadTimeout)
+        if (active != null) {
+            active.cancel()
+            // Abort disk work on the I/O worker; main only updates state and marks cancellation.
+            runRecordingIo { active.dispose() }
+        }
+        if (staged != null) abortStoredImport(staged)
+        recordingsRequestId = null
+        state.recordingDownloadId = null
+        state.recordingsLoading = false
+    }
+
+    private fun clearDownloadedRecordings() {
+        resetRecordingRequests()
+        state.recordingDownloadError = null
+        state.recordingsError = null
+        state.recordings = null
+        state.changed()
+    }
+
+    private fun failRecordingDownload(message: String) {
+        val active = pendingDownload
+        val staged = cancelPendingPreparation()
+        pendingDownload = null
+        pendingDownloadRequestId = null
+        pendingDownloadMeta = null
+        downloadPreparing = false
+        downloadGeneration++
+        downloadTimerGeneration = -1L
+        handler.removeCallbacks(downloadTimeout)
+        if (active != null) {
+            active.cancel()
+            runRecordingIo { active.dispose() }
+        }
+        if (staged != null) abortStoredImport(staged)
+        state.recordingDownloadId = null
+        state.recordingDownloadError = message
+        state.changed()
+    }
+
+    /**
+     * Cancels all recording transfers/imports and queues [after] on the recording I/O worker once
+     * earlier begin/finish/abort tasks have drained. Never waits on the caller (main) thread.
+     */
+    private fun afterStoppingRecordingImports(after: () -> Unit) {
+        afterCancellingRecordings(
+            cancel = { resetRecordingRequests() },
+            clear = {
+                val task = Runnable { after() }
+                try {
+                    recordingIo.execute(task)
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    // A shut-down worker cannot have recording I/O queued; still keep clearing off main.
+                    Thread(task, "ezcall-receiver-recording-clear").apply { isDaemon = true }.start()
+                }
+            },
+        )
+    }
+
+    private fun runRecordingIo(task: () -> Unit) {
+        try {
+            recordingIo.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Service teardown may have shut the I/O worker down; cancellation already ran on main.
+        }
     }
 
     private fun receiveSyncControl(type: String, id: String, packet: JSONObject) {
@@ -2920,6 +3335,7 @@ internal class ReceiverService : Service() {
         clearPreparedLanAudio()
         localHotspot?.onSenderDisconnected()
         senderSupportsHotspot = false
+        resetRecordingRequests()
         incomingAudioOffer = null
         realAudioLog()?.add("Bluetooth disconnected during call audio")
         val hadUnconfirmedSms = pendingSmsID != null && !pendingSmsRecoverable
@@ -3431,4 +3847,14 @@ internal class ReceiverBoot : BroadcastReceiver() {
             else -> runCatching { ReceiverService.start(context) }.onFailure { context.receiverResumeNotice() }
         }
     }
+}
+
+/** Capability removal or disconnect always requires cancelling any pending recording transfer. */
+internal fun recordingCapabilityReset(recordingsSupported: Boolean, connected: Boolean): Boolean =
+    !recordingsSupported || !connected
+
+/** Orders recording cancellation before stored data/key clearing. */
+internal inline fun <T> afterCancellingRecordings(cancel: () -> Unit, clear: () -> T): T {
+    cancel()
+    return clear()
 }

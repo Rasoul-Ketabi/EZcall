@@ -172,4 +172,26 @@
     <string name="s_wireless_pair_port">Pairing port (optional)</string>
     <string name="s_send_sms_permission">Allow SMS in Android app permissions to send messages. Sharing the inbox is a separate choice.</string>
     <string name="s_read_sms_permission">Allow SMS in Android app permissions so EZcall can find the messages to update.</string>
+    <string name="s_recordings">Call recordings</string>
+    <string name="s_recordings_detail">Recordings are encrypted on this phone. Access is off by default.</string>
+    <string name="s_recordings_empty">No call recordings yet. Start a recording from the in-call screen while call audio is relayed to a receiving phone.</string>
+    <string name="s_recording_play">Play</string>
+    <string name="s_recording_stop">Stop</string>
+    <string name="s_recording_playing">Playing</string>
+    <string name="s_recording_tap_to_play">Tap to play</string>
+    <string name="s_recording_delete">Delete</string>
+    <string name="s_recording_delete_title">Delete recording?</string>
+    <string name="s_recording_delete_detail">This removes the encrypted recording from this phone. It cannot be undone.</string>
+    <string name="s_recording_play_failed">Could not play this recording.</string>
+    <string name="s_recording_unavailable">Recording needs active two-way call audio on this phone.</string>
+    <string name="s_recording_failed">Could not start recording. Check free storage and try again.</string>
+    <string name="s_recording_busy">Another call is being recorded. Stop it first.</string>
+    <string name="s_recording_missing">That recording is no longer on this phone.</string>
+    <string name="s_recording_need_wifi">Connect both phones to the same Wi-Fi to transfer this recording.</string>
+    <string name="s_recording_grant">Share recordings with %1$s</string>
+    <string name="s_recording_grant_detail">Allow access to names, numbers and all recordings. Turning this off does not erase copies already downloaded.</string>
+    <string name="s_recording_denied">Recording access is off.</string>
+    <string name="s_recording_consent">Only record with the agreement of everyone on this call. Start recording?</string>
+    <string name="s_recording_finish">Stop recording</string>
+    <string name="s_recording_wait">Wait for the call to end before playing a recording.</string>
 </resources>
