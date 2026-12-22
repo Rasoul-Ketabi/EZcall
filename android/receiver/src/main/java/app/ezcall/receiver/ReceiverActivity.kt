@@ -2614,7 +2614,9 @@ open class ReceiverActivity : AppCompatActivity() {
             .setNegativeButton(R.string.ez_cancel, null).setDestructiveButton(R.string.ez_forget) { _, _ ->
                 val running = ReceiverService.current
                 if (running != null) running.forget()
-                else runCatching { ReceiverVault(this).clear(); pairKey.forget() }.onSuccess {
+                else runCatching {
+                    clearStoredReceiverData(ReceiverVault(this), pairKey)
+                }.onSuccess {
                     ReceiverVpn.stop(this)
                     CallReminder.clear(this)
                     RelayConnectionService.unregister(this)
@@ -2622,7 +2624,9 @@ open class ReceiverActivity : AppCompatActivity() {
                     state.paired = false
                     ConnectionCheck.reset(this)
                     getSharedPreferences("paired_diagnostics", MODE_PRIVATE).edit().clear().apply()
-                    state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
+                    getSharedPreferences("receiver_call_audio_report", MODE_PRIVATE).edit().clear().apply()
+                    RecentOtpIndex.clear()
+                    state.data = ReceiverData()
                     state.detail = getString(R.string.r_pair_removed)
                 }.onFailure {
                     ModalSheetBuilder(this).setMessage(R.string.r_remove_failed)

@@ -3,7 +3,6 @@ import AppIntents
 import AVFoundation
 import BackgroundTasks
 import Contacts
-import DataDetection
 import Intents
 import SwiftUI
 import UIKit
@@ -1728,8 +1727,6 @@ private struct KeypadView: View {
     @State private var showingMatches = false
     @State private var enteredPlus = false
     @State private var contactAction: ContactAction?
-    @State private var clipboardNumber: String?
-    @State private var hasClipboardText = false
     @State private var carrierSIM: Int?
     @State private var showsCarrierResult = false
     @State private var carrierProblem: LocalizedStringKey?
@@ -1824,19 +1821,8 @@ private struct KeypadView: View {
         .onReceive(NotificationCenter.default.publisher(for: .CNContactStoreDidChange)) { _ in
             contactRevision += 1
         }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { refreshClipboard() }
-            else {
-                clipboardNumber = nil
-                hasClipboardText = false
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-            refreshClipboard()
-        }
         .task(id: scenePhase == .active ? contactRevision : -1) {
             if scenePhase == .active {
-                refreshClipboard()
                 await loadPhoneContacts()
             } else { phoneContacts = [] }
         }
@@ -1982,27 +1968,14 @@ private struct KeypadView: View {
                 .accessibilityLabel(number.isEmpty ? ezText("No number entered") : number)
                 .accessibilityIdentifier("keypad.number")
 
-            if !isCarrierMode, let pasted = clipboardNumber, pasted != number {
-                Button { applyPasted(pasted) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.on.clipboard")
-                        Text("Paste")
-                        phoneNumberText(pasted).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(.thinMaterial, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(ezText("Paste %@", pasted))
-                .accessibilityIdentifier("keypad.paste")
-            } else if !isCarrierMode && hasClipboardText {
+            if !isCarrierMode {
                 PasteButton(payloadType: String.self) { strings in
-                    if let first = strings.first { applyPasted(first) }
+                    guard strings.count == 1, let value = strings.first else { return }
+                    applyPasted(value)
                 }
                 .labelStyle(.titleAndIcon)
                 .buttonBorderShape(.capsule)
+                .frame(minHeight: 44)
                 .accessibilityIdentifier("keypad.paste")
             }
 
@@ -2209,30 +2182,6 @@ private struct KeypadView: View {
         }
         lastDialed = number
         relay.dial(number, sim: alwaysAskSIM ? nil : sim, sceneID: sceneID)
-    }
-
-    private func refreshClipboard() {
-        guard scenePhase == .active, !isCarrierMode else {
-            clipboardNumber = nil
-            hasClipboardText = false
-            return
-        }
-        hasClipboardText = UIPasteboard.general.hasStrings
-        clipboardNumber = nil
-        UIPasteboard.general.detectValues(for: [\.phoneNumbers]) { result in
-            let candidate: String?
-            if case .success(let values) = result {
-                candidate = values.phoneNumbers.lazy.compactMap {
-                    DialLink.pastedNumber(from: $0.phoneNumber)
-                }.first
-            } else {
-                candidate = nil
-            }
-            DispatchQueue.main.async {
-                guard self.scenePhase == .active, !self.isCarrierMode else { return }
-                self.clipboardNumber = candidate
-            }
-        }
     }
 
     private func applyPasted(_ value: String) {

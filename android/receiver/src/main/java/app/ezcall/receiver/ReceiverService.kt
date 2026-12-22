@@ -612,7 +612,7 @@ internal class ReceiverService : Service() {
         // Block queued writes before clearing so relayed data cannot reappear after the reset.
         leaving = true
         dropPendingPersist()
-        if (!runCatching { vault.clear(); key.forget() }.isSuccess) {
+        if (!runCatching { clearStoredReceiverData(vault, key) }.isSuccess) {
             leaving = false
             // Writes dropped above are restored from the live state.
             if (state.paired) persist(state.data, full = true)
@@ -627,10 +627,12 @@ internal class ReceiverService : Service() {
         ConnectionCheck.reset(this)
         diagnosticPreferences.edit().clear().apply()
         syncPreferences.edit().clear().apply()
+        callAudioReportPreferences().edit().clear().apply()
+        RecentOtpIndex.clear()
         state.lastSyncedAt = null
         state.syncFailed = false
         audioDiagnosticId = null
-        state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
+        state.data = ReceiverData()
         state.attempts = emptyList()
         clearSmsAlerts()
         alerts.cancel(CALL_ALERT)
@@ -1704,8 +1706,8 @@ internal class ReceiverService : Service() {
                 leaving = true
                 try {
                     dropPendingPersist()
-                    runCatching { vault.clear() }.onFailure { Log.w("EzcallReceiver", "Could not clear relayed data", it) }
-                    runCatching { key.forget() }.onFailure { Log.w("EzcallReceiver", "Could not forget the pairing key", it) }
+                    runCatching { clearStoredReceiverData(vault, key) }
+                        .onFailure { Log.w("EzcallReceiver", "Could not clear receiver data", it) }
                     runCatching { RelayConnectionService.unregister(this) }
                     ReceiverVpn.stop(this)
                     CallReminder.clear(this)
@@ -1713,10 +1715,12 @@ internal class ReceiverService : Service() {
                     runCatching { ConnectionCheck.reset(this) }
                     diagnosticPreferences.edit().clear().apply()
                     syncPreferences.edit().clear().apply()
+                    callAudioReportPreferences().edit().clear().apply()
+                    RecentOtpIndex.clear()
                     state.lastSyncedAt = null
                     state.syncFailed = false
                     audioDiagnosticId = null
-                    state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
+                    state.data = ReceiverData()
                     state.attempts = emptyList()
                     runCatching { stopAudio() }
                     runCatching { clearSmsAlerts() }
