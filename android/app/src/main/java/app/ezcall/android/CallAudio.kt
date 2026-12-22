@@ -2,6 +2,7 @@ package app.ezcall.android
 
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -16,6 +17,7 @@ import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -46,7 +48,12 @@ internal class CallAudio(private val context: Context, private val events: Event
 
     private val control = Executors.newSingleThreadExecutor()
     private val decoding = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(AudioBridge.LIVE_QUEUE_FRAMES), ThreadPoolExecutor.DiscardOldestPolicy())
+        ArrayBlockingQueue(AudioBridge.LIVE_QUEUE_FRAMES), ThreadFactory { task ->
+            Thread({
+                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                task.run()
+            }, "ezcall-decode").apply { isDaemon = true }
+        }, ThreadPoolExecutor.DiscardOldestPolicy())
     @Volatile private var link: Link? = null
     @Volatile private var stream: Stream? = null
     @Volatile var status = Status.NONE
@@ -315,6 +322,7 @@ internal class CallAudio(private val context: Context, private val events: Event
     }
 
     private fun read(current: Link) {
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
         try {
             while (true) {
                 val (type, frame) = AudioBridge.read(current.input)
@@ -424,7 +432,10 @@ internal class CallAudio(private val context: Context, private val events: Event
                 current.downlink.pack(frames)
             }
         }
-        for (packet in packets) events.onAudioPacket(current.attempt, readiness, current.seal.seal(packet), raw)
+        for (packet in packets) {
+            val sealed = synchronized(current.seal) { current.seal.seal(packet) }
+            events.onAudioPacket(current.attempt, readiness, sealed, raw)
+        }
     }
 
     private fun decode(current: Stream, readiness: Int, payload: ByteArray, receivedAt: Long, number: Long, raw: Boolean,

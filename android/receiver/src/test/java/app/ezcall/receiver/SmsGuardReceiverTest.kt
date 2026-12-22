@@ -12,6 +12,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmsGuardReceiverTest {
+    @Test fun quarantineIsOptInAndRoundTripsIndependentlyOfLabels() {
+        val message = classified()
+        val local = SmsLocal()
+        assertTrue(local.isGuardSpam(message))
+        assertFalse(local.quarantined(message))
+        assertTrue(local.blockGuardSender(message.address).quarantined(message))
+        val enabled = SmsLocal.decode(local.copy(quarantineSpam = true).encode())
+        assertTrue(enabled.quarantined(message))
+        assertFalse(enabled.allowGuardSender(message.address).quarantined(message))
+        assertFalse(enabled.copy(guardAllowed = setOf(message.id)).quarantined(message))
+    }
+
     private fun classified(
         id: String = "m1",
         address: String = "09350000000",

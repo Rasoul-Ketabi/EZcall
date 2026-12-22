@@ -30,8 +30,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import app.ezcall.android.AudioTestLog
 import app.ezcall.android.AudioTestMetric
+import app.ezcall.android.BoundedHandlerQueue
 import app.ezcall.android.CallMedia
 import app.ezcall.android.BleAudioChannel
+import app.ezcall.android.OrderedPacketGate
 import app.ezcall.android.LanAudio
 import app.ezcall.android.LanPcm
 import app.ezcall.android.NativeCallOpus
@@ -50,6 +52,7 @@ import org.json.JSONObject
 import app.ezcall.android.DiagnosticReportWire
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 internal enum class ReceiverCallTransport(val icon: Int, val label: Int) {
     INTERNET(R.drawable.receiver_internet, R.string.r_internet),
@@ -122,7 +125,7 @@ internal object ReceiverState {
     val listeners = mutableSetOf<() -> Unit>()
     var data = ReceiverData()
     var paired = false
-    var connected = false
+    @Volatile var connected = false
     var detail = ""
     var canControl = false
     var canDial = false
@@ -160,10 +163,10 @@ internal object ReceiverState {
     var simRoutes: SimRoutes? = null
     var networkPending = false
     var networkFailed = false
-    var audioMode = "none"
-    var inCall: ReceivedCall? = null
+    @Volatile var audioMode = "none"
+    @Volatile var inCall: ReceivedCall? = null
     var callTransport: ReceiverCallTransport? = null
-    var managedCalls: Map<String, ReceivedCall> = emptyMap()
+    @Volatile var managedCalls: Map<String, ReceivedCall> = emptyMap()
     var callControls = false
     var perSimAccounts = false
     val awaitingCallSimStatus get() = perSimAccounts && !senderStatusSeen
@@ -182,14 +185,15 @@ internal object ReceiverState {
     /** Wall-clock time of the last complete sync, if known. */
     var lastSyncedAt: Long? = null
     var smsReadIssue = 0
-    var microphoneOffered = false
-    var microphoneAvailable = false
-    var microphoneLive = false
+    @Volatile var microphoneOffered = false
+    @Volatile var microphoneAvailable = false
+    @Volatile var microphoneLive = false
     var lastCallAudio: AudioTestLog? = null
     fun changed() { listeners.toList().forEach { it() } }
 }
 
 private const val CALL_AUDIO_REPORT_TITLE = "ezcall Receiver real-call audio report"
+private const val MICROPHONE_HANDLER_FALLBACK_FRAMES = 8
 private fun Context.callAudioReportPreferences() = getSharedPreferences("receiver_call_audio_report", Context.MODE_PRIVATE)
 internal fun Context.lastCallAudioReport() = ReceiverState.lastCallAudio?.text(CALL_AUDIO_REPORT_TITLE)
     ?: callAudioReportPreferences().getString("last", null)
@@ -281,10 +285,10 @@ internal class ReceiverService : Service() {
     private var microphone = false
     private var microphoneDeferred = false
     private var microphoneRepairs = DeviceRepairs(limit = 1)
-    private var audio: ReceiverAudio? = null
-    private var playbackReady = false
-    private var seal: Wire.AudioSeal? = null
-    private var audioID: String? = null
+    @Volatile private var audio: ReceiverAudio? = null
+    @Volatile private var playbackReady = false
+    @Volatile private var seal: Wire.AudioSeal? = null
+    @Volatile private var audioID: String? = null
     private var audioDiagnosticId: String? = null
     private val diagnosticPreferences by lazy { getSharedPreferences("paired_diagnostics", MODE_PRIVATE) }
     private val syncPreferences by lazy { getSharedPreferences("receiver_sync", MODE_PRIVATE) }
@@ -307,13 +311,13 @@ internal class ReceiverService : Service() {
         runCatching { JSONArray(diagnosticPreferences.getString("audio_probes", "[]")) }.getOrElse { JSONArray() }
     // The local call survives gaps with no playback stream, including between sender offers.
     private var audioIntentID: String? = null
-    private var audioSession: Int? = null
+    @Volatile private var audioSession: Int? = null
     private var incomingAudioOffer: Pair<String, JSONObject>? = null
     private var latestAudioSession = 0
     private var audioRetryAcknowledged = false
     private var lastReadyID = 0
     private var pendingReadyID = 0
-    private var audioCommitted = false
+    @Volatile private var audioCommitted = false
     private var digitalAudioTest = false
     private var numberTest = false
     private var micTest = false
@@ -327,7 +331,7 @@ internal class ReceiverService : Service() {
 
     fun acceptPezhvak(id: String) {
         val (session, ready) = numberSession(id) ?: return
-        if (microphonePrompt(id) !== PezhvakTurn.Invite || !state.microphoneLive || muted || recovery != null) return
+        if (microphonePrompt(id) !== PezhvakTurn.Invite || !state.microphoneLive || muteState.muted || recovery != null) return
         if (send("pezhvak_accept", id, JSONObject().put("audio_session", session).put("ready_id", ready))) {
             micPrompt = PezhvakTurn.Pending
             state.changed()
@@ -384,9 +388,9 @@ internal class ReceiverService : Service() {
         return (audioSession ?: return null) to pendingReadyID
     }
     private var calibratingAudio = false
-    private var reportHealth = false
+    @Volatile private var reportHealth = false
     private var healthReceived = false
-    private var healthSent = 0
+    private val healthSent = AtomicInteger()
     private var healthPlayed = false
     private val retryAudioReadiness = Runnable { updateAudioReadiness() }
     private val repeatReady = Runnable {
@@ -397,13 +401,14 @@ internal class ReceiverService : Service() {
         val queued = send("audio_ready", id, JSONObject().put("audio_session", session).put("ready_id", pendingReadyID))
         realAudioLog()?.add("Audio activation pending, repeated readiness once: sent=$queued")
     }
-    private var lanAudio: LanAudio? = null
-    private var keepsWifiAudio = false
+    @Volatile private var lanAudio: LanAudio? = null
+    @Volatile private var microphoneUplink: MicrophoneUplinkSession<MicrophoneUplinkFrame>? = null
+    @Volatile private var keepsWifiAudio = false
     private var preparedLanAudio: Pair<String, LanAudio>? = null
     private var lastWifiAudioAt: Long? = null
     private var reportedAudioID: String? = null
     private var pairedAudio = false
-    private var lanPcm = false
+    @Volatile private var lanPcm = false
     private val downlinkReception = ReceiverDownlinkReception()
     private var audioModeRequested = false
     private var senderSignal: Int? = null
@@ -428,7 +433,7 @@ internal class ReceiverService : Service() {
     private var pendingNetworkID: String? = null
     private data class PhoneToolRequest(val id: String, val action: String, val keepOnReconnect: Boolean)
     private var phoneRequest: PhoneToolRequest? = null
-    private var pendingCall: CallAction? = null
+    @Volatile private var pendingCall: CallAction? = null
     private val pendingCallID get() = pendingCall?.id
     val systemCalls = mutableMapOf<String, RelayConnection>()
     private val locallyAnswered = mutableSetOf<String>()
@@ -457,7 +462,7 @@ internal class ReceiverService : Service() {
         if (snapshot?.wantsLan == true) retrySyncOverBle()
         else finishSync("Sync timed out. Try again.")
     }
-    private var recovery: ReceiverCallRecovery? = null
+    @Volatile private var recovery: ReceiverCallRecovery? = null
     private var resumeSupported = false
     private var persistentCallSupported = false
     private var ringPresentationSupported = false
@@ -1283,8 +1288,8 @@ internal class ReceiverService : Service() {
 
     fun mute() {
         if (state.microphoneAvailable) {
-            applyMicrophoneMute(!muted)
-            realAudioLog()?.add("Microphone muted=$muted")
+            applyMicrophoneMute(!muteState.muted)
+            realAudioLog()?.add("Microphone muted=${muteState.muted}")
             state.changed()
         }
     }
@@ -1303,16 +1308,18 @@ internal class ReceiverService : Service() {
 
     fun setSystemMuted(id: String, value: Boolean) {
         if (systemCalls[id] == null) return
-        if (value != muted) realAudioLog()?.add("System microphone muted=$value")
+        if (value == muteState.muted) return
+        realAudioLog()?.add("System microphone muted=$value")
         applyMicrophoneMute(value)
         state.changed()
     }
 
     private fun applyMicrophoneMute(value: Boolean) {
-        muted = value
-        audio?.microphoneMute?.setMuted(value)
-        if (value) clearMicrophonePackets()
-        state.microphoneLive = state.microphoneAvailable && !value
+        muteState.setMuted(value, { action -> invalidateMicrophoneUplink(action) }) {
+            audio?.microphoneMute?.setMuted(value)
+            if (value) clearMicrophonePackets()
+            state.microphoneLive = state.microphoneAvailable && !value
+        }
         updateMutedGatt()
     }
 
@@ -1324,7 +1331,7 @@ internal class ReceiverService : Service() {
         override fun run() {
             val channel = link ?: return
             val cipher = seal ?: return
-            if (!muted || !audioCommitted || recovery != null || !state.connected ||
+            if (!muteState.muted || !audioCommitted || recovery != null || !state.connected ||
                 !state.microphoneOffered || !channel.usesGattAudio() || lanAudio?.ready() == true) return
             val now = SystemClock.elapsedRealtime()
             val sent = runCatching { channel.sendAudio(cipher.seal(silence), now + 40, now) }.getOrDefault(false)
@@ -1334,10 +1341,10 @@ internal class ReceiverService : Service() {
 
     private fun updateMutedGatt() {
         handler.removeCallbacks(mutedGatt)
-        if (needsMutedGatt && muted && audioCommitted && !calibratingAudio) handler.post(mutedGatt)
+        if (needsMutedGatt && muteState.muted && audioCommitted && !calibratingAudio) handler.post(mutedGatt)
     }
 
-    private var muted = false
+    private val muteState = ReceiverMuteState()
 
     private fun rekey(used: ByteArray, next: ByteArray): Boolean {
         check(!leaving && !closing)
@@ -1572,10 +1579,10 @@ internal class ReceiverService : Service() {
                 handler.removeCallbacks(retryCallRecovery)
                 val deferred = incomingAudioOffer?.takeIf { it.first == id }
                 incomingAudioOffer = null
-                recovery = null
+                invalidateMicrophoneUplink { recovery = null }
                 handler.removeCallbacks(watchRetainedWifi)
                 if (message.optBoolean("audio")) {
-                    if (retainedWifi) link?.selectMedia(CallMedia.WIFI)
+                    if (retainedWifi) invalidateMicrophoneUplink { link?.selectMedia(CallMedia.WIFI) }
                     else if (keepsWifiAudio) stopPlayback()
                     show("Call reconnected.")
                     updateAudioReadiness()
@@ -1639,7 +1646,7 @@ internal class ReceiverService : Service() {
             }
             LanAudio.REFRESH_MESSAGE -> if (id == audioID && recovery == null &&
                 audioSession != null && message.opt("audio_session") == audioSession) {
-                lanAudio?.updateOffer(message)
+                invalidateMicrophoneUplink { lanAudio?.updateOffer(message) }
             }
             "audio_active" -> if (id == audioID && recovery == null && audioSession != null &&
                 message.optInt("audio_session") == audioSession && pendingReadyID > 0 &&
@@ -2229,11 +2236,17 @@ internal class ReceiverService : Service() {
     }
 
     private fun releaseMicrophone() {
-        microphoneDeferred = false
-        val wasEnabled = microphone
-        microphone = false
-        state.microphoneAvailable = false
-        state.microphoneLive = false
+        val session = microphoneUplink
+        microphoneUplink = null
+        var wasEnabled = false
+        val update = {
+            microphoneDeferred = false
+            wasEnabled = microphone
+            microphone = false
+            state.microphoneAvailable = false
+            state.microphoneLive = false
+        }
+        if (session == null) update() else session.close(update)
         if (wasEnabled && !closing) runCatching { updateForeground() }
     }
 
@@ -2291,8 +2304,18 @@ internal class ReceiverService : Service() {
             keyBytes?.fill(0)
             return
         }
+        // The Android Receiver does not advertise LanPcm.CAPABILITY. An explicit raw 10 ms
+        // offer is accepted only for compatibility on the unpinned Wi-Fi path; pinned Wi-Fi
+        // (media="wifi") always uses Opus both ways and has no raw uplink path.
+        val offeredLanPcm = message.optBoolean(LanPcm.CAPABILITY)
+        val pinnedWifiOffer = media == CallMedia.WIFI
+        if (!ReceiverLanPcm.acceptsExplicitOffer(offeredLanPcm, pinnedWifiOffer) && offeredLanPcm) {
+            Log.w("EzcallReceiver", "Rejected raw 10 ms PCM offer on pinned Wi-Fi")
+            keyBytes.fill(0)
+            return
+        }
         stopPlayback(notifySender = false)
-        link?.selectMedia(media)
+        invalidateMicrophoneUplink { link?.selectMedia(media) }
         val cipher = Wire.AudioSeal(keyBytes, Wire.AudioSeal.IPHONE_TO_ANDROID, Wire.AudioSeal.ANDROID_TO_IPHONE)
         seal = cipher
         audioID = id
@@ -2310,7 +2333,6 @@ internal class ReceiverService : Service() {
             message.opt(LanAudio.KEEP_CAPABILITY) == true
         dtmfOffered = message.optBoolean("dtmf")
         if (session != null) latestAudioSession = session
-        val offeredLanPcm = message.optBoolean(LanPcm.CAPABILITY)
         if (preparedLanAudio?.first == id) {
             if (media == CallMedia.WIFI && message.optBoolean(LanAudio.PREPARED_FIELD)) {
                 lanAudio = preparedLanAudio?.second
@@ -2416,7 +2438,7 @@ internal class ReceiverService : Service() {
         var window = 0
         fun reset() {
             healthReceived = false
-            healthSent = 0
+            healthSent.set(0)
             healthPlayed = false
         }
         reset()
@@ -2427,8 +2449,8 @@ internal class ReceiverService : Service() {
                 if (recovery == null) {
                     send("audio_health", id, JSONObject().put("audio_session", session).put("ready_id", ready)
                         .put("window", ++window).put("received", healthReceived).put("played", healthPlayed)
-                        .put("mic_expected", state.microphoneOffered && !muted && permitsTestAudio(SystemClock.elapsedRealtime()))
-                        .put("sending", !muted && healthSent >= 20))
+                        .put("mic_expected", state.microphoneOffered && !muteState.muted && permitsTestAudio(SystemClock.elapsedRealtime()))
+                        .put("sending", !muteState.muted && healthSent.get() >= 20))
                 }
                 reset()
                 handler.postDelayed(this, 3_000)
@@ -2452,49 +2474,127 @@ internal class ReceiverService : Service() {
         val payloadLimit = link?.audioPayloadLimit()?.takeIf { it > 0 } ?: return
         diagnostics?.add("Microphone Opus payload limit: $payloadLimit bytes")
         val mute = media.microphoneMute
-        mute.setMuted(muted)
+        mute.setMuted(muteState.muted)
         val pinnedWifi = link?.usesPinnedWifi() == true
-        val pcmPath = lanAudio?.takeIf { lanPcm && !pinnedWifi }
-        val sendRaw: ((ByteArray, Long, MicrophoneMute.State) -> Boolean)? = pcmPath?.let { path ->
-            { bytes, capturedAt, capture ->
-                if (!path.ready()) false else {
-                    val frame = bytes.copyOf()
-                    val expires = minOf(SystemClock.elapsedRealtime() + LanPcm.QUEUE_MS, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
-                    handler.post {
-                        if (lanAudio === path && currentCapture() && mute.accepts(capture) && microphoneSending(capturedAt)) {
-                            if (path.send(cipher.seal(frame), expires) && reportHealth) healthSent++
-                        }
-                    }
-                    true
+        // Pinned Wi-Fi has no raw uplink path; startAudio rejects an explicit raw offer there.
+        val lanPcmMode = lanPcm && !pinnedWifi
+        fun captureAllowed() = audio === media && seal === cipher && audioID == id && acceptsAudio(id)
+        val pcmPath = lanAudio?.takeIf { lanPcmMode && !pinnedWifi }
+        val sendOrder = OrderedPacketGate()
+        val handlerFallback = BoundedHandlerQueue(
+            capacity = MICROPHONE_HANDLER_FALLBACK_FRAMES,
+            post = { runnable -> handler.post(runnable) },
+            onDrop = { count -> diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, count) },
+            onError = { error ->
+                diagnostics?.add("Microphone uplink handler failed: ${error.javaClass.simpleName}")
+                Log.w("EzcallReceiver", "Microphone uplink handler failed", error)
+            }
+        )
+        lateinit var uplink: MicrophoneUplinkQueue<MicrophoneUplinkFrame>
+        fun processFrame(token: Long, frame: MicrophoneUplinkFrame) {
+            if (!captureAllowed() || !microphoneSending(frame.capturedAt) || !mute.accepts(frame.capture)) return
+            if (frame.raw) {
+                val path = pcmPath ?: return
+                if (lanAudio !== path || !path.ready() || SystemClock.elapsedRealtime() >= frame.expiresAt) return
+                val packet = runCatching { synchronized(cipher) { cipher.seal(frame.bytes) } }
+                    .onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }
+                    .getOrNull() ?: return
+                val sequence = sendOrder.nextSubmission()
+                when (sendOrder.trySend(sequence) { path.send(packet, frame.expiresAt) }) {
+                    OrderedPacketGate.Result.SENT -> if (reportHealth) healthSent.incrementAndGet()
+                    OrderedPacketGate.Result.STALE -> diagnostics?.count(AudioTestMetric.UPLINK_STALE)
+                    OrderedPacketGate.Result.FAILED -> diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
                 }
+                return
+            }
+            diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
+            if (SystemClock.elapsedRealtime() >= frame.expiresAt) {
+                diagnostics?.count(AudioTestMetric.UPLINK_STALE)
+                return
+            }
+            val sealed = runCatching { synchronized(cipher) { cipher.seal(frame.bytes) } }
+                .onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }
+                .getOrNull()
+            if (sealed == null) {
+                diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+                return
+            }
+            val sequence = sendOrder.nextSubmission()
+            val path = lanAudio
+            if (path != null && path.ready() && (pinnedWifi || !lanPcmMode)) {
+                when (sendOrder.trySend(sequence) { path.send(sealed, frame.expiresAt) }) {
+                    OrderedPacketGate.Result.SENT -> {
+                        diagnostics?.count(AudioTestMetric.UPLINK_QUEUED)
+                        if (reportHealth) healthSent.incrementAndGet()
+                        return
+                    }
+                    OrderedPacketGate.Result.STALE -> {
+                        diagnostics?.count(AudioTestMetric.UPLINK_STALE)
+                        return
+                    }
+                    OrderedPacketGate.Result.FAILED -> Unit
+                }
+            }
+            if (pinnedWifi) {
+                diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+                return
+            }
+            val accepted = handlerFallback.submit {
+                uplink.ifCurrent(token) {
+                    if (!captureAllowed() || !mute.accepts(frame.capture) || !microphoneSending(frame.capturedAt)) return@ifCurrent
+                    if (SystemClock.elapsedRealtime() >= frame.expiresAt) {
+                        diagnostics?.count(AudioTestMetric.UPLINK_STALE)
+                        return@ifCurrent
+                    }
+                    when (sendOrder.trySend(sequence) {
+                        runCatching { link?.sendAudio(sealed, frame.expiresAt, frame.readyAt) == true }
+                            .getOrDefault(false)
+                    }) {
+                        OrderedPacketGate.Result.SENT -> {
+                            diagnostics?.count(AudioTestMetric.UPLINK_QUEUED)
+                            if (reportHealth) healthSent.incrementAndGet()
+                        }
+                        OrderedPacketGate.Result.STALE -> diagnostics?.count(AudioTestMetric.UPLINK_STALE)
+                        OrderedPacketGate.Result.FAILED -> diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+                    }
+                }
+            }
+            if (!accepted) diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+        }
+        microphoneUplink?.close()
+        val queue = MicrophoneUplinkQueue(
+            capacity = 16,
+            process = ::processFrame,
+            onDrop = { count -> diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_DROPPED, count) },
+            onError = { error ->
+                diagnostics?.add("Microphone uplink worker failed: ${error.javaClass.simpleName}")
+                Log.w("EzcallReceiver", "Microphone uplink worker failed", error)
+            }
+        )
+        uplink = queue
+        microphoneUplink = MicrophoneUplinkSession(queue, handlerFallback)
+        val sendRaw: ((ByteArray, Long, MicrophoneMute.State) -> Boolean)? = pcmPath?.let { path ->
+            sendRaw@{ bytes, capturedAt, capture ->
+                if (!path.ready()) return@sendRaw false
+                val expires = minOf(SystemClock.elapsedRealtime() + LanPcm.QUEUE_MS, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
+                val accepted = uplink.offer(MicrophoneUplinkFrame(bytes.copyOf(), raw = true, capturedAt = capturedAt,
+                    readyAt = capturedAt, expiresAt = expires, capture = capture)) != null
+                if (!accepted) diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+                accepted
             }
         }
-        media.startMicrophone(payloadLimit, sendRaw, send = { bytes, capturedAt, capture ->
+        media.startMicrophone(payloadLimit, sendRaw, send = send@{ bytes, capturedAt, capture ->
             val readyAt = SystemClock.elapsedRealtime()
             val expires = minOf(readyAt + 80, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
-            handler.post {
-                if (!currentCapture()) return@post
-                diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
-                if (!mute.accepts(capture) || !microphoneSending(capturedAt)) return@post
-                if (SystemClock.elapsedRealtime() >= expires) {
-                    diagnostics?.count(AudioTestMetric.UPLINK_STALE)
-                    return@post
-                }
-                val queued = runCatching {
-                    val packet = cipher.seal(bytes)
-                    val sent = if (pinnedWifi) lanAudio?.send(packet, expires) == true
-                        else (!lanPcm && lanAudio?.send(packet, expires) == true) ||
-                            link?.sendAudio(packet, expires, readyAt) == true
-                    sent
-                }.onFailure { error -> diagnostics?.add("Microphone packet could not be sealed or queued: ${error.javaClass.simpleName}") }.getOrDefault(false)
-                if (queued && reportHealth) healthSent++
-                diagnostics?.count(if (queued) AudioTestMetric.UPLINK_QUEUED else AudioTestMetric.UPLINK_QUEUE_REJECTED)
-            }
+            val accepted = uplink.offer(MicrophoneUplinkFrame(bytes, raw = false, capturedAt = capturedAt,
+                readyAt = readyAt, expiresAt = expires, capture = capture)) != null
+            if (!accepted) diagnostics?.count(AudioTestMetric.UPLINK_QUEUE_REJECTED)
+            accepted
         }, onRecording = {
             handler.post {
                 if (currentCapture()) {
                     state.microphoneAvailable = true
-                    state.microphoneLive = !muted
+                    state.microphoneLive = !muteState.muted
                     Log.i("EzcallReceiver", "Microphone capture started")
                     updateAudioReadiness()
                 }
@@ -2519,11 +2619,11 @@ internal class ReceiverService : Service() {
                     microphoneDeferred = true
                     pauseAudioRoute()
                     updateAudioReadiness()
-                    if (error !is SecurityException && !calibratingAudio && !muted &&
+                    if (error !is SecurityException && !calibratingAudio && !muteState.muted &&
                         microphoneRepairs.reserve(SystemClock.elapsedRealtime())) {
                         handler.postDelayed({
                             if (!closing && !leaving && currentCapture() && microphoneDeferred &&
-                                recovery == null && !muted && appVisible() &&
+                                recovery == null && !muteState.muted && appVisible() &&
                                 checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                 diagnostics?.add("Retrying interrupted microphone in the foreground")
                                 retryDeferredMicrophone()
@@ -2548,7 +2648,13 @@ internal class ReceiverService : Service() {
             state.call(audioID)?.let { it.state == "active" && it.acceptsAudio() } == true &&
             lanAudio?.ready() == true
 
+    private fun invalidateMicrophoneUplink(action: () -> Unit = {}) {
+        val session = microphoneUplink
+        if (session == null) action() else session.invalidate(action)
+    }
+
     private fun clearMicrophonePackets() {
+        invalidateMicrophoneUplink()
         lanAudio?.discardPending()
         link?.clearMicrophonePackets()
     }
@@ -2595,11 +2701,13 @@ internal class ReceiverService : Service() {
         handler.removeCallbacks(retryAudioReadiness)
         val revision = pendingReadyID
         val session = audioSession
-        pendingReadyID = 0
-        audioCommitted = false
-        setCallTransport(null)
-        lanAudio?.discardPending()
-        audio?.discardPlayback()
+        invalidateMicrophoneUplink {
+            pendingReadyID = 0
+            audioCommitted = false
+            setCallTransport(null)
+            clearMicrophonePackets()
+            audio?.discardPlayback()
+        }
         if (!supportsAudioRoute || (session != null && revision == 0)) return
         val id = audioID ?: return
         val body = session?.let { JSONObject().put("audio_session", it).put("ready_id", revision) }
@@ -2613,7 +2721,7 @@ internal class ReceiverService : Service() {
         val raw = lanPcm && transport == ReceiverCallTransport.WIFI
         if (raw && packet.size != LanPcm.PACKET_BYTES) return
         val cipher = seal ?: return
-        val frame = cipher.open(packet)
+        val frame = synchronized(cipher) { cipher.open(packet) }
         if (frame != null) {
             val sequence = Wire.AudioSeal.sequence(packet)
             if (reportHealth) healthReceived = true
@@ -2636,7 +2744,7 @@ internal class ReceiverService : Service() {
     private fun setCallTransport(transport: ReceiverCallTransport?) {
         if (transport == null) lastWifiAudioAt = null
         if (state.callTransport == transport) return
-        state.callTransport = transport
+        invalidateMicrophoneUplink { state.callTransport = transport }
         if (!closing) alerts.notify(LINK_ALERT, linkNotification())
         state.changed()
     }
@@ -2644,6 +2752,13 @@ internal class ReceiverService : Service() {
     private fun stopPlayback(notifySender: Boolean = true) {
         needsMutedGatt = false
         handler.removeCallbacks(mutedGatt)
+        val session = microphoneUplink
+        microphoneUplink = null
+        if (session == null) stopPlaybackLocked(notifySender)
+        else session.close { stopPlaybackLocked(notifySender) }
+    }
+
+    private fun stopPlaybackLocked(notifySender: Boolean) {
         handler.removeCallbacks(repeatReady)
         handler.removeCallbacks(retryAudioReadiness)
         val downlink = downlinkReception.finish()
@@ -2692,7 +2807,7 @@ internal class ReceiverService : Service() {
         incomingAudioOffer = null
         audioIntentID = null
         releaseMicrophone()
-        muted = false
+        muteState.clear()
         scheduleVpn()
     }
 
@@ -2713,6 +2828,7 @@ internal class ReceiverService : Service() {
 
     private fun disconnected() {
         handler.removeCallbacks(retryCallRecovery)
+        invalidateMicrophoneUplink()
         alerts.cancel(BATTERY_ALERT)
         if (closing || leaving) {
             alerts.cancel(LOST_ALERT)
@@ -2741,7 +2857,7 @@ internal class ReceiverService : Service() {
             interruptedID != null) {
             val interrupted = ReceiverCallRecovery(interruptedID, SystemClock.elapsedRealtime() + ReceiverCallRecovery.WINDOW_MS,
                 persistent = persistentCallSupported)
-            recovery = interrupted
+            invalidateMicrophoneUplink { recovery = interrupted }
             if (link?.radioOn() == true && hasRetainedWifiAudio()) {
                 realAudioLog()?.add("Keeping authenticated Wi-Fi audio during Bluetooth recovery")
                 handler.post(watchRetainedWifi)
@@ -2760,7 +2876,7 @@ internal class ReceiverService : Service() {
                 }
             }, ReceiverCallRecovery.WINDOW_MS)
         } else if (recovery == null || leaving || closing) {
-            recovery = null
+            invalidateMicrophoneUplink { recovery = null }
             state.inCall = null
             stopAudio()
         } else recovery?.let {
@@ -2891,7 +3007,7 @@ internal class ReceiverService : Service() {
         val interrupted = recovery ?: return
         handler.removeCallbacks(retryCallRecovery)
         incomingAudioOffer = null
-        recovery = null
+        invalidateMicrophoneUplink { recovery = null }
         stopAudio()
         if (!interrupted.confirmedActive) {
             state.managedCalls = state.managedCalls - interrupted.id
