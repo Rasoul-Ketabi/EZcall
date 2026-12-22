@@ -30,7 +30,7 @@
 
 ## Next iOS release
 
-- The owner requires CarPlay Communication for the next iOS publication. Follow the [CarPlay release checklist](ios/README.md#carplay) before signing and publishing. Verify Apple approval, the refreshed distribution profile and the entitlements in the actual signed app. Report a pending approval to the owner before publication.
+- The owner approved publishing 1.0.5 without CarPlay. The next iOS publication after 1.0.5 requires CarPlay Communication. Follow the [CarPlay release checklist](ios/README.md#carplay) before signing and publishing. Verify Apple approval, the refreshed distribution profile and the entitlements in the actual signed app. Report a pending approval to the owner before publication.
 
 ## Release integration
 

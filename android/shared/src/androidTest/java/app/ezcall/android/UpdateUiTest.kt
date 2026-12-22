@@ -37,7 +37,7 @@ class UpdateUiTest {
             }
             settings.click()
             assertTrue("Settings screen did not open", device.wait(Until.hasObject(By.text("Settings")), 8_000))
-            val label = "Check for app updates"
+            val label = "Check for updates"
             val update = By.text(label)
             if (!device.wait(Until.hasObject(update), 2_000) &&
                 device.hasObject(By.clazz(ScrollView::class.java).scrollable(true))) {

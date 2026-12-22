@@ -63,7 +63,7 @@ In Calls, use the All Calls and Missed Calls filter. A bell beside a missed numb
 
 ### Next release checklist
 
-- [ ] Complete the [Apple CarPlay request](https://developer.apple.com/contact/request/carplay/) under Investimore AB for EasyCall, bundle ID `app.xcall.relay`, [App Store listing](https://apps.apple.com/app/id6839342016). Select Communication. An authorized team representative must accept the CarPlay Entitlement Addendum. As of 2026-12-16 the form was opened and the category selected. Submission and approval remain unconfirmed.
+- [ ] Complete the [Apple CarPlay request](https://developer.apple.com/contact/request/carplay/) under Investimore AB for EasyCall, bundle ID `app.xcall.relay`, [App Store listing](https://apps.apple.com/app/id6839342016). Select Communication. An authorized team representative must accept the CarPlay Entitlement Addendum. Apple Developer showed No Requests for Communication on 2026-12-22 UTC. The owner approved shipping 1.0.5 without CarPlay.
 - [ ] Record the request confirmation and Apple's decision. After approval, enable Communication on the App ID and regenerate the distribution provisioning profile.
 - [ ] Build with `EZCALL_CALLING_APP_ENTITLEMENTS=EzcallCarPlay.entitlements`. Inspect the exported app using `security cms -D -i "$app/embedded.mobileprovision"` and `codesign -d --entitlements :- "$app"` on macOS. Verify `com.apple.developer.carplay-communication` is true in both, verify the application identifier, and retain the other Release capabilities.
 - [ ] Test Favorites, Recents, Siri calls, SIM selection, incoming and outgoing CallKit audio, disconnection and reconnection on a CarPlay system. Disclose CarPlay API use in the App Review notes.
