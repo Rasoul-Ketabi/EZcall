@@ -63,7 +63,7 @@ internal class VpnShare(
     private fun available(): Boolean = android.os.SystemClock.elapsedRealtime() < deadline &&
         manager.activeNetwork == network &&
         manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true &&
-        manager.getLinkProperties(network)?.routes?.any { it.usableDefault() && it.destination.address is Inet4Address } == true
+        manager.getLinkProperties(network)?.supportsVpnSharing() == true
 
     private fun tunnel(client: Socket) {
         client.soTimeout = 8_000

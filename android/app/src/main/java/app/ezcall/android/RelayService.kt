@@ -1036,9 +1036,7 @@ internal class RelayService : Service() {
         val network = vpnManager.activeNetwork ?: return null
         return network.takeIf {
             vpnManager.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true &&
-                vpnManager.getLinkProperties(it)?.routes?.any { route ->
-                    route.usableDefault() && route.destination.address is java.net.Inet4Address
-                } == true
+                vpnManager.getLinkProperties(it)?.supportsVpnSharing() == true
         }
     }
 
