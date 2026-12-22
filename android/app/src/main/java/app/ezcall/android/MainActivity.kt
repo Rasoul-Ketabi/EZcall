@@ -257,6 +257,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        if (modem && savedInstanceState == null && !PairedReceivers.exists(this)) {
+            page = Page.SHARING
+            detail = null
+        }
         audioSetupParent = savedInstanceState?.getString("audioSetupParent")?.let { saved ->
             Detail.entries.firstOrNull { it.name == saved }
         }
@@ -569,6 +573,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (modem) guestVpn.watch(true)
         runCatching { SenderSmsOutbox(this).arm() }
         RelayState.listener = ::render
         RelayState.callAudioListeners.add(callAudioNavigation)
@@ -643,6 +648,7 @@ class MainActivity : AppCompatActivity() {
         SenderTasks.listeners.remove(taskListener)
         Shizuku.removeBinderReceivedListener(shizukuConnected)
         Shizuku.removeBinderDeadListener(shizukuDisconnected)
+        if (modem) guestVpn.watch(false)
         super.onStop()
     }
 
@@ -839,6 +845,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderUnpairedConnection(panel: LinearLayout) {
+        if (modem) {
+            panel.addView(tonalButton(getString(R.string.guest_title)) { openSenderPage(Page.SHARING) }, space())
+        }
         val card = stack().apply {
             if (!shortScreen) addView(artwork(R.drawable.sender_connection_art).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -1205,6 +1214,7 @@ class MainActivity : AppCompatActivity() {
         val panel = sharingPanel ?: return
         panel.removeAllViews()
         val inGuide = detail == Detail.GUIDE
+        if (modem && !inGuide) addGuestVpn(panel)
         val callsEnabled = Feature.CALLS.active(this) || Feature.CALLS in selectedSharing
         val sections = listOf(
             R.string.s_ui_calls_group to listOf(Feature.CALLS, Feature.CALLER, Feature.CALL_HISTORY, Feature.CONTROL),
@@ -1408,6 +1418,41 @@ class MainActivity : AppCompatActivity() {
             ?: getString(R.string.s_paired_device_number, suffix)
     }
 
+    private val modem = HotspotVpn.modem(Build.MODEL, Build.VERSION.SDK_INT)
+    private val guestVpn by lazy {
+        HotspotVpn(this) {
+            renderSharing()
+            updateLinkHealth(RelayState.current)
+        }
+    }
+
+    private fun addGuestVpn(panel: LinearLayout) {
+        val status = guestVpn.state
+        panel.addView(groupLabel(R.string.guest_section), space())
+        panel.addView(surfaceCard(stack().apply {
+            addView(sharingToggle(getString(R.string.guest_title), getString(status.message),
+                enabled = status.canChange, checked = status.requested) { enable ->
+                renderSharing() // Only reflect the router's confirmed state, including after cancellation.
+                ModalSheetBuilder(this@MainActivity)
+                    .setTitle(if (enable) R.string.guest_start else R.string.guest_stop)
+                    .setMessage(if (enable) R.string.guest_consent else R.string.guest_restore)
+                    .setNegativeButton(R.string.ez_cancel, null)
+                    .setPositiveButton(if (enable) R.string.guest_start else R.string.guest_stop) { _, _ ->
+                        guestVpn.setEnabled(enable)
+                    }.show()
+            }, space())
+            if (status.phase !in listOf("missing", "unverified", "checking")) {
+                addView(divider(), space())
+                addView(textButton(getString(R.string.guest_manage)) {
+                    val intent = runCatching { guestVpn.open() }.getOrNull()
+                    if (intent == null || runCatching { startActivity(intent) }.isFailure)
+                        alert(getString(R.string.guest_unknown))
+                }, space())
+            }
+        }), space(top = 8))
+        panel.addView(body(getString(R.string.guest_help)), space(top = 6))
+    }
+
     private fun changeVpnSharing(enabled: Boolean) {
         fun select(id: String?) {
             val paired = PairedReceivers(this)
@@ -1443,6 +1488,15 @@ class MainActivity : AppCompatActivity() {
             addView(sharingToggle(getString(R.string.vpn_title), help, enabled = !applying,
                 checked = saved != null, change = ::changeVpnSharing), space())
             addView(divider(), space())
+            if (!modem) HotspotVpn.nativeSharing(this@MainActivity)?.let { enabled ->
+                addView(settingsRow(R.drawable.ic_devices, getString(R.string.guest_title),
+                    getString(if (enabled) R.string.guest_native_on else R.string.guest_native_off)) {
+                    runCatching { startActivity(Intent("android.settings.TETHER_SETTINGS")) }
+                        .recoverCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
+                        .onFailure { alert(getString(R.string.s_permission_denied)) }
+                }.view, space())
+                addView(divider(), space())
+            }
             val internetAllowed = SenderNetworkControl.allowed(this@MainActivity)
             addView(sharingToggle(getString(R.string.s_sender_network_allow), getString(R.string.s_sender_network_help),
                 visibleSummary = null, enabled = !applying, checked = internetAllowed) {
@@ -1849,7 +1903,8 @@ class MainActivity : AppCompatActivity() {
             panel.removeAllViews()
             panel.addView(sectionTitle(getString(R.string.ez_health_title), R.style.TextAppearance_ezcall_TitleMedium))
             healthRows = PezhvakPanel(this).configure(listOf(R.string.ez_health_link, R.string.ez_health_control,
-                R.string.ez_health_audio, R.string.ez_health_alerts, R.string.ez_health_vpn),
+                R.string.ez_health_audio, R.string.ez_health_alerts, R.string.ez_health_vpn) +
+                listOfNotNull(R.string.guest_label.takeIf { modem }),
                 R.style.TextAppearance_ezcall_BodyMedium, color(MaterialR.attr.colorOnSurface))
             panel.addView(healthRows, space(top = 8))
             addDoctor(panel)
@@ -1871,6 +1926,7 @@ class MainActivity : AppCompatActivity() {
             show(R.string.ez_health_audio, if (attached) RelayService.audioHealth(selected?.id) else R.string.ez_health_unknown)
             show(R.string.ez_health_alerts, if (Pezhvak.notifications(this@MainActivity)) R.string.ez_health_on else R.string.ez_health_inactive)
             show(R.string.ez_health_vpn, RelayState.vpnStatus)
+            if (modem) show(R.string.guest_label, guestVpn.state.message)
         }
     }
 

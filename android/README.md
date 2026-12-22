@@ -19,6 +19,14 @@ Older receivers that only request a manual HTTPS proxy retain the one-hour CONNE
 
 Compare the public IP in a browser and another app on both phones. Check DNS, UDP and IPv6 with the VPN active and verify the behavior after stopping the sender VPN, switching networks, unpairing and turning the sender switch off. Test the saved choice after a reboot and verify that a different paired phone cannot start a tunnel. Confirm calls and SMS still work during sharing.
 
+## VPN for hotspot guests
+
+On a rooted Samsung SCR01 running Android 11, install Sender and the matching ARM64 Stockland VPN Router 0.6.1 pilot on the modem. In the router, select a profile and use a password-protected hotspot. Turn off other Android VPNs on the modem. In Sender → Sharing, choose **VPN for all hotspot guests** and confirm. Grant root only to the router. No Bluetooth pairing, guest app, manual proxy or QR scan is needed for guests. The phone-to-modem QR is for importing a profile.
+
+Restart the hotspot once after initial setup to apply the offload change. Verify the public IP and DNS from two independent guests, including after stopping the VPN endpoint. The router transparently handles IPv4 TCP and UDP on swlan0. It attempts to block forwarded IPv6 and direct fallback during recovery. The status shows the local routing service, not confirmed internet egress. Hardware offload and cleanup after root loss need physical verification. Stopping sharing can restore ordinary internet on the hotspot. If cleanup is incomplete, restore root and retry Stop in the router. The router only receives local start, stop and status requests from the authorized Sender signature. No profile is returned.
+
+On other phones, the system hotspot settings link appears when Android reports its native VPN upstream preference. The owner controls that preference in Android. Actual forwarding and fallback depend on the ROM. The single paired tunnel is independent of both modes.
+
 ## App updates
 
 Open **Settings → Check for app updates** in Sender or Receiver to check the public EZcall GitHub Releases. After you confirm the download, the app verifies GitHub's SHA-256 digest, the package and build version, the installed app's signing certificate, and Android/device compatibility. You confirm the update again in the Android installer. If Android asks for permission, allow installs from this app in Android settings, then return to continue the selected update.
