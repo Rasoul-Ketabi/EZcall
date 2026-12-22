@@ -27,7 +27,7 @@ internal data class RecordingMeta(
     val durationMs: Long,
     val bytes: Long,
 ) {
-    fun label(): String = name?.takeIf { it.isNotBlank() } ?: number.takeIf { it.isNotBlank() } ?: "Unknown caller"
+    fun label(unknown: String): String = name?.takeIf { it.isNotBlank() } ?: number.takeIf { it.isNotBlank() } ?: unknown
 }
 
 internal fun RecordingMeta.toWire(): JSONObject = JSONObject().apply {

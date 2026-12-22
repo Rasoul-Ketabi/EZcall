@@ -177,7 +177,7 @@ internal class ReceiverRecordingsActivity : AppCompatActivity() {
                 setCardBackgroundColor(tone(M.attr.colorSurfaceContainerLow))
                 addView(column().apply {
                     setPadding(dp(16), dp(12), dp(16), dp(12))
-                    addView(label(meta.label(), M.attr.colorOnSurface, 18))
+                    addView(label(meta.label(getString(R.string.r_unknown)), M.attr.colorOnSurface, 18))
                     val detail = "${dateFormat.format(Date(meta.startedAt))} · ${duration(meta.durationMs)} · ${size(meta.bytes)}"
                     addView(label(detail, M.attr.colorOnSurfaceVariant, 13), fullWidth(top = 2))
                     val status = when {

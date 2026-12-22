@@ -194,4 +194,5 @@
     <string name="s_recording_consent">فقط با رضایت همهٔ افراد حاضر در تماس ضبط کنید. ضبط شروع شود؟</string>
     <string name="s_recording_finish">توقف ضبط</string>
     <string name="s_recording_wait">پخش فایل پس از پایان تماس ممکن است.</string>
+    <string name="s_pair_repair">کلید در دسترس نیست. قفل گوشی را باز کنید و دوباره تلاش کنید. اگر مشکل باقی ماند، دوباره جفت کنید.</string>
 </resources>

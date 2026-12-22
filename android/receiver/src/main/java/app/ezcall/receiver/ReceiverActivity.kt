@@ -385,8 +385,24 @@ open class ReceiverActivity : AppCompatActivity() {
         microphoneDenied = savedInstanceState?.getBoolean("microphoneDenied") == true
         if (ReceiverService.current == null) {
             state.paired = pairKey.exists()
-            state.data = if (state.paired) ReceiverVault(this).load() else
-                ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
+            val previous = state.data
+            val paired = state.paired
+            val app = applicationContext
+            // Let the service own startup if it starts on resume. Offline readers never remove sync files.
+            window.decorView.postDelayed({
+                if (isDestroyed || isFinishing || ReceiverService.loadingOrRunning || state.data !== previous) return@postDelayed
+                offlineReader.execute {
+                    val data = if (paired) ReceiverVault(app).load(removeScratch = false)
+                        else ReceiverData(deviceContacts = DeviceContactsStore(app).loadOrEmpty())
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing && !ReceiverService.loadingOrRunning &&
+                            state.data === previous && state.paired == paired && pairKey.exists() == paired) {
+                            state.data = data
+                            state.changed()
+                        }
+                    }
+                }
+            }, 200)
         }
 
         dashboardScreen = column()
@@ -457,10 +473,11 @@ open class ReceiverActivity : AppCompatActivity() {
             return
         }
         if (!state.paired) return
-        val number = intent.getStringExtra(DIAL_NUMBER)?.let(::receiverDialNumber) ?: return
+        val pending = dialRequests.take(intent.getStringExtra(DIAL_REQUEST)) ?: return
+        val number = receiverDialNumber(pending.first) ?: return
         closeDial()
         showSettings(false)
-        dial(number, intent.getStringExtra(DIAL_CONTACT)?.take(256))
+        dial(number, pending.second)
     }
 
     private fun applyScreenInsets(root: View) {
@@ -3649,10 +3666,11 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun TextView.singleLine() = apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
 
     companion object {
-        private const val DIAL_NUMBER = "app.ezcall.receiver.DIAL_NUMBER"
-        private const val DIAL_CONTACT = "app.ezcall.receiver.DIAL_CONTACT"
+        private const val DIAL_REQUEST = "app.ezcall.receiver.DIAL_REQUEST"
+        private val dialRequests = DialRequests()
+        private val offlineReader = java.util.concurrent.Executors.newSingleThreadExecutor()
         internal fun dialIntent(context: Context, number: String, contact: String?) =
-            Intent(context, ReceiverActivity::class.java).putExtra(DIAL_NUMBER, number).putExtra(DIAL_CONTACT, contact)
+            Intent(context, ReceiverActivity::class.java).putExtra(DIAL_REQUEST, dialRequests.offer(number, contact))
 
         private const val PHOTO = 102
         private const val NEARBY = 103

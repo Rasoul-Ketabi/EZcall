@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity() {
                 addView(textButton(getString(R.string.s_recording_delete)) { confirmDeleteRecording(meta) })
             }
             val card = surfaceCard(stack().apply {
-                addView(settingsRow(R.drawable.ic_recordings, meta.label(), detail) { toggleRecordingPlayback(meta) }.view)
+                addView(settingsRow(R.drawable.ic_recordings, meta.label(getString(R.string.s_native_unknown)), detail) { toggleRecordingPlayback(meta) }.view)
                 addView(actions, space(top = 2))
             })
             content.addView(card, space(top = 12))
@@ -1133,6 +1133,7 @@ class MainActivity : AppCompatActivity() {
                 val status = when {
                     receiver.connected -> R.string.s_redesign_connected
                     receiver.paused -> R.string.s_device_paused
+                    receiver.needsRepair -> R.string.s_pair_repair
                     else -> R.string.s_device_offline
                 }
                 val controls = stack().apply {

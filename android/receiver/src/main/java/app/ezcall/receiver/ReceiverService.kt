@@ -585,11 +585,37 @@ internal class ReceiverService : Service() {
         localHotspotReasons.toList().forEach { localHotspotNeed(it, false) }
     }
 
+    private var startupPair: ByteArray? = null
+    private var startupCheck = false
+
     private fun loadSavedState() {
         key = PairKey(this)
         vault = ReceiverVault(this)
-        state.paired = key.exists()
-        state.data = if (state.paired) vault.load() else ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
+        val paired = key.exists()
+        loading = this
+        syncWriter.execute {
+            val result = runCatching {
+                if (paired) vault.load() else ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
+            }
+            handler.post {
+                if (closing || loading !== this) return@post
+                loading = null
+                if (result.isFailure || key.exists() != paired || !ReceiverBluetooth.canScan(this)) {
+                    stopSelf()
+                    return@post
+                }
+                finishStartup(paired, result.getOrThrow())
+                val pairing = startupPair
+                startupPair = null
+                connectReceiver(pairing, startupCheck)
+                state.changed()
+            }
+        }
+    }
+
+    private fun finishStartup(paired: Boolean, loaded: ReceiverData) {
+        state.paired = paired
+        state.data = loaded
         pendingSmsID = if (state.paired) vault.pendingSms() else null
         pendingSmsRecoverable = pendingSmsID != null
         state.pendingSms = pendingSmsRecoverable
@@ -634,21 +660,37 @@ internal class ReceiverService : Service() {
             return START_NOT_STICKY
         }
         alerts.cancel(RESUME_NOTICE_ID)
-        if (current !== this) loadSavedState()
+        val pairing = intent?.getByteArrayExtra(PAIR)
+        intent?.removeExtra(PAIR)
+        val check = intent?.getBooleanExtra(CHECK_PEZHVAK, false) == true
+        if (current !== this) {
+            if (pairing != null) {
+                startupPair?.fill(0)
+                startupPair = pairing
+            }
+            startupCheck = startupCheck || check
+            if (loading !== this) loadSavedState()
+        } else {
+            connectReceiver(pairing, check)
+        }
+        return if (ReceiverBluetooth.needsLocation()) START_NOT_STICKY else START_STICKY
+    }
+
+    private fun connectReceiver(pairing: ByteArray?, check: Boolean) {
         ensureLocalHotspot()
         localHotspot?.start()
         if (link == null) {
-            val pairing = intent?.getByteArrayExtra(PAIR)
-            intent?.removeExtra(PAIR)
             val saved = runCatching { key.load() }.getOrElse {
                 show("The saved pairing cannot be opened. Forget it and scan a fresh code.")
                 stopSelf()
-                return START_NOT_STICKY
+                pairing?.fill(0)
+                return
             }
             val credential = saved ?: pairing
             if (credential == null || credential.size != 32) {
                 stopSelf()
-                return START_NOT_STICKY
+                pairing?.fill(0)
+                return
             }
             if (saved != null) pairing?.fill(0)
             enrolling = saved == null
@@ -665,12 +707,14 @@ internal class ReceiverService : Service() {
                     stopSelf()
                 }
             }, 120_000)
-        }
-        if (!enrolling && intent?.getBooleanExtra(CHECK_PEZHVAK, false) == true) checkPezhvak()
-        return if (ReceiverBluetooth.needsLocation()) START_NOT_STICKY else START_STICKY
+        } else pairing?.fill(0)
+        if (!enrolling && check) checkPezhvak()
     }
 
     override fun onDestroy() {
+        if (loading === this) loading = null
+        startupPair?.fill(0)
+        startupPair = null
         doctorRequest = null
         doctorReply = null
         state.pezhvak = emptyList()
@@ -3800,6 +3844,8 @@ internal class ReceiverService : Service() {
         private const val BATTERY_ALERT = 23
         private const val LOST_ALERT = 24
         private val audioRouting = Executors.newSingleThreadExecutor { Thread(it, "ezcall-audio-route") }
+        private var loading: ReceiverService? = null
+        val loadingOrRunning get() = loading != null || current != null
         var current: ReceiverService? = null
             private set
 

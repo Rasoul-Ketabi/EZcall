@@ -194,4 +194,5 @@
     <string name="s_recording_consent">Only record with the agreement of everyone on this call. Start recording?</string>
     <string name="s_recording_finish">Stop recording</string>
     <string name="s_recording_wait">Wait for the call to end before playing a recording.</string>
+    <string name="s_pair_repair">Key unavailable. Unlock the phone and retry. If this persists, pair again.</string>
 </resources>
