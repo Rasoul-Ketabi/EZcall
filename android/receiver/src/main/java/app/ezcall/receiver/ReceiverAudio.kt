@@ -227,6 +227,7 @@ internal class ReceiverAudio(
         val reprime = DeviceRepairs(limit = 1)
         val nativeReserve = maxOf(Opus.FRAME_SAMPLES, startThreshold - 1)
         val counters = PlaybackCounters()
+        val repaired = ByteArray(Opus.FRAME_BYTES)
         var previousRaw = false
         var nextCalibrationReport = 0L
         var speechEnd: Long? = null
@@ -286,7 +287,13 @@ internal class ReceiverAudio(
                             concealment.audio(real)
                         }
                     }
-                    SpeechTick.Missing -> concealment.gap()?.also { counters.concealedFrame() }
+                    SpeechTick.Missing -> {
+                        val recovered = !previousRaw && (
+                            buffer.fecPacket()?.let { decoder.decodeInto(it, repaired, fec = true) } == true ||
+                                decoder.concealInto(repaired))
+                        val replacement = if (recovered) concealment.audio(repaired) else concealment.gap()
+                        replacement?.also { counters.concealedFrame() }
+                    }
                     SpeechTick.Waiting -> {
                         Thread.sleep(3)
                         continue

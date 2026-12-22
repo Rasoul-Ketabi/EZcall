@@ -2727,7 +2727,7 @@ final class RelayController: NSObject, ObservableObject {
         request.timeoutInterval = 10
         request.setValue("Bearer \(route)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["token": token, "revoke": revoke]
+        let body: [String: Any] = ["token": token, "revoke": revoke, "environment": PushRouteEnvironment.current]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               let response = response as? HTTPURLResponse else { return false }
