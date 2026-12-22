@@ -1,5 +1,7 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.ReceiverJoinPhase
+import app.ezcall.android.ReceiverHotspotSnapshot
 import app.ezcall.android.InternetRoutes
 import app.ezcall.android.RouteState
 import app.ezcall.android.internetOptions
@@ -896,6 +898,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ReceiverService.current?.refreshLocalHotspotPermissions()
         if (this is IncomingCallActivity) {
             render()
             return
@@ -912,6 +915,7 @@ open class ReceiverActivity : AppCompatActivity() {
             recheckDoctor = false
             runPezhvak()
         }
+        ensureLocalHotspotPrompt()
         backgroundSetting?.let { row ->
             val status = runCatching {
                 when {
@@ -1089,6 +1093,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         renderConnection()
         renderCall()
+        ensureLocalHotspotPrompt()
         dialUpdate?.invoke()
 
         if (selectingSms && selectedSmsThreads.isNotEmpty()) {
@@ -1297,6 +1302,10 @@ open class ReceiverActivity : AppCompatActivity() {
         recovery == R.string.r_reconnect_now -> statusOverride ?: state.detail.takeIf { it.isNotBlank() }?.let(::receiverNotice)
             ?: getString(R.string.r_reconnect_detail)
         state.syncing && connected -> getString(R.string.r_link_while_syncing)
+        connected && state.inCall?.state in setOf("ringing", "active") &&
+            state.localHotspot.phase == ReceiverJoinPhase.CONNECTING -> getString(R.string.r_local_hotspot_status_connecting)
+        connected && state.inCall?.state in setOf("ringing", "active") &&
+            state.localHotspot.phase == ReceiverJoinPhase.BACKOFF -> getString(R.string.r_local_hotspot_status_retrying)
         connected && (state.detail.isBlank() || state.detail == "Connected over Bluetooth.") -> getString(R.string.r_active_bt)
         state.detail.isNotBlank() -> receiverNotice(state.detail)
         else -> getString(R.string.r_searching)
@@ -1574,6 +1583,14 @@ open class ReceiverActivity : AppCompatActivity() {
                     setCompoundDrawablesRelative(icon, null, null, null)
                     compoundDrawablePadding = dp(8)
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            } else if (call.state == "active" && call.acceptsAudio()) {
+                val local = localHotspotStatusText(state.localHotspot)
+                if (state.localHotspot.phase == ReceiverJoinPhase.CONNECTING ||
+                    state.localHotspot.phase == ReceiverJoinPhase.BACKOFF) {
+                    addView(label(local, R.style.TextAppearance_ezcall_BodyMedium, ink).apply {
+                        gravity = Gravity.CENTER
+                    }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+                }
             }
             val notice = when {
                 detail.isNotBlank() -> detail
@@ -3244,6 +3261,45 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
+    private fun localHotspotStatusText(snapshot: ReceiverHotspotSnapshot): String = when (snapshot.phase) {
+        ReceiverJoinPhase.IDLE -> getString(R.string.r_local_hotspot_status_idle)
+        ReceiverJoinPhase.WAITING_OFFER, ReceiverJoinPhase.WAITING_NEED -> getString(
+            if (snapshot.hasOffer) R.string.r_local_hotspot_status_waiting else R.string.r_local_hotspot_status_waiting_need)
+        ReceiverJoinPhase.WAITING_PERMISSION -> getString(R.string.r_local_hotspot_status_permission)
+        ReceiverJoinPhase.WAITING_LOCATION -> getString(R.string.r_local_hotspot_status_location)
+        ReceiverJoinPhase.WAITING_WIFI -> getString(R.string.r_local_hotspot_status_wifi_off)
+        ReceiverJoinPhase.CONNECTING -> getString(R.string.r_local_hotspot_status_connecting)
+        ReceiverJoinPhase.CONNECTED -> getString(R.string.r_local_hotspot_status_connected)
+        ReceiverJoinPhase.BACKOFF -> getString(R.string.r_local_hotspot_status_retrying)
+        ReceiverJoinPhase.UNSUPPORTED -> getString(R.string.r_local_hotspot_status_unsupported)
+        ReceiverJoinPhase.UNAVAILABLE -> getString(R.string.r_local_hotspot_status_unavailable)
+    }
+
+    private fun ensureLocalHotspotPrompt() {
+        if (!state.paired || isFinishing || isDestroyed) return
+        if (ReceiverHotspotPermissions.granted(this)) return
+        val snapshot = state.localHotspot
+        if (!snapshot.hasOffer && snapshot.phase != ReceiverJoinPhase.WAITING_PERMISSION) return
+        val preferences = getSharedPreferences("receiver_local_hotspot", MODE_PRIVATE)
+        if (preferences.getBoolean("asked", false)) return
+        preferences.edit().putBoolean("asked", true).apply()
+        ModalSheetBuilder(this).setTitle(R.string.r_local_hotspot_permission_title)
+            .setMessage(R.string.r_local_hotspot_permission_message)
+            .setNegativeButton(R.string.r_local_hotspot_not_now, null)
+            .setPositiveButton(R.string.r_local_hotspot_allow) { _, _ ->
+                requestPermissions(ReceiverHotspotPermissions.required(), LOCAL_HOTSPOT)
+            }.show()
+    }
+
+    private fun requestLocalHotspot() {
+        if (ReceiverHotspotPermissions.granted(this)) {
+            ReceiverService.current?.refreshLocalHotspotPermissions()
+            ReceiverService.current?.retryLocalHotspot()
+        } else {
+            requestPermissions(ReceiverHotspotPermissions.required(), LOCAL_HOTSPOT)
+        }
+    }
+
     private fun requestNearby() {
         requestPermissions(ReceiverBluetooth.permissions(), NEARBY)
     }
@@ -3305,6 +3361,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     statusOverride = null
                 }
             }
+            LOCAL_HOTSPOT -> ReceiverService.current?.refreshLocalHotspotPermissions()
             NOTIFICATIONS -> notificationsDenied = results.firstOrNull() != PackageManager.PERMISSION_GRANTED
             DEVICE_CONTACTS -> {
                 if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) importDeviceContacts()
@@ -3592,6 +3649,7 @@ open class ReceiverActivity : AppCompatActivity() {
         private const val NOTIFICATIONS = 104
         private const val MIC = 105
         private const val DEVICE_CONTACTS = 114
+        private const val LOCAL_HOTSPOT = 115
         private const val SETTINGS = 106
         private const val DIRECTORY_MENU = 1
     }

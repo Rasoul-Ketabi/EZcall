@@ -645,6 +645,8 @@ class MainActivity : AppCompatActivity() {
         renderSharing()
         lastState = null
         render(RelayState.current)
+        RelayService.refreshLocalHotspotPermission()
+        ensureLocalHotspotPermissionPrompt()
     }
 
     override fun onStop() {
@@ -691,6 +693,7 @@ class MainActivity : AppCompatActivity() {
         renderAudio()
         if (changed) renderLink(state)
         else updateLinkHealth(state)
+        ensureLocalHotspotPermissionPrompt()
     }
 
 
@@ -891,8 +894,14 @@ class MainActivity : AppCompatActivity() {
             connected.size > 1 -> getString(R.string.s_receivers_connected, connected.size)
             else -> getString(R.string.s_redesign_connected)
         }
-        return relayStatusCard(R.drawable.ic_link, title,
-            getString(if (state.tested) R.string.ez_test_passed else R.string.s_redesign_connected_detail), accent = true)
+        val local = state.localHotspot
+        val detail = when (local.status) {
+            LocalHotspotStatus.STARTING -> getString(R.string.s_local_hotspot_normal_preparing)
+            LocalHotspotStatus.RETRYING -> getString(R.string.s_local_hotspot_status_retrying)
+            LocalHotspotStatus.ACTIVE -> getString(R.string.s_local_hotspot_normal_ready)
+            else -> getString(if (state.tested) R.string.ez_test_passed else R.string.s_redesign_connected_detail)
+        }
+        return relayStatusCard(R.drawable.ic_link, title, detail, accent = true)
     }
 
     private fun relayStatusCard(icon: Int, title: String, description: String?, accent: Boolean = false,
@@ -2298,9 +2307,111 @@ class MainActivity : AppCompatActivity() {
         val audioOverrides: UplinkHealth.Overrides,
         val automaticIssue: ShizukuIssue? = RelayState.automaticSetupIssue,
         val doctor: List<Pezhvak> = RelayState.pezhvak,
-        val doctorReceiver: String? = RelayState.pezhvakReceiver
+        val doctorReceiver: String? = RelayState.pezhvakReceiver,
+        val localHotspot: LocalHotspotSnapshot = RelayState.current.localHotspot
     ) {
         val shizuku get() = method == CallAudio.Setup.Method.SHIZUKU
+    }
+
+    private fun addLocalHotspotSection(panel: LinearLayout) {
+        if (HotspotVpn.modem(Build.MODEL, Build.VERSION.SDK_INT)) return
+        val options = getSharedPreferences("local_call_wifi", MODE_PRIVATE)
+        val enabled = options.getBoolean("enabled", false)
+        panel.addView(MaterialSwitch(this).apply {
+            setText(R.string.s_local_hotspot_opt_in)
+            isChecked = enabled
+            minimumHeight = dp(48)
+            setOnCheckedChangeListener { _, checked ->
+                options.edit().putBoolean("enabled", checked).apply()
+                RelayService.changeLocalHotspotSetting()
+                shownAudio = null
+                renderAudio()
+                if (checked) ensureLocalHotspotPermissionPrompt()
+            }
+        }, space(top = 16))
+        if (!enabled) return
+        val snapshot = RelayService.localHotspotStatus()
+        val rows = mutableListOf<SettingsRow>()
+        rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_active_transport),
+            localHotspotActiveTransportText(), action = {})
+        rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_title),
+            localHotspotStatusText(snapshot), action = {})
+        if (!SenderHotspotPermissions.granted(this)) {
+            rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_allow),
+                getString(R.string.s_local_hotspot_reason_permission)) {
+                requestPermissions(SenderHotspotPermissions.required(), LOCAL_HOTSPOT_PERMISSION)
+            }
+        }
+        if (SenderHotspotPermissions.locationServicesRequired() &&
+            !SenderHotspotPermissions.locationEnabled(this)) {
+            rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_open_location),
+                getString(R.string.s_local_hotspot_reason_location)) {
+                runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+            }
+        }
+        rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_restart),
+            getString(R.string.s_local_hotspot_auto_status)) { RelayService.restartLocalHotspot() }
+        if (snapshot.status == LocalHotspotStatus.RETRYING || snapshot.status == LocalHotspotStatus.UNAVAILABLE ||
+            snapshot.status == LocalHotspotStatus.PERMISSION_REQUIRED) {
+            rows += settingsRow(R.drawable.ic_link, getString(R.string.s_local_hotspot_retry),
+                getString(R.string.s_local_hotspot_auto_ready)) { RelayService.retryLocalHotspot() }
+        }
+        panel.addView(groupLabel(R.string.s_local_hotspot_title), space(top = 18))
+        panel.addView(settingsGroup(*rows.toTypedArray()), space(top = 8))
+    }
+
+    private fun localHotspotActiveTransportText(): String {
+        val state = RelayState.current
+        return when {
+            RelayService.localWifiAudioActive() -> getString(R.string.s_local_hotspot_transport_wifi)
+            RelayService.internetAudioActive() -> getString(R.string.s_local_hotspot_transport_internet)
+            state.connected -> getString(R.string.s_local_hotspot_transport_bluetooth)
+            else -> getString(R.string.s_local_hotspot_status_off)
+        }
+    }
+
+    private fun localHotspotStatusText(snapshot: LocalHotspotSnapshot): String = when (snapshot.status) {
+        LocalHotspotStatus.OFF -> getString(R.string.s_local_hotspot_status_off)
+        LocalHotspotStatus.STARTING -> getString(R.string.s_local_hotspot_status_starting)
+        LocalHotspotStatus.ACTIVE -> getString(R.string.s_local_hotspot_status_active,
+            snapshot.security?.uppercase(java.util.Locale.ROOT) ?: "Wi-Fi")
+        LocalHotspotStatus.RETRYING -> localHotspotReasonText(snapshot.reason)
+            ?: getString(R.string.s_local_hotspot_status_retrying)
+        LocalHotspotStatus.PERMISSION_REQUIRED -> getString(R.string.s_local_hotspot_status_permission)
+        LocalHotspotStatus.UNAVAILABLE -> localHotspotReasonText(snapshot.reason)
+            ?: getString(R.string.s_local_hotspot_status_unavailable)
+    }
+
+    private fun localHotspotReasonText(reason: String?): String? = when (reason) {
+        "wifi_off" -> getString(R.string.s_local_hotspot_reason_wifi_off)
+        "permission" -> getString(R.string.s_local_hotspot_reason_permission)
+        "incompatible" -> getString(R.string.s_local_hotspot_reason_incompatible)
+        "no_channel" -> getString(R.string.s_local_hotspot_reason_no_channel)
+        "disabled" -> getString(R.string.s_local_hotspot_reason_disabled)
+        "stopped" -> getString(R.string.s_local_hotspot_reason_stopped)
+        "location" -> getString(R.string.s_local_hotspot_reason_location)
+        "restricted" -> getString(R.string.s_local_hotspot_reason_restricted)
+        "failed", "timeout", "invalid", "unsupported" -> getString(R.string.s_local_hotspot_reason_failed)
+        else -> null
+    }
+
+    private fun ensureLocalHotspotPermissionPrompt() {
+        if (!getSharedPreferences("local_call_wifi", MODE_PRIVATE).getBoolean("enabled", false)) return
+        if (SenderHotspotPermissions.granted(this)) return
+        val configured = CallAudio.Setup.enabled(this) && supportsPstnCallAudio() &&
+            Feature.CALLS.active(this) && Feature.CONTROL.active(this) &&
+            CallAudio.Setup.mediaPreference(this).let { it == CallMediaPreference.HYBRID || it == CallMediaPreference.WIFI }
+        if (isFinishing || isDestroyed) return
+        if (!configured && !RelayService.localHotspotEnabled()) return
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean("askedLocalHotspot", false)) return
+        preferences.edit().putBoolean("askedLocalHotspot", true).apply()
+        ModalSheetBuilder(this).setTitle(R.string.s_local_hotspot_permission_title)
+            .setMessage(R.string.s_local_hotspot_permission_message)
+            .setNegativeButton(R.string.s_local_hotspot_not_now, null)
+            .setPositiveButton(R.string.s_local_hotspot_allow) { _, _ ->
+                requestPermissions(SenderHotspotPermissions.required(), LOCAL_HOTSPOT_PERMISSION)
+            }.show()
     }
 
     private fun renderAudio() {
@@ -2325,7 +2436,8 @@ class MainActivity : AppCompatActivity() {
             connectionReporting, calibrating || calibrationPanel,
             calibration.phase, calibration.progress(), CallAudio.Setup.normalCallMode(this), CallAudio.Setup.mediaPreference(this),
             receiverId, receiverId?.let { UplinkHealth.calibration(this, it) },
-            receiverId?.let { UplinkHealth.overrides(this, it) } ?: UplinkHealth.Overrides())
+            receiverId?.let { UplinkHealth.overrides(this, it) } ?: UplinkHealth.Overrides(),
+            localHotspot = RelayState.current.localHotspot)
         if (shownAudio == display) return
         shownAudio = display
         if (detail == Detail.ADVANCED) {
@@ -2360,7 +2472,8 @@ class MainActivity : AppCompatActivity() {
                 panel.addView(surfaceCard(media.view), space(top = 12))
             }
             if (supportsHandsetAudioIsolation() && display.calibratedRoute == null) addAudioMode(panel, display)
-            panel.addView(groupLabel(R.string.ez_section_troubleshooting), space(top = 20))
+            addLocalHotspotSection(panel)
+            panel.addView(groupLabel(R.string.ez_section_troubleshooting), space(top = 18))
             panel.addView(settingsGroup(settingsRow(R.drawable.ic_link, getString(R.string.s_connection),
                 getString(R.string.s_ui_bluetooth_off).takeIf { relay.waitingForBluetooth } ?: "Bluetooth") {
                 runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
@@ -3442,6 +3555,11 @@ class MainActivity : AppCompatActivity() {
                 refreshPhoneToolsPermissions()
                 if (missingPhoneToolsPermissions().isNotEmpty()) appSettings(getString(R.string.s_tools_permissions_detail))
             }
+            LOCAL_HOTSPOT_PERMISSION -> {
+                RelayService.refreshLocalHotspotPermission()
+                lastState = null
+                render(RelayState.current)
+            }
         }
     }
 
@@ -3738,6 +3856,7 @@ class MainActivity : AppCompatActivity() {
         const val CALL_NOTICE = 20
         const val SMS_READ_FOR_DELETE = 21
         const val SMS_READ_FOR_MIRROR = 22
+        const val LOCAL_HOTSPOT_PERMISSION = 23
     }
 }
 
