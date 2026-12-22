@@ -48,12 +48,6 @@ internal fun LinkSignal.recoveryHint(restricted: Boolean): String? = when (issue
 internal data class LinkAttempt(val signal: LinkSignal, val elapsedMs: Long, val milestones: List<LinkStage>,
                                 val id: String, val timeline: List<JSONObject>, val responder: Boolean = false,
                                 val delivery: JSONObject? = null) {
-    fun summary(context: Context, number: Int): String {
-        val result = signal.issue?.let { context.linkCheckText(it.label) } ?: context.linkCheckText("ez_test_passed")
-        val detail = signal.status?.let { "$result ($it)" } ?: result
-        return context.linkCheckText("ez_link_check_attempt", number, context.linkCheckText(signal.stage.label), detail, elapsedMs)
-    }
-
     fun json() = JSONObject().put("stage", signal.stage.name.lowercase()).put("elapsed_ms", elapsedMs)
         .put("milestones", JSONArray(milestones.map { it.name.lowercase() }))
         .put("error", signal.issue?.name?.lowercase()).put("status", signal.status)
@@ -208,16 +202,23 @@ internal object ConnectionCheck {
     }
 
     fun detail(context: Context): String? {
-        val lines = results.mapIndexed { index, attempt -> attempt.summary(context, index + 1) }.toMutableList()
-        if (!running && results.isNotEmpty()) {
-            responseMs?.let {
-                lines += context.linkCheckText(if (resent) "ez_link_check_resent" else "ez_link_check_rtt", it)
-            }
-            results.last().signal.recoveryHint(profile?.optBoolean("background_restricted") == true)
-                ?.let { lines += context.linkCheckText(it) }
+        if (running) {
+            val label = if (results.isEmpty()) "ez_link_check_testing" else "ez_link_check_retrying"
+            return context.linkCheckText(label, context.linkCheckText(stage.label))
         }
-        val progress = if (running) listOf(context.linkCheckText("ez_link_check_testing", context.linkCheckText(stage.label))) else emptyList()
-        return (lines + progress).takeIf { it.isNotEmpty() }?.joinToString("\n")
+        val signal = results.lastOrNull()?.signal ?: return null
+        val issue = signal.issue
+        if (issue == null) {
+            // The round trip is the user-facing measurement. Keep setup and retry timing in the report.
+            val ms = responseMs ?: return context.linkCheckText("ez_test_passed")
+            return context.linkCheckText(if (resent) "ez_link_check_resent" else "ez_link_check_rtt", ms)
+        }
+        // Keep only the current failure and its next action on screen, even after multiple attempts.
+        val failure = if (issue == LinkIssue.TIMEOUT && signal.stage == LinkStage.ROUND_TRIP)
+            "ez_link_check_no_reply" else issue.label
+        val hint = signal.recoveryHint(profile?.optBoolean("background_restricted") == true)
+        return listOfNotNull(context.linkCheckText(failure), hint?.let { context.linkCheckText(it) })
+            .joinToString("\n")
     }
 
     fun report(): JSONObject? {

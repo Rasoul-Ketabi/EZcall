@@ -1,5 +1,9 @@
 # ezcall Receiver for Android
 
+To use the paired phone’s VPN, follow the [sender VPN instructions](../README.md#share-the-sender-vpn).
+
+In Calls, choose Missed calls, tap an entry and choose **Remind me to call back**. Pick a date and time. Return to the entry to change or cancel the reminder. Notification access is required. Android may delay reminders under power restrictions. Reminders are local to the receiver and never dial automatically.
+
 Install the receiver on the Android phone that will display calls and messages. Source builds require Android 10 or later and Bluetooth Low Energy. On Android 10 and 11, grant precise location and turn Location on for Bluetooth discovery. Open Receiver after a reboot to resume discovery. Android 12 and later use the Nearby devices permission. The Android sender with the SIM can pair with multiple receivers, including the iPhone app.
 
 1. In ezcall on the sending phone, enable the sharing categories you want and open its pairing QR.

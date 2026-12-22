@@ -19,7 +19,8 @@ internal data class ReceivedCall(val id: String, val address: String, val date: 
                                  val controlOffered: Boolean? = null, val duration: Int? = null)
 internal enum class CallKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
-                                 val row: Long? = null, val read: Boolean? = null, val confirmedRequest: String? = null) {
+                                 val row: Long? = null, val read: Boolean? = null, val confirmedRequest: String? = null,
+                                 val delivered: Boolean? = null) {
     fun matchesSentCopy(copy: ReceivedSms, country: String): Boolean =
         direction == "out" && copy.direction == "out" && body == copy.body &&
             conversationKey(address, country) == conversationKey(copy.address, country) &&
@@ -118,6 +119,7 @@ internal fun mergeSms(latest: Collection<ReceivedSms>, earlier: Collection<Recei
         } else {
             val chosen = if (first.row == null && sms.row != null) sms else first
             byID[sms.id] = chosen.copy(read = chosen.read ?: first.read ?: sms.read,
+                delivered = first.delivered ?: sms.delivered,
                 confirmedRequest = first.confirmedRequest ?: sms.confirmedRequest)
         }
     }
@@ -344,7 +346,7 @@ internal fun JSONObject.sms(): ReceivedSms? {
     val id = optString("id").takeIf { it.length in 1..128 } ?: return null
     val direction = optString("direction").takeIf { it == "in" || it == "out" } ?: return null
     return ReceivedSms(id, optString("address").take(128), optString("body").take(16_384), optLong("date"), direction,
-        optLong("row", -1).takeIf { it > 0 }, opt("read") as? Boolean)
+        optLong("row", -1).takeIf { it > 0 }, opt("read") as? Boolean, delivered = opt("delivered") as? Boolean)
 }
 
 internal fun JSONObject.contact(): ReceivedContact? {
@@ -557,6 +559,7 @@ internal class ReceiverVault(private val context: Context) {
                 JSONObject().put("id", it.id).put("address", it.address)
                     .put("date", it.date).put("direction", it.direction).put("body", it.body)
                     .put("row", it.row).put("read", it.read).put("confirmedRequest", it.confirmedRequest)
+                    .put("delivered", it.delivered)
             }))
             .put("contacts", JSONArray(data.contacts.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))

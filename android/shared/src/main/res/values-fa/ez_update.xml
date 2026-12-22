@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ez_update_title">به‌روزرسانی برنامه</string>
-    <string name="ez_update_check">بررسی به‌روزرسانی برنامه</string>
-    <string name="ez_update_detail">آخرین نسخه را در گیت‌هاب بررسی کنید.</string>
+    <string name="ez_update_check">بررسی به‌روزرسانی</string>
+    <string name="ez_update_detail">آخرین نسخه در گیت‌هاب</string>
     <string name="ez_update_checking">در حال بررسی به‌روزرسانی در گیت‌هاب…</string>
     <string name="ez_update_current">برنامه به‌روز است.</string>
     <string name="ez_update_available">نسخهٔ %1$s در دسترس است. به‌روزرسانی دانلود و بررسی شود؟</string>

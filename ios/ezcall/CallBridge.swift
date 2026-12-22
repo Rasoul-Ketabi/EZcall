@@ -177,8 +177,8 @@ final class CallBridge: NSObject {
         provider.reportCall(with: id, endedAt: nil, reason: missed ? .unanswered : reason)
     }
 
-    func endAll(reason: CXCallEndedReason) {
-        for id in Array(entries.keys) { ended(id, reason: reason) }
+    func endAll(reason: CXCallEndedReason, except waiting: Set<UUID> = []) {
+        for id in Array(entries.keys) where !waiting.contains(id) { ended(id, reason: reason) }
     }
 
     func requestMute(_ id: UUID, muted: Bool) {

@@ -1,11 +1,27 @@
 package app.ezcall.android
 
 internal class ReceiverCredential(val id: String, val key: ByteArray, val legacy: Boolean)
+internal fun needsBluetoothForLink(enrolling: Boolean, credentials: List<ReceiverCredential>) =
+    enrolling || credentials.none { !it.legacy }
+
 internal class ReceiverLink(val id: String, val supportsPingReply: Boolean = false, val supportsSmsTombstones: Boolean = false,
                             val supportsSmsLan: Boolean = false, val supportsCalibration: Boolean = false,
                             val supportsEndReceipt: Boolean = false, val diagnosticRole: String? = null,
                             val persistentCall: Boolean = false) {
     var supportsAudioRetry = false
+    var supportsPezhvak = false
+    // Repeated requests on this exact authenticated link must not restart audio again.
+    private var resumed: String? = null
+    private var resumedAt = 0L
+    private var retainedAudio = false
+    fun acknowledgedResume(id: String, audio: Boolean, now: Long) {
+        resumed = id
+        retainedAudio = audio
+        resumedAt = now
+    }
+
+    fun resumeReply(id: String, now: Long): Boolean? =
+        retainedAudio.takeIf { resumed == id && now - resumedAt in 0L..12_000L }
     var cocRetryAfter = 0L
 
     fun audioStateType(retrying: Boolean): String? =

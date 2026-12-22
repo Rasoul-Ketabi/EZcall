@@ -7,6 +7,7 @@ import app.ezcall.android.RESUME_NOTICE_ID
 import app.ezcall.android.ezcallContext
 import app.ezcall.android.BleAudioReception
 import android.Manifest.permission
+import app.ezcall.android.Pezhvak
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -103,7 +104,21 @@ internal data class ReceiverWifiNetwork(val ssid: String, val security: String, 
     }
 }
 
+internal class TunnelRetries {
+    private var attempts = 0
+    val delay get() = listOf(1500L, 4000L, 10000L).getOrNull(attempts)
+    fun take(): Boolean {
+        if (delay == null) return false
+        attempts++
+        return true
+    }
+    fun reset() { attempts = 0 }
+}
+
 internal object ReceiverState {
+    var audioPath: Boolean? = null
+    var repairingVpn = false
+    var pezhvak: List<Pezhvak> = emptyList()
     val listeners = mutableSetOf<() -> Unit>()
     var data = ReceiverData()
     var paired = false
@@ -125,6 +140,11 @@ internal object ReceiverState {
     var contactPhotos = false
     var contactPending = false
     var senderBattery: Int? = null
+    var vpnAllowed = false
+    var vpnTunnel = false
+    var tunnel = TunnelState.OFF
+    var vpnEndpoint: String? = null
+    var vpnError = false
     var senderNetworkAllowed: Boolean? = null
     var senderInternet: Boolean? = null
     var senderInternetToggle: Boolean? = null
@@ -185,6 +205,16 @@ internal class CallAction(val id: String, val command: String, val startedAt: Lo
 internal class ReceiverCallRecovery(val id: String, private val deadline: Long, val persistent: Boolean = false) {
     var confirmedActive = false
     var requested = false
+    private var attempts = 0
+    fun newLink() {
+        attempts = 0
+        requested = false
+    }
+
+    fun retryDelay(): Long? {
+        if (ending || ++attempts > 2) return null
+        return if (!requested) 400L else 1_500L * attempts
+    }
     var ending = false
         private set
     private var endDeadline = deadline
@@ -286,6 +316,69 @@ internal class ReceiverService : Service() {
     private var audioCommitted = false
     private var digitalAudioTest = false
     private var numberTest = false
+    private var micTest = false
+    private var micPrompt: PezhvakTurn? = null
+    private var doctorSupported = false
+    private var doctorRequest: String? = null
+    private var doctorReply: String? = null
+
+    internal fun microphonePrompt(id: String): PezhvakTurn? =
+        micPrompt?.takeIf { micTest && numberSession(id) != null }
+
+    fun acceptPezhvak(id: String) {
+        val (session, ready) = numberSession(id) ?: return
+        if (microphonePrompt(id) !== PezhvakTurn.Invite || !state.microphoneLive || muted || recovery != null) return
+        if (send("pezhvak_accept", id, JSONObject().put("audio_session", session).put("ready_id", ready))) {
+            micPrompt = PezhvakTurn.Pending
+            state.changed()
+        }
+    }
+
+    private fun doctorResult(result: List<Pezhvak>) {
+        doctorReply = null
+        doctorRequest = null
+        state.pezhvak = result
+        state.changed()
+    }
+
+    fun checkPezhvak() {
+        if (state.inCall != null || audioID != null || recovery != null || state.pendingCall)
+            return doctorResult(listOf(Pezhvak.BUSY))
+        if (leaving || closing || !state.paired) return doctorResult(listOf(Pezhvak.OFFLINE))
+        if (doctorRequest != null) return
+        retryBlockedVpn()
+        val token = Companion.id()
+        doctorRequest = token
+        state.pezhvak = listOf(if (state.connected) Pezhvak.CHECKING else Pezhvak.CONNECTING)
+        state.changed()
+        if (state.connected && sharing != null) sendDoctorRequest() else if (!state.connected) {
+            retryConnectionTest()
+            reconnectNow()
+        }
+        handler.postDelayed({
+            if (doctorRequest == token) doctorResult(listOf(Pezhvak.OFFLINE))
+        }, 19_000)
+    }
+
+    private fun sendDoctorRequest() {
+        val token = doctorRequest ?: return
+        if (!doctorSupported) return doctorResult(listOf(Pezhvak.UPDATE))
+        if (!send("pezhvak_request", token)) doctorResult(listOf(Pezhvak.OFFLINE))
+    }
+
+    private fun receiveDoctorCheck(id: String) {
+        if (!doctorSupported || !DiagnosticReportWire.validId(id)) return
+        if (doctorRequest != null && id != doctorRequest) return
+        if (doctorRequest == null) retryBlockedVpn()
+        doctorReply = id
+        val mic = checkSelfPermission(permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val sent = send("pezhvak_status", id, JSONObject().put("mic", mic)
+            .put("restricted", Pezhvak.restricted(this)).put("alerts", Pezhvak.notifications(this)))
+        if (!sent) return doctorResult(listOf(Pezhvak.OFFLINE))
+        state.pezhvak = listOf(Pezhvak.CHECKING)
+        state.changed()
+        handler.postDelayed({ if (doctorReply == id) doctorResult(listOf(Pezhvak.OFFLINE)) }, 16_000)
+    }
     fun numberSession(id: String): Pair<Int, Int>? {
         if (!numberTest || audioID != id || !audioCommitted || pendingReadyID <= 0) return null
         return (audioSession ?: return null) to pendingReadyID
@@ -391,7 +484,11 @@ internal class ReceiverService : Service() {
         val contacts = linkedMapOf<String, ReceivedContact>()
         var live = emptyList<ReceivedSms>()
     }
-    private val retryCallRecovery = Runnable { requestCallRecovery() }
+    private val retryCallRecovery = Runnable {
+        val current = recovery ?: return@Runnable
+        if (!current.ending) current.requested = false
+        requestCallRecovery()
+    }
     private val watchRetainedWifi = object : Runnable {
         override fun run() {
             if (recovery == null || !keepsWifiAudio) return
@@ -486,12 +583,17 @@ internal class ReceiverService : Service() {
                 }
             }, 120_000)
         }
+        if (!enrolling && intent?.getBooleanExtra(CHECK_PEZHVAK, false) == true) checkPezhvak()
         return if (ReceiverBluetooth.needsLocation()) START_NOT_STICKY else START_STICKY
     }
 
     override fun onDestroy() {
+        doctorRequest = null
+        doctorReply = null
+        state.pezhvak = emptyList()
         clearPreparedLanAudio()
         closing = true
+        state.repairingVpn = false
         updateCallPriority()
         snapshot?.prepared?.discard()
         syncWriter.shutdown()
@@ -517,6 +619,8 @@ internal class ReceiverService : Service() {
             show("Could not remove the saved link. Try again.")
             return
         }
+        ReceiverVpn.stop(this)
+        CallReminder.clear(this)
         RelayConnectionService.unregister(this)
         enrolling = false
         state.paired = false
@@ -587,11 +691,17 @@ internal class ReceiverService : Service() {
     }
 
     fun internetPath() = link?.internetPath()
+    val internetConnected get() = link?.internetConnected == true
     fun internetState() = if (state.callTransport == ReceiverCallTransport.WIFI && state.inCall != null)
         RouteState.WIFI else link?.internetState() ?: RouteState.INACTIVE
     fun tryInternet(): RouteState {
         if (leaving || closing || state.inCall != null || audioIntentID != null) return RouteState.BUSY
         return link?.tryNow() ?: RouteState.INACTIVE
+    }
+
+    fun routePreferenceChanged() {
+        if (!leaving && !closing && !state.connected && state.inCall == null && audioIntentID == null)
+            link?.routePreferenceChanged()
     }
 
     fun retryConnectionTest() {
@@ -607,6 +717,84 @@ internal class ReceiverService : Service() {
         val info = android.app.ActivityManager.RunningAppProcessInfo()
         android.app.ActivityManager.getMyMemoryState(info)
         return info.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    }
+
+    private var vpnRequest: String? = null
+    private val vpnRetries = TunnelRetries()
+    private val resetVpnRetries = Runnable { if (state.tunnel == TunnelState.ONLINE) vpnRetries.reset() }
+    internal fun canRepairVpn() = ReceiverVpn.repairable() && state.tunnel.canRepair(
+        linked = state.connected && state.paired && !closing && !leaving,
+        allowed = state.vpnTunnel && state.vpnAllowed,
+        callBusy = state.inCall != null || state.pendingCall || recovery != null || audioID != null)
+
+    private val retryVpn = Runnable {
+        if (vpnRequest == null && canRepairVpn() && vpnRetries.take()) requestVpn(repair = true)
+        else { state.repairingVpn = false; state.changed() }
+    }
+
+    private fun scheduleVpn() {
+        val delay = vpnRetries.delay ?: return
+        if (state.repairingVpn || vpnRequest != null || !canRepairVpn()) return
+        state.repairingVpn = true
+        handler.postDelayed(retryVpn, delay)
+        state.changed()
+    }
+
+    fun retryBlockedVpn() {
+        if (state.tunnel != TunnelState.BLOCKED || state.repairingVpn) return
+        vpnRetries.reset()
+        scheduleVpn()
+    }
+
+    fun tunnelChanged(value: TunnelState) {
+        handler.removeCallbacks(retryVpn)
+        handler.removeCallbacks(resetVpnRetries)
+        state.repairingVpn = false
+        when (value) {
+            TunnelState.OFF -> { vpnRequest = null; vpnRetries.reset() }
+            TunnelState.ONLINE -> {
+                state.vpnError = false
+                handler.postDelayed(resetVpnRetries, 30_000)
+            }
+            TunnelState.BLOCKED -> scheduleVpn()
+            TunnelState.STARTING -> Unit
+        }
+        state.changed()
+    }
+
+    fun requestVpnShare() {
+        if (state.tunnel == TunnelState.OFF && vpnRequest == null) requestVpn(repair = false)
+    }
+
+    private fun requestVpn(repair: Boolean) {
+        val ip = runCatching { ReceiverVpn.wifi(this)?.second?.hostAddress }.getOrNull()
+        val id = UUID.randomUUID().toString()
+        val tunnel = state.vpnTunnel
+        state.vpnError = ip == null || !state.vpnAllowed || !state.connected ||
+            !send(if (tunnel) "vpn_tunnel" else "vpn_join", id, JSONObject().put("address", ip))
+        if (tunnel && !state.vpnError) {
+            vpnRequest = id
+            if (!repair) state.tunnel = TunnelState.STARTING
+            handler.postDelayed({ if (vpnRequest == id) vpnFailed() }, 25_000)
+        } else if (repair) vpnFailed()
+        state.changed()
+    }
+
+    private fun vpnFailed() {
+        vpnRequest = null
+        state.repairingVpn = false
+        state.vpnError = true
+        if (state.tunnel == TunnelState.STARTING) state.tunnel = TunnelState.OFF
+        scheduleVpn()
+        state.changed()
+    }
+
+    fun stopVpnShare() {
+        if (vpnRequest != null) state.tunnel = TunnelState.OFF
+        tunnelChanged(TunnelState.OFF)
+        ReceiverVpn.stop(this)
+        send("vpn_stop", UUID.randomUUID().toString())
+        state.changed()
     }
 
     fun setSenderInternet(enabled: Boolean) {
@@ -1123,6 +1311,28 @@ internal class ReceiverService : Service() {
         audio?.microphoneMute?.setMuted(value)
         if (value) clearMicrophonePackets()
         state.microphoneLive = state.microphoneAvailable && !value
+        updateMutedGatt()
+    }
+
+    // Only the paired Hanofer sender requests this workaround for the A17.
+    private var needsMutedGatt = false
+    // Use a fixed 20 ms Opus silence packet. Never use the microphone or its encoder here.
+    private val mutedGatt = object : Runnable {
+        private val silence = byteArrayOf(0xf8.toByte(), 0xff.toByte(), 0xfe.toByte())
+        override fun run() {
+            val channel = link ?: return
+            val cipher = seal ?: return
+            if (!muted || !audioCommitted || recovery != null || !state.connected ||
+                !state.microphoneOffered || !channel.usesGattAudio() || lanAudio?.ready() == true) return
+            val now = SystemClock.elapsedRealtime()
+            val sent = runCatching { channel.sendAudio(cipher.seal(silence), now + 40, now) }.getOrDefault(false)
+            handler.postDelayed(this, if (sent) 20L else 100L)
+        }
+    }
+
+    private fun updateMutedGatt() {
+        handler.removeCallbacks(mutedGatt)
+        if (needsMutedGatt && muted && audioCommitted && !calibratingAudio) handler.post(mutedGatt)
     }
 
     private var muted = false
@@ -1136,7 +1346,11 @@ internal class ReceiverService : Service() {
             if (enrolling) throw error
             return false
         }
-        if (enrolling) RelayConnectionService.register(this)
+        if (enrolling) {
+            CallReminder.clear(this)
+            ReceiverVpn.stop(this)
+            RelayConnectionService.register(this)
+        }
         enrolling = false
         state.paired = true
         return true
@@ -1174,11 +1388,16 @@ internal class ReceiverService : Service() {
                 }
                 state.canSendSms = message.optBoolean("send_sms")
                 state.audioMode = message.optString("audio", "none")
+                state.audioPath = message.opt("audio_path") as? Boolean
                 supportsAudioRoute = message.optBoolean("audio_route")
                 supportsAudioRouteV2 = message.optBoolean("audio_route_v2")
                 resumeSupported = message.optBoolean("resume_call")
                 persistentCallSupported = message.optBoolean("persistent_call")
                 ringPresentationSupported = message.optBoolean("ring_presented")
+                if (firstCapabilities) {
+                    doctorSupported = message.optBoolean("pezhvak") && send("pezhvak_support", Companion.id())
+                    if (doctorRequest != null) sendDoctorRequest()
+                }
                 if (!audioRetryAcknowledged && message.optBoolean("audio_retry")) {
                     audioRetryAcknowledged = send("audio_retry_support", Companion.id())
                 }
@@ -1245,6 +1464,10 @@ internal class ReceiverService : Service() {
                 if (firstCapabilities && pendingSmsID != null) checkPendingSms()
                 state.changed()
             }
+            "pezhvak_check" -> receiveDoctorCheck(id)
+            "pezhvak_result" -> if (id == doctorReply || id == doctorRequest) {
+                Pezhvak.read(message.optString("result"))?.let(::doctorResult)
+            }
             "contact_result" -> finishContactWrite(id, message.optString("status"))
             "ping" -> if (id.length == 36 && runCatching { UUID.fromString(id).toString().equals(id, true) }.getOrDefault(false)) {
                 val diagnostic = message.optString("diagnostic") == "1"
@@ -1282,6 +1505,18 @@ internal class ReceiverService : Service() {
                     if (tier == 0) alerts.cancel(BATTERY_ALERT)
                     batteryTier = tier
                 }
+                val wasAvailable = state.vpnAllowed && state.vpnTunnel
+                state.vpnAllowed = message.optBoolean("vpn_allowed")
+                state.vpnTunnel = message.optBoolean("vpn_tunnel")
+                if (!state.vpnAllowed || !state.vpnTunnel) {
+                    if (vpnRequest != null) vpnFailed()
+                } else if (!wasAvailable) retryBlockedVpn()
+                else scheduleVpn()
+                val host = LanAudio.parseAddress(message.optString("vpn_host"))
+                val port = message.optInt("vpn_port")
+                state.vpnEndpoint = if (state.vpnAllowed && host != null && port in 1..65535)
+                    "${host.hostAddress}:$port" else null
+                if (state.vpnEndpoint != null || !state.vpnAllowed) state.vpnError = false
                 state.senderNetworkAllowed = message.opt("network_allowed") as? Boolean
                 state.senderInternet = if (state.senderNetworkAllowed == true) {
                     message.opt(SenderNetwork.INTERNET.field) as? Boolean
@@ -1299,6 +1534,15 @@ internal class ReceiverService : Service() {
                 }
                 state.changed()
             }
+            "vpn_offer" -> if (id == vpnRequest && state.vpnAllowed && state.vpnTunnel) {
+                vpnRequest = null
+                if (state.tunnel == TunnelState.BLOCKED) {
+                    if (!canRepairVpn() || !ReceiverVpn.reconnect(message)) vpnFailed()
+                } else if (state.tunnel == TunnelState.STARTING) {
+                    runCatching { ReceiverVpn.start(this, message) }.onFailure { vpnFailed() }
+                }
+            }
+            "vpn_unavailable" -> if (id == vpnRequest || (!state.vpnTunnel && state.tunnel == TunnelState.OFF)) vpnFailed()
             "network_result" -> if (pendingNetworkID != null && id == pendingNetworkID) {
                 finishNetwork(message.opt("ok") == true)
             }
@@ -1321,8 +1565,11 @@ internal class ReceiverService : Service() {
                 state.callError = id to detail
                 show(detail)
             }
-            "call_resumed" -> if (recovery?.let { it.id == id && !it.ending } == true) {
+            "call_resumed" -> if (recovery?.let { it.id == id && it.requested && !it.ending } == true) {
                 val retainedWifi = hasRetainedWifiAudio()
+                handler.removeCallbacks(retryCallRecovery)
+                val deferred = incomingAudioOffer?.takeIf { it.first == id }
+                incomingAudioOffer = null
                 recovery = null
                 handler.removeCallbacks(watchRetainedWifi)
                 if (message.optBoolean("audio")) {
@@ -1334,6 +1581,7 @@ internal class ReceiverService : Service() {
                     stopPlayback(notifySender = false)
                     show(if (state.call(id)?.state == "active") getString(R.string.r_call_restoring_audio) else "Call reconnected.")
                 }
+                deferred?.let { startAudio(id, it.second) }
             }
             "sms" -> {
                 val sms = message.sms()
@@ -1345,6 +1593,16 @@ internal class ReceiverService : Service() {
             "sms_schedule_changed" -> if (watchSmsSchedules && state.canScheduleSms) requestSmsSchedules()
             "sms_schedule_result" -> finishSmsSchedule(id, message)
             "sync_changed" -> sync()
+            "sms_delivery" -> {
+                val delivered = message.opt("delivered") as? Boolean
+                val target = message.opt("message_id") as? String ?: "sent:$id"
+                val sms = state.data.messages.firstOrNull {
+                    it.direction == "out" && (it.id == target || !id.isNullOrBlank() && it.confirmedRequest == id)
+                }
+                if (sms != null && delivered != null && sharing?.first != false) {
+                    receiveSms(sms.copy(delivered = delivered))
+                }
+            }
             "sms_result" -> if (id == pendingSmsID) {
                 val sent = message.optBoolean("sent")
                 finishSms(if (sent) "SMS sent." else senderNotice(message.optString("message", "The sending phone could not send this SMS.").take(250)))
@@ -1390,6 +1648,7 @@ internal class ReceiverService : Service() {
                 if (audioCommitted) return
                 if (reportHealth) startHealthReports(id, message.optInt("audio_session"), pendingReadyID)
                 audioCommitted = true
+                updateMutedGatt()
                 recordAudioProbe(audioDiagnosticId, "active")
                 realAudioLog()?.add("Sender call audio active in ${mode} mode")
                 show(when {
@@ -1399,11 +1658,29 @@ internal class ReceiverService : Service() {
                     else -> "Call audio is on this phone."
                 })
             }
+            "pezhvak_mic", "pezhvak_say" -> if (micTest && numberTest && calibratingAudio && audioCommitted &&
+                id == audioID && recovery == null && message.optInt("audio_session") == audioSession &&
+                pendingReadyID > 0 && message.optInt("ready_id") == pendingReadyID) {
+                if (type == "pezhvak_mic" && micPrompt == null) micPrompt = PezhvakTurn.Invite
+                if (type == "pezhvak_say") micPrompt = micPrompt?.prompt(
+                    message.opt("digits") as? String ?: return, SystemClock.elapsedRealtime())
+                state.changed()
+            }
             "audio_calibration_speak", "audio_calibration_done" -> if (calibratingAudio && audioCommitted &&
                 id == audioID && message.optInt("audio_session") == audioSession &&
                 message.optInt("ready_id") == pendingReadyID) {
-                if (type == "audio_calibration_done") numberTest = false
-                show(getString(if (type == "audio_calibration_speak") R.string.r_calibration_speak else R.string.r_calibration_done))
+                if (type == "audio_calibration_done" && numberTest && micTest && micPrompt !is PezhvakTurn.Speak) return
+                val detail = when {
+                    type == "audio_calibration_speak" -> R.string.r_calibration_speak
+                    numberTest && micTest -> R.string.r_pezhvak_pass
+                    numberTest -> R.string.r_pezhvak_legacy
+                    else -> R.string.r_calibration_done
+                }
+                if (type == "audio_calibration_done") {
+                    numberTest = false
+                    micPrompt = null
+                }
+                show(getString(detail))
             }
             "audio_retry", "audio_stop" -> if (id == audioID || audioID == null && audioIntentID == id) {
                 val session = message.optInt("audio_session").takeIf { it > 0 }
@@ -1430,6 +1707,8 @@ internal class ReceiverService : Service() {
                     runCatching { vault.clear() }.onFailure { Log.w("EzcallReceiver", "Could not clear relayed data", it) }
                     runCatching { key.forget() }.onFailure { Log.w("EzcallReceiver", "Could not forget the pairing key", it) }
                     runCatching { RelayConnectionService.unregister(this) }
+                    ReceiverVpn.stop(this)
+                    CallReminder.clear(this)
                     state.paired = false
                     runCatching { ConnectionCheck.reset(this) }
                     diagnosticPreferences.edit().clear().apply()
@@ -1525,7 +1804,7 @@ internal class ReceiverService : Service() {
         if (completedAction != null && call.state != "dialing") {
             show(if (call.state == "ended") "Call ended." else "Call connected.")
         }
-        if (call.state != "ringing" || relinquished) {
+        if (recovery == null && (call.state != "ringing" || relinquished)) {
             incomingAudioOffer?.takeIf { it.first == call.id }?.let { (_, offer) ->
                 incomingAudioOffer = null
                 if (call.state == "active" && call.acceptsAudio()) startAudio(call.id, offer)
@@ -1542,7 +1821,7 @@ internal class ReceiverService : Service() {
             return
         }
         val known = stored != null || sms.row != null && state.data.messages.any { it.row == sms.row }
-        val live = if (stored != null && sms.row == null) stored.copy(read = stored.read ?: sms.read) else sms
+        val live = if (stored != null && sms.row == null) stored.copy(read = stored.read ?: sms.read, delivered = sms.delivered ?: stored.delivered) else sms
         snapshot?.let { it.live = mergeSms(listOf(live), it.live, keepHistory = true) }
         var data = state.data.mergeSmsPage(listOf(live), state.data.smsCursor)
         if (!known && sms.direction == "in" && sms.read != true && sms.id !in data.smsLocal.read) {
@@ -1897,6 +2176,7 @@ internal class ReceiverService : Service() {
     private fun updateCallPriority() {
         val priority = !closing && (state.inCall != null || pendingCallID != null)
         link?.setCallPriority(priority)
+        if (!priority) scheduleVpn()
         val active = priority && (state.connected || hasRetainedWifiAudio())
         if (active && !callWakeLock.isHeld) {
             callWakeLock.acquire(30 * 60_000L)
@@ -1977,7 +2257,12 @@ internal class ReceiverService : Service() {
     }
 
     private fun startAudio(id: String, message: JSONObject) {
-        if (recovery != null) return
+        recovery?.let {
+            val pending = incomingAudioOffer?.takeIf { offer -> offer.first == id }?.second?.optInt("audio_session") ?: 0
+            if (it.id == id && it.requested && !it.ending && message.optInt("audio_session") > maxOf(latestAudioSession, pending))
+                incomingAudioOffer = id to message
+            return
+        }
         val answer = pendingCall?.takeIf { it.id == id }?.command
         if (state.call(id)?.waitsForAnswerAudio(answer) == true) {
             incomingAudioOffer = id to message
@@ -2009,7 +2294,10 @@ internal class ReceiverService : Service() {
         calibratingAudio = session != null && message.optBoolean("audio_calibration")
         digitalAudioTest = calibratingAudio && message.optBoolean("audio_digital")
         numberTest = calibratingAudio && !digitalAudioTest && message.optBoolean("audio_number")
-        reportHealth = !calibratingAudio && session != null && message.optBoolean("audio_health")
+        micTest = numberTest && message.optBoolean("pezhvak_mic")
+        needsMutedGatt = Build.MODEL == "SM-A175F" && message.optBoolean("muted_gatt_keepalive")
+        micPrompt = null
+        reportHealth = micTest || (!calibratingAudio && session != null && message.optBoolean("audio_health"))
         keepsWifiAudio = session != null && media == CallMedia.WIFI && !calibratingAudio &&
             message.opt(LanAudio.KEEP_CAPABILITY) == true
         dtmfOffered = message.optBoolean("dtmf")
@@ -2100,7 +2388,7 @@ internal class ReceiverService : Service() {
                     handler.post {
                         if (seal === cipher && audioCommitted && pendingReadyID > 0) {
                             if (reportHealth) healthPlayed = true
-                            else {
+                            if (calibratingAudio) {
                                 recordAudioProbe(diagnosticId, "downlink_played")
                                 send("audio_calibration_played", id,
                                     JSONObject().put("audio_session", session).put("ready_id", pendingReadyID))
@@ -2131,7 +2419,7 @@ internal class ReceiverService : Service() {
                 if (recovery == null) {
                     send("audio_health", id, JSONObject().put("audio_session", session).put("ready_id", ready)
                         .put("window", ++window).put("received", healthReceived).put("played", healthPlayed)
-                        .put("mic_expected", state.microphoneOffered && !muted)
+                        .put("mic_expected", state.microphoneOffered && !muted && permitsTestAudio(SystemClock.elapsedRealtime()))
                         .put("sending", !muted && healthSent >= 20))
                 }
                 reset()
@@ -2165,7 +2453,7 @@ internal class ReceiverService : Service() {
                     val frame = bytes.copyOf()
                     val expires = minOf(SystemClock.elapsedRealtime() + LanPcm.QUEUE_MS, capturedAt + PcmCaptureClock.MAX_DELAY_MS)
                     handler.post {
-                        if (lanAudio === path && currentCapture() && mute.accepts(capture) && microphoneSending()) {
+                        if (lanAudio === path && currentCapture() && mute.accepts(capture) && microphoneSending(capturedAt)) {
                             if (path.send(cipher.seal(frame), expires) && reportHealth) healthSent++
                         }
                     }
@@ -2179,7 +2467,7 @@ internal class ReceiverService : Service() {
             handler.post {
                 if (!currentCapture()) return@post
                 diagnostics?.count(AudioTestMetric.UPLINK_ENCODED)
-                if (!mute.accepts(capture) || !microphoneSending()) return@post
+                if (!mute.accepts(capture) || !microphoneSending(capturedAt)) return@post
                 if (SystemClock.elapsedRealtime() >= expires) {
                     diagnostics?.count(AudioTestMetric.UPLINK_STALE)
                     return@post
@@ -2239,7 +2527,10 @@ internal class ReceiverService : Service() {
         })
     }
 
-    private fun microphoneSending() = state.microphoneOffered && state.microphoneLive &&
+    private fun permitsTestAudio(at: Long) = !micTest || !numberTest || micPrompt?.permitsAudio(at) == true
+
+    private fun microphoneSending(capturedAt: Long = SystemClock.elapsedRealtime()) =
+        state.microphoneOffered && state.microphoneLive && permitsTestAudio(capturedAt) &&
         (state.connected && recovery == null || hasRetainedWifiAudio()) &&
         (audioSession == null || audioCommitted)
 
@@ -2261,6 +2552,7 @@ internal class ReceiverService : Service() {
         if (supportsAudioRoute && state.microphoneAvailable && pendingReadyID == 0) {
             val revision = ++lastReadyID
             pendingReadyID = revision
+            micPrompt = null
             val body = audioSession?.let { JSONObject().put("audio_session", it).put("ready_id", revision) }
             val queued = send("audio_ready", id, body ?: JSONObject())
             if (!queued) {
@@ -2290,6 +2582,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun pauseAudioRoute() {
+        handler.removeCallbacks(mutedGatt)
         handler.removeCallbacks(repeatReady)
         handler.removeCallbacks(retryAudioReadiness)
         val revision = pendingReadyID
@@ -2341,6 +2634,8 @@ internal class ReceiverService : Service() {
     }
 
     private fun stopPlayback(notifySender: Boolean = true) {
+        needsMutedGatt = false
+        handler.removeCallbacks(mutedGatt)
         handler.removeCallbacks(repeatReady)
         handler.removeCallbacks(retryAudioReadiness)
         val downlink = downlinkReception.finish()
@@ -2367,6 +2662,8 @@ internal class ReceiverService : Service() {
         audioSession = null
         dtmfOffered = false
         numberTest = false
+        micTest = false
+        micPrompt = null
         lastReadyID = 0
         pairedAudio = false
         lanPcm = false
@@ -2388,6 +2685,7 @@ internal class ReceiverService : Service() {
         audioIntentID = null
         releaseMicrophone()
         muted = false
+        scheduleVpn()
     }
 
     private var batteryTier = 0
@@ -2406,6 +2704,7 @@ internal class ReceiverService : Service() {
     }
 
     private fun disconnected() {
+        handler.removeCallbacks(retryCallRecovery)
         alerts.cancel(BATTERY_ALERT)
         if (closing || leaving) {
             alerts.cancel(LOST_ALERT)
@@ -2421,6 +2720,9 @@ internal class ReceiverService : Service() {
         smsMessageIDSupported = false
         latestAudioSession = 0
         audioRetryAcknowledged = false
+        doctorSupported = false
+        doctorReply = null
+        if (doctorRequest == null) state.pezhvak = emptyList()
         val interruptedCall = state.call(audioID)?.takeIf { it.canRecoverControl() }
             ?: state.call(audioIntentID)?.takeIf { it.canRecoverControl() }
             ?: state.inCall?.takeIf { persistentCallSupported && it.canRecoverControl() }
@@ -2455,7 +2757,7 @@ internal class ReceiverService : Service() {
             stopAudio()
         } else recovery?.let {
             it.confirmedActive = false
-            it.requested = false
+            it.newLink()
         }
         if (!hasRetainedWifiAudio()) setCallTransport(null)
         state.connected = false
@@ -2486,6 +2788,11 @@ internal class ReceiverService : Service() {
         contactWrite?.let { finishContactWrite(it.first, "unconfirmed") }
         state.senderBattery = null
         senderSignal = null
+        if (vpnRequest != null) vpnFailed()
+        state.vpnTunnel = false
+        state.vpnAllowed = false
+        state.vpnEndpoint = null
+        state.vpnError = false
         state.senderNetworkAllowed = null
         state.wifiTools = false
         state.senderWifi = null
@@ -2506,6 +2813,7 @@ internal class ReceiverService : Service() {
         state.networkPending = false
         pendingNetworkID = null
         state.audioMode = "none"
+        state.audioPath = null
         if (hadUnconfirmedSms || leaving || closing) {
             if (pendingSmsID != null) setSmsStatus(SMS_UNCONFIRMED)
             pendingSmsID = null
@@ -2552,11 +2860,11 @@ internal class ReceiverService : Service() {
     }
 
     private fun requestCallRecovery() {
-        handler.removeCallbacks(retryCallRecovery)
         val interrupted = recovery ?: return
         if (!state.connected || !resumeSupported) return
         if (!interrupted.ending && state.call(interrupted.id) == null && pendingCall?.id == interrupted.id) return
         val command = interrupted.nextCommand(SystemClock.elapsedRealtime()) ?: return
+        handler.removeCallbacks(retryCallRecovery)
         if (command == "call_end" && !state.canEndRealCalls) {
             finishRecovery("Call status was not confirmed. Check the sending phone.")
             return
@@ -2565,11 +2873,16 @@ internal class ReceiverService : Service() {
             val hasAudio = if (keepsWifiAudio) hasRetainedWifiAudio() else seal != null
             send(command, interrupted.id, JSONObject().put("audio", if (hasAudio) "1" else "0"))
         }
-        if (!interrupted.requested) handler.postDelayed(retryCallRecovery, 300)
+        if (recovery !== interrupted || !state.connected) return
+        if (interrupted.ending) {
+            if (!interrupted.requested) handler.postDelayed(retryCallRecovery, 300)
+        } else interrupted.retryDelay()?.let { handler.postDelayed(retryCallRecovery, it) }
     }
 
     private fun finishRecovery(detail: String = getString(R.string.r_call_connection_lost)) {
         val interrupted = recovery ?: return
+        handler.removeCallbacks(retryCallRecovery)
+        incomingAudioOffer = null
         recovery = null
         stopAudio()
         if (!interrupted.confirmedActive) {
@@ -2651,7 +2964,7 @@ internal class ReceiverService : Service() {
         } else if (signal != null) {
             localized.getString(R.string.r_sender_cellular_signal, signal, SenderNetwork.MAX_SIGNAL_LEVEL)
         } else localized.getString(if (state.connected) R.string.r_bt_connected else R.string.r_wait_sender)
-        return Notification.Builder(this, "link")
+        return Notification.Builder(this, "link").setLocalOnly(true)
             .setSmallIcon(transport?.icon ?: R.drawable.ic_ezcall_notification)
             .setContentTitle(localized.getString(R.string.r_receiver_name))
             .setContentText(detail)
@@ -2705,7 +3018,11 @@ internal class ReceiverService : Service() {
         awaitingSystemCall = null
         state.changed()
         if (state.presentedCall == callID || !alerts.areNotificationsEnabled()) return
-        val callChannel = callNotificationChannelId(alerts)
+        val base = callNotificationChannelId(alerts)
+        val callChannel = call.sim?.let { "incoming_sim_$it" }?.takeIf {
+            alerts.getNotificationChannel(it) != null &&
+                alerts.getNotificationChannel(base)?.importance != NotificationManager.IMPORTANCE_NONE
+        } ?: base
         val screen = PendingIntent.getActivity(this, 0, receiverCallScreen(callID), PendingIntent.FLAG_IMMUTABLE)
         val fullScreenAllowed = Build.VERSION.SDK_INT < 34 || alerts.canUseFullScreenIntent()
         val locale = ezcallContext()
@@ -2786,7 +3103,11 @@ internal class ReceiverService : Service() {
             .setSmallIcon(R.drawable.ic_ezcall_notification)
             .setContentTitle(state.data.name(sms.address, locale.getString(R.string.r_unknown)))
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(NotificationCompat.MessagingStyle(androidx.core.app.Person.Builder()
+                .setName(locale.getString(R.string.r_messages)).build())
+                .addMessage(body, sms.date, androidx.core.app.Person.Builder()
+                    .setName(state.data.name(sms.address, locale.getString(R.string.r_unknown))).build()))
+            .setLocalOnly(false)
             .setSilent(state.inCall?.state == "active")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(redacted)
@@ -2837,6 +3158,7 @@ internal class ReceiverService : Service() {
         }
 
         private const val PAIR = "pairing"
+        private const val CHECK_PEZHVAK = "check_pezhvak"
         private const val LINK_ALERT = 20
         private const val CALL_ALERT = 21
         private const val SMS_ALERT = 22
@@ -2846,9 +3168,10 @@ internal class ReceiverService : Service() {
         var current: ReceiverService? = null
             private set
 
-        fun start(context: Context, secret: ByteArray? = null) {
+        fun start(context: Context, secret: ByteArray? = null, checkPezhvak: Boolean = false) {
             context.startForegroundService(Intent(context, ReceiverService::class.java).apply {
                 if (secret != null) putExtra(PAIR, secret)
+                if (checkPezhvak) putExtra(CHECK_PEZHVAK, true)
             })
         }
 
@@ -2882,6 +3205,7 @@ internal class ReceiverBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) ||
             !PairKey(context).exists()) return
+        CallReminder.restore(context)
         when {
             ReceiverBluetooth.needsLocation() -> context.receiverResumeNotice()
             !ReceiverBluetooth.hasPermission(context) -> context.receiverResumeNotice(R.string.r_nearby_denied)

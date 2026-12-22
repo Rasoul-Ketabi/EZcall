@@ -8,6 +8,6 @@
     <string name="r_device_contacts_permission">برای وارد کردن مخاطبان، دسترسی مخاطبان را در تنظیمات اندروید فعال کنید.</string>
     <string name="r_remove_device_contact">حذف مخاطب از ایزی‌کال</string>
     <string name="r_sms_autofill">پر کردن خودکار کد پیامک</string>
-    <string name="r_sms_autofill_detail">کدهای اخیر گوشی فرستندهٔ متصل را پیشنهاد می‌دهد.</string>
+    <string name="r_sms_autofill_detail">پیشنهاد کدهای اخیر فرستنده</string>
     <string name="r_sms_autofill_use">استفاده از کد %1$s در ایزی‌کال</string>
 </resources>

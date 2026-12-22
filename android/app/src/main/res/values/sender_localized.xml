@@ -5,7 +5,7 @@
     <string name="s_guide_back">Previous step</string>
     <string name="s_reopen_guide">Review pairing, sharing and audio</string>
     <string name="s_sharing">Sharing</string>
-    <string name="s_sharing_intro">Choose what to share with your receiver.</string>
+    <string name="s_sharing_intro">Calls, messages and permissions</string>
     <string name="s_sender">Sender</string>
     <string name="s_qr_label">Pairing QR code</string>
     <string name="s_reconnect">Reconnect</string>
@@ -80,12 +80,10 @@
     <string name="s_audio_component_failed">Connected to Wireless debugging, but the call audio component did not respond. Try starting call audio again.</string>
     <string name="s_audio_unverified">ezcall could not confirm that it reached Wireless debugging on this phone, so it did not start call audio. Another app may be imitating Wireless debugging. Turn Wireless debugging off and on, then try again.</string>
     <string name="s_no_advertising">This Android device does not support Bluetooth LE advertising.</string>
-    <string name="s_wireless_notice_help">Allow the Wireless debugging notifications to enter the pairing code.</string>
     <string name="s_wireless_open_help">Open Developer options and select Wireless debugging.</string>
     <string name="s_relay_open_app">Open ezcall to start the relay.</string>
     <string name="s_relay_start_again">The relay did not start. Tap Reconnect or try pairing again.</string>
     <string name="s_nearby_pair">Nearby devices permission is needed to pair.</string>
-    <string name="s_wireless_allow_notice">Allow notifications to enter the Wireless debugging pairing code.</string>
     <string name="s_permission_denied">Android did not grant this permission.</string>
     <string name="s_connection">Connection</string>
     <string name="s_connection_reconnecting">Reconnecting</string>
@@ -169,4 +167,9 @@
     <string name="s_report_saved">Report saved</string>
     <string name="s_report_save_failed">Could not save report</string>
     <string name="s_mic_trial_passed">Two-way audio verified in the microphone test only. No setting was saved.</string>
+    <string name="s_wireless_manual">Enter in app</string>
+    <string name="s_wireless_manual_help">Open Settings and ezcall in split screen. In Wireless debugging, choose Pair device with pairing code. Keep the system window open and enter its six digits here. If needed, use the port shown beside the code, not the connection port. After pairing, tap Wireless debugging again in ezcall.</string>
+    <string name="s_wireless_pair_port">Pairing port (optional)</string>
+    <string name="s_send_sms_permission">Allow SMS in Android app permissions to send messages. Sharing the inbox is a separate choice.</string>
+    <string name="s_read_sms_permission">Allow SMS in Android app permissions so EZcall can find the messages to update.</string>
 </resources>
