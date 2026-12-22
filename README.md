@@ -74,6 +74,7 @@ Show the pairing QR code only to a device you trust. To remove an old receiver, 
 | Android Sender · Kotlin | [Build, sign and test on a device](android/README.md) |
 | Android Receiver · Kotlin | [Build and test the receiver](android/receiver/README.md) |
 | iPhone · SwiftUI | [Xcode, signing and device checks](ios/README.md) |
+| Windows Receiver preview · C# and WPF | [Pair, build and run Windows checks](desktop/README.md) |
 | Network services | [Internet relay](services/relay/README.md) · [iPhone call wake-up](services/push/README.md) |
 | Bluetooth protocol | [Specification](docs/protocol-v1.md) · [Shared test vector](tests/protocol-v1.json) |
 
