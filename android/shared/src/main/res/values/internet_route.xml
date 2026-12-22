@@ -21,7 +21,7 @@
         <item>No changes during a call or while connecting.</item>
         <item>Primary</item>
         <item>Backup</item>
-        <item>Signaling only. This check does not test call audio.</item>
+        <item>Checks the server connection only. Audio is tested separately.</item>
         <item>Connected via Internet and Bluetooth</item>
         <item>Retry in</item>
         <item>s</item>

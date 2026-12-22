@@ -2248,8 +2248,9 @@ open class ReceiverActivity : AppCompatActivity() {
             !microphoneAllowed() && Pezhvak.MIC in state.pezhvak -> getString(R.string.r_pezhvak_permission)
             else -> Pezhvak.describe(this, R.array.ez_pezhvak_states, state.pezhvak)
         })
+        testSetting.updateTitle(getString(if (paired) R.string.r_test else R.string.ez_pair_phones))
         testSetting.updateDetail(when {
-            !paired -> getString(R.string.r_pair_instructions)
+            !paired -> ""
             !ReceiverBluetooth.hasPermission(this) -> getString(bluetoothPermissionTitle())
             else -> ConnectionCheck.detail(this).orEmpty()
         })
