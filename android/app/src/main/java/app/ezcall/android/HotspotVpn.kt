@@ -91,16 +91,6 @@ internal class HotspotVpn(context: Context, private val changed: () -> Unit) {
         private val certificate = "6eab16b4f6cd22fd40a23fa7582aa0617ce4b0bfb7e3f27d85fa951cc2c0167f"
             .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         private val worker = Executors.newSingleThreadExecutor()
-        // Some Android distributions expose an opt-in VPN upstream for system tethering.
-        // Never create a key on a ROM that does not implement it.
-        fun nativeSharing(context: Context): Boolean? = runCatching {
-            when (android.provider.Settings.Secure.getString(context.contentResolver, "tethering_allow_vpn_upstreams")) {
-                "1" -> true
-                "0" -> false
-                else -> null
-            }
-        }.getOrNull()
-
         fun modem(model: String, sdk: Int) = model.equals("SCR01", true) && sdk == 30
     }
 }

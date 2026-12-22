@@ -5,7 +5,7 @@
     <string name="s_guide_back">Previous step</string>
     <string name="s_reopen_guide">Review pairing, sharing and audio</string>
     <string name="s_sharing">Sharing</string>
-    <string name="s_sharing_intro">Choose what to share with your receiver.</string>
+    <string name="s_sharing_intro">Calls, messages and permissions</string>
     <string name="s_sender">Sender</string>
     <string name="s_qr_label">Pairing QR code</string>
     <string name="s_reconnect">Reconnect</string>

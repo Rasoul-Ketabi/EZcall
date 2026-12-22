@@ -25,7 +25,7 @@ On a rooted Samsung SCR01 running Android 11, install Sender and the matching AR
 
 Restart the hotspot once after initial setup to apply the offload change. Verify the public IP and DNS from two independent guests, including after stopping the VPN endpoint. The router transparently handles IPv4 TCP and UDP on swlan0. It attempts to block forwarded IPv6 and direct fallback during recovery. The status shows the local routing service, not confirmed internet egress. Hardware offload and cleanup after root loss need physical verification. Stopping sharing can restore ordinary internet on the hotspot. If cleanup is incomplete, restore root and retry Stop in the router. The router only receives local start, stop and status requests from the authorized Sender signature. No profile is returned.
 
-On other phones, the system hotspot settings link appears when Android reports its native VPN upstream preference. The owner controls that preference in Android. Actual forwarding and fallback depend on the ROM. The single paired tunnel is independent of both modes.
+Sender only shows these controls when running on a Samsung SCR01 with Android 11. Phones keep the single paired VPN option even when connected to the modem over Wi-Fi.
 
 ## App updates
 

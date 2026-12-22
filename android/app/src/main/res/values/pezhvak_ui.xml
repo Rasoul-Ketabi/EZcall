@@ -4,7 +4,7 @@
     <string name="s_pezhvak_unconfirmed">Microphone test not started</string>
     <string name="s_pezhvak_silent">No clear microphone input</string>
     <string name="s_pezhvak_reply">Reverse reply not verified</string>
-    <string name="s_pezhvak_check">Check and fix problems</string>
+    <string name="s_pezhvak_check">Check and fix</string>
     <string name="s_pezhvak_mic">On updated phones, tap Start microphone test on the receiver after entering the digits. Say the new digits separately in Persian. Ask the caller to repeat only those two digits in reverse order. Keep the three phones in separate rooms.</string>
     <string name="s_pezhvak_wait">Number exchange passed. Start the microphone test on the receiver. Keep this phone away from both speakers.</string>
     <string name="s_pezhvak_live">Listening for the caller to repeat the new digits in reverse order.</string>

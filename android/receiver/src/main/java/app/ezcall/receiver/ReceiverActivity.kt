@@ -520,8 +520,8 @@ open class ReceiverActivity : AppCompatActivity() {
         isVerticalScrollBarEnabled = false
         addView(column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            setPaddingRelative(dp(24), dp(24), dp(24), dp(24))
-            pairingTitle = heading(getString(R.string.ez_pair_phones), R.style.TextAppearance_ezcall_DisplaySmall).apply {
+            setPaddingRelative(dp(24), dp(16), dp(24), dp(24))
+            pairingTitle = heading(getString(R.string.ez_pair_phones), R.style.TextAppearance_ezcall_HeadlineLarge).apply {
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
             }
@@ -532,7 +532,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 setTextColor(getColor(R.color.receiver_pairing_body))
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }
-            addView(pairingStatus, fullWidth(top = 10))
+            addView(pairingStatus, fullWidth(top = 12))
             pairingProgress = LinearProgressIndicator(this@ReceiverActivity).apply {
                 isIndeterminate = true
                 trackCornerRadius = dp(2)
@@ -1871,19 +1871,19 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun buildSettings() = ScrollView(this).apply {
         ViewCompat.setAccessibilityPaneTitle(this, getString(R.string.ez_settings))
         settingsContent = column().apply {
-            setPaddingRelative(dp(24), dp(8), dp(24), dp(24))
-            addView(heading(getString(R.string.ez_settings), R.style.TextAppearance_ezcall_HeadlineLarge), fullWidth(bottom = 12))
+            setPaddingRelative(dp(16), dp(8), dp(16), dp(24))
+            addView(heading(getString(R.string.ez_settings), R.style.TextAppearance_ezcall_HeadlineMedium), fullWidth(bottom = 12))
             addView(column().apply {
-                addView(settingsHeading(R.string.ez_section_connection), fullWidth(bottom = 6))
+                addView(settingsHeading(R.string.ez_section_connection), fullWidth(bottom = 8))
                 settingsConnectionCard = card(16).apply {
                     setCardBackgroundColor(color(MaterialR.attr.colorPrimaryContainer))
                     addView(column().apply {
                     addView(row().apply {
-                        minimumHeight = dp(44)
-                        setPaddingRelative(dp(12), dp(4), dp(12), dp(4))
+                        minimumHeight = dp(56)
+                        setPaddingRelative(dp(16), dp(8), dp(16), dp(8))
                         if (!settingsLargeText) {
                             addView(smallIcon(R.drawable.ic_bluetooth, color(MaterialR.attr.colorOnPrimaryContainer)),
-                                LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(10) })
+                                LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) })
                         }
                         settingsLinkTitle = label("", R.style.TextAppearance_ezcall_LabelLarge, MaterialR.attr.colorOnPrimaryContainer)
                         settingsLinkDetail = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnPrimaryContainer)
@@ -1934,7 +1934,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 addView(settingsGroup {
                     addView(SettingRow(R.drawable.ic_notifications, getString(R.string.r_calls_and_alerts),
                         opensPage = true, click = ::showAlerts).apply { updateDetail(getString(R.string.r_calls_and_alerts_detail)) })
-                }, fullWidth(top = 6, bottom = 18))
+                }, fullWidth(top = 8, bottom = 20))
                 addView(settingsHeading(R.string.ez_tools_title), fullWidth())
                 addView(settingsGroup {
                     senderBattery = SettingRow(R.drawable.ic_battery, getString(R.string.r_sender_battery), click = null)
@@ -2005,7 +2005,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     addView(SettingRow(R.drawable.ic_status, getString(R.string.ez_tools_title), opensPage = true) {
                         startActivity(Intent(this@ReceiverActivity, PhoneToolsActivity::class.java))
                     })
-                }, fullWidth(top = 6))
+                }, fullWidth(top = 8))
                 networkNote = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant).apply {
                     accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 }
@@ -2024,8 +2024,8 @@ open class ReceiverActivity : AppCompatActivity() {
                     opensPage = true, click = ::openAutofillSettings).apply {
                     updateDetail(getString(R.string.r_sms_autofill_detail))
                 })
-            }, fullWidth(top = 6, bottom = 18))
-            addView(pairedSettings, fullWidth(bottom = 18))
+            }, fullWidth(top = 8, bottom = 20))
+            addView(pairedSettings, fullWidth(bottom = 20))
             addView(settingsHeading(R.string.ez_section_advanced), fullWidth())
             addView(settingsGroup {
                 addView(SettingRow(R.drawable.ic_language, getString(R.string.ez_language), opensPage = true) {
@@ -2039,7 +2039,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     }
                 }.apply { updateDetail(appearanceName(appearanceOptions)) }
                 addView(appearance)
-            }, fullWidth(top = 6, bottom = 18))
+            }, fullWidth(top = 8, bottom = 20))
             addView(settingsHeading(R.string.ez_section_troubleshooting), fullWidth())
             addView(settingsGroup {
                 healthTitle = heading(getString(R.string.ez_health_title), R.style.TextAppearance_ezcall_TitleMedium)
@@ -2075,7 +2075,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
                 addView(SettingRow(R.drawable.receiver_send, getString(R.string.r_share_call_audio_report),
                     opensPage = true, click = ::shareCallAudioReport))
-            }, fullWidth(top = 6, bottom = 18))
+            }, fullWidth(top = 8, bottom = 20))
             addView(settingsHeading(R.string.ez_section_about), fullWidth())
             addView(settingsGroup {
                 if (!BuildConfig.PLAY_DISTRIBUTION) {
@@ -2085,7 +2085,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 }
                 addView(SettingRow(R.drawable.ic_support, getString(R.string.ez_support_title), opensPage = true,
                     click = ::openSupport).apply { updateDetail(getString(R.string.ez_support_optional)) })
-            }, fullWidth(top = 6))
+            }, fullWidth(top = 8))
             forgetSettings = MaterialButton(androidx.appcompat.view.ContextThemeWrapper(
                 this@ReceiverActivity, R.style.ThemeOverlay_ezcall_TextButton)).apply {
                 setText(R.string.r_forget_sender)
@@ -2117,9 +2117,9 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private fun buildAlerts() = column().apply {
         setPaddingRelative(dp(24), dp(8), dp(24), dp(24))
-        addView(heading(getString(R.string.r_calls_and_alerts), R.style.TextAppearance_ezcall_HeadlineLarge),
+        addView(heading(getString(R.string.r_calls_and_alerts), R.style.TextAppearance_ezcall_HeadlineMedium),
             fullWidth(bottom = 16))
-        addView(settingsHeading(R.string.r_settings_alerts), fullWidth(bottom = 6))
+        addView(settingsHeading(R.string.r_settings_alerts), fullWidth(bottom = 8))
         addView(settingsGroup {
                     notificationSetting = SettingRow(R.drawable.ic_notifications, getString(R.string.r_manage_notifications),
                         opensPage = true, click = ::openNotifications)
@@ -2134,7 +2134,7 @@ open class ReceiverActivity : AppCompatActivity() {
                         }.also(::addView)
                     }
         }, fullWidth())
-        addView(settingsHeading(R.string.r_calling_settings), fullWidth(top = 18, bottom = 6))
+        addView(settingsHeading(R.string.r_calling_settings), fullWidth(top = 20, bottom = 8))
         addView(settingsGroup {
                     addView(SettingRow(R.drawable.ic_call, getString(R.string.r_phone_account), opensPage = true, click = ::openPhoneAccounts)
                         .apply { updateDetail(getString(R.string.r_phone_account_detail)) })
@@ -2175,7 +2175,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private val settingsLargeText get() = resources.configuration.fontScale >= 1.5f
 
-    private fun settingsGroup(content: LinearLayout.() -> Unit) = card(20).apply {
+    private fun settingsGroup(content: LinearLayout.() -> Unit) = card(16).apply {
         setCardBackgroundColor(color(MaterialR.attr.colorSurfaceContainerLow))
         clipToOutline = true
         addView(column().apply(content))
@@ -2183,7 +2183,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private inner class SettingRow(icon: Int, text: String, opensPage: Boolean = false,
                                   click: (() -> Unit)?) : LinearLayout(this@ReceiverActivity) {
-        private val title = label(text, R.style.TextAppearance_ezcall_BodyLarge)
+        private val title = label(text, R.style.TextAppearance_ezcall_TitleMedium)
         private val detail = label("", R.style.TextAppearance_ezcall_BodyMedium, MaterialR.attr.colorOnSurfaceVariant)
 
         init {
@@ -2197,8 +2197,8 @@ open class ReceiverActivity : AppCompatActivity() {
             }
             isScreenReaderFocusable = true
             if (!settingsLargeText) {
-                addView(badge(icon, MaterialR.attr.colorPrimaryContainer, MaterialR.attr.colorOnPrimaryContainer),
-                    LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
+                addView(smallIcon(icon, color(MaterialR.attr.colorOnSurfaceVariant)),
+                    LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(16) })
             }
             addView(column().apply {
                 addView(title)
@@ -2222,6 +2222,7 @@ open class ReceiverActivity : AppCompatActivity() {
         fun updateDetail(value: String) {
             detail.updateText(value)
             detail.isVisible = value.isNotBlank()
+            minimumHeight = dp(if (value.isBlank()) 56 else 72)
         }
     }
 
@@ -2243,14 +2244,14 @@ open class ReceiverActivity : AppCompatActivity() {
         if (paired) updateHealth()
         pezhvakSetting.isEnabled = !ConnectionCheck.running && state.pezhvak.firstOrNull()?.running != true
         pezhvakSetting.updateDetail(when {
-            state.pezhvak.isEmpty() -> getString(R.string.r_pezhvak_hint)
+            state.pezhvak.isEmpty() -> ""
             !microphoneAllowed() && Pezhvak.MIC in state.pezhvak -> getString(R.string.r_pezhvak_permission)
             else -> Pezhvak.describe(this, R.array.ez_pezhvak_states, state.pezhvak)
         })
         testSetting.updateDetail(when {
             !paired -> getString(R.string.r_pair_instructions)
             !ReceiverBluetooth.hasPermission(this) -> getString(bluetoothPermissionTitle())
-            else -> ConnectionCheck.detail(this) ?: getString(R.string.r_check_link)
+            else -> ConnectionCheck.detail(this).orEmpty()
         })
         if (!paired) return
         val recovery = connectionAction()

@@ -4,7 +4,7 @@
     <string name="s_pezhvak_unconfirmed">تست میکروفون شروع نشد</string>
     <string name="s_pezhvak_silent">گفتار واضحی از میکروفون نرسید</string>
     <string name="s_pezhvak_reply">پاسخ معکوس تأیید نشد</string>
-    <string name="s_pezhvak_check">بررسی و رفع مشکلات</string>
+    <string name="s_pezhvak_check">بررسی و رفع مشکل</string>
     <string name="s_pezhvak_mic">در نسخهٔ جدید پس از وارد کردن اعداد، روی گیرنده «شروع آزمایش میکروفون» را بزنید. دو رقم تازه را جداگانه به فارسی بگویید. از تماس‌گیرنده بخواهید فقط همین دو رقم را برعکس تکرار کند. سه گوشی را در اتاق‌های جدا بگذارید.</string>
     <string name="s_pezhvak_wait">تبادل عدد تأیید شد. آزمایش میکروفون را روی گیرنده شروع کنید. این گوشی را از هر دو نفر دور نگه دارید.</string>
     <string name="s_pezhvak_live">در انتظار تکرار معکوس دو رقم تازه از سوی تماس‌گیرنده.</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="ez_health_title">Pezhvak · Health</string>
+    <string name="ez_health_title">Pezhvak · Connection health</string>
     <string name="ez_health_link">Connection</string>
     <string name="ez_health_control">Call control</string>
     <string name="ez_health_audio">Call audio</string>

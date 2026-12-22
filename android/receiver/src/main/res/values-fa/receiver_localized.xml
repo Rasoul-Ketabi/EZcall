@@ -19,7 +19,7 @@
     <string name="r_you_message">شما · %1$s</string>
     <string name="r_call_from_sender">تماس از گوشی فرستنده</string>
     <string name="r_enable_call_screen">نمایش تماس‌ها روی صفحهٔ قفل</string>
-    <string name="r_pair_instructions">در ایزی‌کالِ فرستنده، «شروع جفت‌سازی» را بزنید و کد را اینجا اسکن کنید.</string>
+    <string name="r_pair_instructions">کد QR را روی گوشی دارای سیم‌کارت در برنامهٔ فرستنده نمایش دهید و اینجا اسکن کنید.</string>
     <string name="r_scan_qr">اسکن کد QR</string>
     <string name="r_choose_qr">انتخاب تصویر کد QR</string>
     <string name="r_sync">همگام‌سازی</string>
@@ -40,7 +40,6 @@
     <string name="r_decline">رد تماس</string>
     <string name="r_end_call">پایان تماس</string>
     <string name="r_test">آزمایش اتصال</string>
-    <string name="r_check_link">بررسی اتصال بلوتوث</string>
     <string name="r_sync_detail">به‌روزرسانی پیامک‌ها و مخاطبان</string>
     <string name="r_allow_nearby">اجازهٔ دسترسی به دستگاه‌های نزدیک</string>
     <string name="r_connect_sender">اتصال به گوشی فرستنده</string>
@@ -153,7 +152,7 @@
     <string name="r_sms_read_unconfirmed">گوشی فرستنده به‌روزرسانی وضعیت خوانده‌شدن را تأیید نکرد.</string>
     <string name="r_join_hotspot">اتصال به هات‌اسپات فرستنده با وای‌فای</string>
     <string name="vpn_title">استفاده از VPN فرستنده</string>
-    <string name="vpn_enable">در بخش اشتراک‌گذاری فرستنده، دسترسی VPN را برای این گوشی روشن کنید. VPN فرستنده را وصل کنید و به هات‌اسپات آن بپیوندید.</string>
+    <string name="vpn_enable">در بخش اشتراک‌گذاری فرستنده، به این گوشی اجازه بدهید. VPN فرستنده را وصل کنید و به هات‌اسپات آن بپیوندید.</string>
     <string name="vpn_request">دریافت تنظیمات پروکسی وای‌فای</string>
     <string name="vpn_retry">به هات‌اسپات وصل شوید و دوباره بزنید</string>
     <string name="vpn_stop">توقف اشتراک</string>
@@ -162,9 +161,9 @@
     <string name="r_mic_deferred">رسیور را باز کنید و دسترسی میکروفون را بررسی کنید.</string>
     <string name="vpn_starting">در حال اتصال به VPN فرستنده…</string>
     <string name="vpn_connect">اتصال به VPN فرستنده</string>
-    <string name="vpn_waiting">روی فرستنده به VPN متصل شوید و ایزی‌کال را در برنامه‌های تحت پوشش قرار دهید.</string>
-    <string name="vpn_connected">متصل به VPN فرستنده · برای توقف بزنید</string>
-    <string name="vpn_blocked">اینترنت متوقف است. برای تلاش دوباره یا توقف اشتراک بزنید.</string>
+    <string name="vpn_waiting">VPN را برای ایزی‌کال روی فرستنده فعال کنید.</string>
+    <string name="vpn_connected">متصل · برای توقف بزنید</string>
+    <string name="vpn_blocked">اینترنت متوقف است. دوباره تلاش کنید یا اشتراک را متوقف کنید.</string>
     <string name="vpn_disconnect">با توقف تونل، اینترنت عادی گوشی دوباره برقرار می‌شود.</string>
     <string name="vpn_disclosure">ابتدا به هات‌اسپات مطمئن وصل شوید. ایزی‌کال ترافیک اینترنت گوشی از جمله DNS را از تونل رمزگذاری‌شده به فرستندهٔ جفت‌شده و VPN آن می‌فرستد. فرستنده می‌تواند مقصدها را ببیند. ایزی‌کال تاریخچهٔ مرور را ذخیره نمی‌کند. خود ایزی‌کال برای حفظ تماس و جفت‌سازی خارج از تونل می‌ماند. این اتصال جایگزین VPN فعال این گوشی می‌شود.</string>
 </resources>

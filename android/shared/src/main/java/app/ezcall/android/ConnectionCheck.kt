@@ -208,12 +208,15 @@ internal object ConnectionCheck {
     }
 
     fun detail(context: Context): String? {
+        val lastResult = results.lastOrNull()
+        if (!running && lastResult != null && lastResult.signal.issue == null) {
+            // The round trip is the user-facing measurement. Keep setup and retry timing in the report.
+            val ms = responseMs ?: return context.linkCheckText("ez_test_passed")
+            return context.linkCheckText(if (resent) "ez_link_check_resent" else "ez_link_check_rtt", ms)
+        }
         val lines = results.mapIndexed { index, attempt -> attempt.summary(context, index + 1) }.toMutableList()
-        if (!running && results.isNotEmpty()) {
-            responseMs?.let {
-                lines += context.linkCheckText(if (resent) "ez_link_check_resent" else "ez_link_check_rtt", it)
-            }
-            results.last().signal.recoveryHint(profile?.optBoolean("background_restricted") == true)
+        if (!running) {
+            lastResult?.signal?.recoveryHint(profile?.optBoolean("background_restricted") == true)
                 ?.let { lines += context.linkCheckText(it) }
         }
         val progress = if (running) listOf(context.linkCheckText("ez_link_check_testing", context.linkCheckText(stage.label))) else emptyList()

@@ -4,8 +4,7 @@
     <string name="ez_health_retry">Retry VPN</string>
     <string name="ez_health_repair">Restoring VPN…</string>
     <string name="ez_health_blocked_detail">Traffic blocked until VPN reconnects or you stop sharing.</string>
-    <string name="r_pezhvak">Pezhvak · Check and fix</string>
-    <string name="r_pezhvak_hint">Check the connection, call audio and permissions on both phones.</string>
+    <string name="r_pezhvak">Check and fix</string>
     <string name="r_pezhvak_accept">Start microphone test</string>
     <string name="r_pezhvak_explain">The number test passed. Start to send your live voice. Ask the caller to repeat the next two digits in reverse order.</string>
     <string name="r_pezhvak_say">Say %1$s then %2$s in Persian. Ask the caller to repeat them in reverse order.</string>

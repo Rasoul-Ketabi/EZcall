@@ -1,5 +1,5 @@
 <resources>
-    <string name="ez_health_title">پژواک · وضعیت سلامت</string>
+    <string name="ez_health_title">پژواک · وضعیت اتصال</string>
     <string name="ez_health_link">اتصال</string>
     <string name="ez_health_control">کنترل تماس</string>
     <string name="ez_health_audio">صدای تماس</string>

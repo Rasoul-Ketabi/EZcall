@@ -7,6 +7,7 @@ class HotspotVpnTest {
     @Test fun requiresSupportedModem() {
         assertTrue(HotspotVpn.modem("SCR01", 30))
         assertFalse(HotspotVpn.modem("SM-A175F", 37))
+        assertFalse(HotspotVpn.modem("SM-G991B", 30))
         assertFalse(HotspotVpn.modem("SCR01", 31))
         assertFalse(HotspotVpn.modem("SCR01 clone", 30))
     }

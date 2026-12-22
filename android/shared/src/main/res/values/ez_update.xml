@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="ez_update_title">App updates</string>
-    <string name="ez_update_check">Check for app updates</string>
-    <string name="ez_update_detail">Find the latest version on GitHub.</string>
+    <string name="ez_update_check">Check for updates</string>
+    <string name="ez_update_detail">Latest release on GitHub</string>
     <string name="ez_update_checking">Checking GitHub for updates…</string>
     <string name="ez_update_current">This app is up to date.</string>
     <string name="ez_update_available">Version %1$s is available. Download and verify the update?</string>

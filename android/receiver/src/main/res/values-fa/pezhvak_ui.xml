@@ -4,8 +4,7 @@
     <string name="ez_health_retry">تلاش دوباره برای VPN</string>
     <string name="ez_health_repair">در حال بازیابی VPN…</string>
     <string name="ez_health_blocked_detail">تا اتصال دوبارهٔ VPN یا توقف اشتراک، عبور ترافیک متوقف می‌ماند.</string>
-    <string name="r_pezhvak">پژواک · بررسی و رفع مشکلات</string>
-    <string name="r_pezhvak_hint">اتصال، موتور صدا و مجوزهای هر دو گوشی را بررسی کنید.</string>
+    <string name="r_pezhvak">بررسی و رفع مشکل</string>
     <string name="r_pezhvak_accept">شروع آزمایش میکروفون</string>
     <string name="r_pezhvak_explain">تبادل عدد موفق بود. با شروع آزمایش، صدای زندهٔ شما ارسال می‌شود. از تماس‌گیرنده بخواهید دو رقم بعدی را برعکس تکرار کند.</string>
     <string name="r_pezhvak_say">به فارسی بگویید %1$s سپس %2$s. از تماس‌گیرنده بخواهید آن‌ها را برعکس تکرار کند.</string>

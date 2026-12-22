@@ -22,7 +22,5 @@
     <string name="guest_consent">All devices on this hotspot can use the selected VPN without pairing. Use a password-protected hotspot. After first setup, turn the hotspot off and on once, then verify the public IP on a guest device.</string>
     <string name="guest_restore">Guests may use the regular internet connection and reveal the modem’s public IP.</string>
     <string name="guest_manage">Open Stockland VPN Router</string>
-    <string name="guest_help">Guests only join Wi-Fi. This uses the modem profile for IPv4 TCP and UDP. It does not grant access to calls or messages.</string>
-    <string name="guest_native_on">Android allows a VPN for hotspot guests. Check the public IP on a guest. Normal internet may resume if the VPN disconnects.</string>
-    <string name="guest_native_off">Open hotspot settings and allow clients to use VPNs. No pairing is needed.</string>
+    <string name="guest_help">Guests only need Wi-Fi. The modem routes IPv4 TCP and UDP. Calls and messages stay private.</string>
 </resources>
