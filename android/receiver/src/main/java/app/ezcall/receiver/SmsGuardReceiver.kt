@@ -63,10 +63,11 @@ internal fun SmsLocal.suppressedSmsAlertIds(
     val addedBlacklist = guardBlacklist.mapNotNullTo(mutableSetOf()) {
         SmsGuardText.normalizeSender(it).takeIf(String::isNotEmpty)
     } - previousBlacklist
-    if (addedMuted.isEmpty() && addedBlocked.isEmpty() && addedBlacklist.isEmpty()) return emptySet()
+    val enabled = quarantineSpam && !previous.quarantineSpam
+    if (!enabled && addedMuted.isEmpty() && addedBlocked.isEmpty() && addedBlacklist.isEmpty()) return emptySet()
     return messages.filterTo(mutableSetOf()) { sms ->
         val thread = conversationKey(sms.address, country)
-        if (thread in addedMuted || thread in addedBlocked) {
+        if (thread in addedMuted || thread in addedBlocked || (enabled && quarantined(sms) && !previous.quarantined(sms))) {
             true
         } else {
             val key = senderKey(sms.address)
@@ -92,7 +93,7 @@ internal fun SmsLocal.isGuardBlacklisted(address: String): Boolean {
 }
 
 /**
- * A message is quarantined locally only when it is incoming and the guard marked it SPAM, unless
+ * A message is labeled locally only when it is incoming and the guard marked it SPAM, unless
  * the user moved that message to the inbox, the sender is locally blacklisted (which wins over the
  * whitelist), or the sender is locally whitelisted (which clears guard spam).
  * Precedence: per-message allow > local blacklist > local whitelist > guard decision.
@@ -122,7 +123,7 @@ internal fun SmsLocal.shouldAlertForSms(sms: ReceivedSms, country: String): Bool
     if (sms.direction != "in" || !unread(sms)) return false
     val thread = conversationKey(sms.address, country)
     if (thread in muted || thread in blocked) return false
-    return !isGuardSpam(sms)
+    return !quarantined(sms)
 }
 
 internal fun ReceivedSms.guardCategoryOrNull(): SmsCategory? =

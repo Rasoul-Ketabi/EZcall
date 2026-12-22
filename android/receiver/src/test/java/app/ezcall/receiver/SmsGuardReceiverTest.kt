@@ -89,18 +89,21 @@ class SmsGuardReceiverTest {
         assertFalse(normalizedWhitelist.isGuardSpam(sms.copy(address = "۰۹۳۵۰۰۰۰۰۰۰")))
     }
 
-    @Test fun liveClassificationSpamSuppressesAlertFromMergedMessage() {
+    @Test fun liveClassificationSuppressesAlertsOnlyWhenEnabled() {
         val raw = ReceivedSms("live-1", "09350000000",
             "تخفیف ویژه! ۵۰٪ حراج فقط امروز کلیک کنید http://shop.invalid/deal", 1000L, "in", read = false)
         val local = SmsLocal()
         val classified = ReceiverSmsGuard.classifyIncoming(raw, local)
         assertEquals(SmsDecision.SPAM.name, classified.guardDecision)
-        // The pre-classification copy would have alerted; the merged classified copy must not.
         assertTrue(local.shouldAlertForSms(raw, "IR"))
         val merged = ReceiverData(messages = listOf(classified))
         val target = resolveSmsAlertTarget(raw, merged.messages)
         assertEquals(classified, target)
-        assertFalse(local.shouldAlertForSms(target, "IR"))
+        assertTrue(local.shouldAlertForSms(target, "IR"))
+        val enabled = local.copy(quarantineSpam = true)
+        assertFalse(enabled.shouldAlertForSms(target, "IR"))
+        assertEquals(setOf(target.id), enabled.suppressedSmsAlertIds(local, merged.messages, "IR"))
+        assertTrue(enabled.allowGuardSender(target.address).shouldAlertForSms(target, "IR"))
 
         val otp = ReceiverSmsGuard.classifyIncoming(
             raw.copy(id = "live-2", body = "کد تایید شما: ۱۲۳۴۵"), local)

@@ -3762,14 +3762,10 @@ internal class ReceiverService : Service() {
     private fun alertSms(sms: ReceivedSms) {
         val local = state.data.smsLocal
         val target = resolveSmsAlertTarget(sms, state.data.messages)
-        val thread = conversationKey(target.address, state.data.country)
         val allowed = alerts.areNotificationsEnabled()
         val channelBlocked = alerts.getNotificationChannel("messages")?.importance == NotificationManager.IMPORTANCE_NONE
-        val muted = thread in local.muted
-        val blocked = thread in local.blocked
-        val guarded = local.quarantined(target)
-        if (!allowed || channelBlocked || muted || blocked || guarded || !local.unread(target)) {
-            Log.i("EzcallSms", "receiver alert_skipped allowed=$allowed channelBlocked=$channelBlocked muted=$muted blocked=$blocked guarded=$guarded")
+        if (!allowed || channelBlocked || !local.shouldAlertForSms(target, state.data.country)) {
+            Log.i("EzcallSms", "receiver alert_skipped allowed=$allowed channelBlocked=$channelBlocked")
             return
         }
         val locale = ezcallContext()
