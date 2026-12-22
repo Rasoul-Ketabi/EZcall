@@ -3,6 +3,10 @@ import Foundation
 @main
 struct WakeSafetyChecks {
     static func main() {
+        precondition(WakeDecision.retryUnansweredProbe(ringing: true, declining: false, busy: false))
+        precondition(WakeDecision.retryUnansweredProbe(ringing: false, declining: true, busy: false))
+        precondition(!WakeDecision.retryUnansweredProbe(ringing: true, declining: false, busy: true))
+        precondition(!WakeDecision.retryUnansweredProbe(ringing: false, declining: false, busy: false))
         let now: Int64 = 1_800_000_000_000
         precondition(WakeDecision.fresh(now - 30_000, now: now))
         precondition(WakeDecision.fresh(now + 15_000, now: now))

@@ -45,6 +45,9 @@ struct InCallView: View {
                         Text(relay.name(for: call.address))
                             .font(.largeTitle.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
+                        if let line = relay.incomingLine(id: callID) {
+                            Label(line, systemImage: "simcard").font(.headline).foregroundStyle(.secondary)
+                        }
                         Spacer(minLength: 20)
                         if let turn = relay.pezhvakTurn {
                             if relay.muted {
@@ -236,7 +239,11 @@ struct IncomingSMSReply: View {
     var body: some View {
         if let incoming = relay.callAvailableToDeclineWithSMS {
             VStack(spacing: 6) {
-                Text("Incoming call on Android").font(.caption).foregroundStyle(.secondary)
+                if let line = relay.incomingLine(incoming) {
+                    Label(line, systemImage: "simcard").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Incoming call on Android").font(.caption).foregroundStyle(.secondary)
+                }
                 Text(relay.name(for: incoming.address)).font(.headline).lineLimit(2)
                 Button {
                     declineText = ""

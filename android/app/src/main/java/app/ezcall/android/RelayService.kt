@@ -325,6 +325,7 @@ internal class RelayService : Service() {
                 if (stopped || callAudio?.status != CallAudio.Status.NONE) return@post
                 RelayState.automaticSetupIssue = issue
                 RelayState.setAudio(CallAudio.Status.NONE)
+                scheduleShizukuRecovery(issue)
             }
         }
 
@@ -337,6 +338,8 @@ internal class RelayService : Service() {
                 if (status != RelayState.audio) ConnectionJournal.record(this@RelayService,
                     ConnectionJournal.Code.AUDIO_COMPONENT, status.wire)
                 RelayState.setAudio(status)
+                if (status == CallAudio.Status.NONE) scheduleShizukuRecovery(null)
+                else handler.removeCallbacks(recoverShizuku)
                 sendCapabilities()
                 if (usingNativeCalls) refreshNativeCalls(force = true)
                 refreshNetwork()
@@ -898,14 +901,26 @@ internal class RelayService : Service() {
         }
     }
 
+    private val shizukuRecovery = ShizukuRecovery()
+    private val recoverShizuku = Runnable {
+        if (stopped || !started || audioCall != null || SenderTasks.audioSetup.running ||
+            callAudio?.status != CallAudio.Status.NONE || !CallAudio.Setup.enabled(this) ||
+            CallAudio.Setup.method(this) != CallAudio.Setup.Method.SHIZUKU) return@Runnable
+        // Never request permission or change the chosen setup method in the background.
+        if (ShizukuAudioLauncher.authorized()) callAudio?.connect(launch = true)
+    }
     private val resumeShizuku = rikka.shizuku.Shizuku.OnBinderReceivedListener {
-        handler.post {
-            if (stopped || !started || audioCall != null || SenderTasks.audioSetup.running ||
-                callAudio?.status != CallAudio.Status.NONE || !CallAudio.Setup.enabled(this) ||
-                CallAudio.Setup.method(this) != CallAudio.Setup.Method.SHIZUKU) return@post
-            // Only reconnect the selected helper. Never request permission in the background.
-            if (ShizukuAudioLauncher.authorized()) callAudio?.connect(launch = true)
-        }
+        handler.removeCallbacks(recoverShizuku)
+        handler.post(recoverShizuku)
+    }
+
+    private fun scheduleShizukuRecovery(issue: AudioSetupDiagnostics.ShizukuIssue?) {
+        // An active call owns its own bounded media recovery and handset fallback.
+        if (audioCall != null || call != null || SenderTasks.audioSetup.running ||
+            !CallAudio.Setup.enabled(this) || CallAudio.Setup.method(this) != CallAudio.Setup.Method.SHIZUKU) return
+        val delay = shizukuRecovery.nextDelay(SystemClock.elapsedRealtime(), issue) ?: return
+        handler.removeCallbacks(recoverShizuku)
+        handler.postDelayed(recoverShizuku, delay)
     }
 
     private fun openTransport() {
@@ -915,35 +930,8 @@ internal class RelayService : Service() {
             return
         }
         handler.removeCallbacks(retryTransport)
-        val adapter = getSystemService(BluetoothManager::class.java).adapter
-        if (adapter == null) {
-            stopWith("Bluetooth LE advertising is unavailable.")
-            return
-        }
-        if (!adapter.isEnabled) {
-            advertiserRetries = 0
-            if (transport != null) ConnectionJournal.record(this, ConnectionJournal.Code.BLUETOOTH_OFF)
-            closeTransport()
-            retryDelay = INITIAL_RETRY_MS
-            startVisible()
-            publishLinks("Waiting for Bluetooth to turn on.")
-            return
-        }
-        if (transport != null) return
-        if (adapter.bluetoothLeAdvertiser == null) {
-            // STATE_ON can precede the advertiser becoming available after a radio restart.
-            if (advertiserRetries < 3) {
-                advertiserRetries++
-                recoverTransport("Retrying Bluetooth discovery.")
-                return
-            }
-            stopWith("Bluetooth LE advertising is unavailable.")
-            return
-        }
-        advertiserRetries = 0
-        publishLinks("Starting Bluetooth")
         try {
-            val peripheral = Peripheral(this, handler, ::selectCredential, linkTiming = linkTiming,
+            val peripheral = transport ?: Peripheral(this, handler, ::selectCredential, linkTiming = linkTiming,
                 onReady = ::authenticated,
                 onAudioAvailabilityChanged = {
                     sendCapabilities(it.id)
@@ -966,7 +954,7 @@ internal class RelayService : Service() {
                     publishLinks()
                 },
                 onError = ::recoverTransport,
-                onUnsupported = { stopWith("Bluetooth LE advertising is unavailable.") },
+                onUnsupported = ::bluetoothUnavailable,
                 onAudioSent = { media ->
                     noteAudioPath(if (media == CallMedia.COC) AudioPathEvidence.COC_DOWNLINK
                         else AudioPathEvidence.BLE_DOWNLINK)
@@ -976,19 +964,55 @@ internal class RelayService : Service() {
             transport = peripheral
             peripheral.selectAudioReceiver(owner.claim?.receiver)
             peripheral.setPairingVisible(enrollment != null)
-            peripheral.start(this)
+            val adapter = getSystemService(BluetoothManager::class.java).adapter
+            if (adapter == null) {
+                peripheral.internetCredentials(credentials, urgent = true)
+                return bluetoothUnavailable()
+            }
+            if (!adapter.isEnabled) {
+                advertiserRetries = 0
+                if (peripheral.bluetoothRunning) {
+                    ConnectionJournal.record(this, ConnectionJournal.Code.BLUETOOTH_OFF)
+                    peripheral.stopBluetooth()
+                }
+                advertised = false
+                retryDelay = INITIAL_RETRY_MS
+                peripheral.internetCredentials(credentials, urgent = true)
+                publishLinks(if (peripheral.links().isEmpty() && needsBluetoothForLink(enrollment != null, credentials))
+                    "Waiting for Bluetooth to turn on." else null)
+                startVisible(RelayState.current.connected)
+                return
+            }
+            if (peripheral.bluetoothRunning) return
             peripheral.internetCredentials(credentials)
+            if (adapter.bluetoothLeAdvertiser == null) {
+                if (advertiserRetries++ < 3) recoverTransport("Retrying Bluetooth discovery.")
+                else bluetoothUnavailable()
+                return
+            }
+            advertiserRetries = 0
+            publishLinks(if (peripheral.links().isEmpty()) "Starting Bluetooth" else null)
+            peripheral.start(this)
         } catch (_: RuntimeException) {
             recoverTransport("Retrying Bluetooth discovery.")
         }
     }
 
+    private fun bluetoothUnavailable() {
+        if (credentials.none { !it.legacy }) return stopWith("Bluetooth LE advertising is unavailable.")
+        advertised = false
+        transport?.stopBluetooth()
+        publishLinks("Bluetooth LE advertising is unavailable.")
+        startVisible(RelayState.current.connected)
+    }
+
     private fun recoverTransport(message: String) {
         ConnectionJournal.record(this, ConnectionJournal.Code.BLE_SERVER_RESTART, message)
-        closeTransport()
+        advertised = false
+        transport?.stopBluetooth()
         if (stopped) return
-        startVisible()
         publishLinks(message)
+        startVisible(RelayState.current.connected)
         handler.removeCallbacks(retryTransport)
         handler.postDelayed(retryTransport, retryDelay)
         retryDelay = nextRetryDelay(retryDelay)
@@ -1139,6 +1163,7 @@ internal class RelayService : Service() {
         ContextCompat.registerReceiver(this, events, callActions, permission.MODIFY_PHONE_STATE, null,
             ContextCompat.RECEIVER_EXPORTED)
         val status = IntentFilter(ACTION_SMS_SENT).apply {
+            addAction(ACTION_SMS_DELIVERED)
             addDataScheme("xcall-sms")
         }
         ContextCompat.registerReceiver(this, smsSent, status, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -1202,6 +1227,7 @@ internal class RelayService : Service() {
         val status = when {
             control != null -> R.string.s_relay_open_call_audio
             connected -> R.string.s_relay_notice_connected
+            bluetoothOff && !needsBluetoothForLink(enrollment != null, credentials) -> R.string.s_waiting_receiver
             bluetoothOff -> R.string.s_relay_wait_bt
             else -> R.string.s_relay_notice_wait
         }
@@ -1589,6 +1615,8 @@ internal class RelayService : Service() {
         val packet = JSONObject().put("type", "capabilities")
             .put("control", calls && hasPermission(permission.ANSWER_PHONE_CALLS))
             .put("end_status", true)
+            .put("decline_ringing", true)
+            .put("call_wake", true)
             .put("end_call", (usingNativeCalls || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P || hanoferEndAvailable()) &&
                 controlAllowed(permission.ANSWER_PHONE_CALLS))
             .put("compact_ready", true)
@@ -1647,8 +1675,10 @@ internal class RelayService : Service() {
             .put("battery", SenderNetwork.batteryPercent(battery)).put("network_allowed", allowed)
             .put(SenderNetwork.CELLULAR_SIGNAL_FIELD, SenderNetwork.cellularSignalLevel(signal))
             .put("phone_tools", phoneTools.snapshot(radioStatus))
-        if (Feature.SEND_SMS.active(this) || Feature.CONTROL.active(this)) {
-            val routes = SenderSim(this).routes
+        val outgoing = Feature.SEND_SMS.active(this) || Feature.CONTROL.active(this)
+        if (outgoing || Feature.CALLS.active(this)) {
+            val sender = SenderSim(this)
+            val routes = if (outgoing) sender.routes else sender.incomingSlots
             if (routes.lines.isNotEmpty() || routes.configured != null) packet.put("sim_routes", routes.packet())
         }
         if (allowed) {
@@ -1876,12 +1906,32 @@ internal class RelayService : Service() {
     private var snapshotLiveSms = false
     private var snapshotCallHistory = false
     private var dataChangePending = false
+    private var smsChangePending = false
     private class DataWatch(val started: Long, val alerted: MutableSet<String> = mutableSetOf())
     private val watchingLinks = mutableMapOf<ReceiverLink, DataWatch>()
+    // Keep both probes and registry writes on the same worker as snapshots and remote deletion.
+    private val smsRowHistory by lazy {
+        SmsRowHistory(this) { verify ->
+            handler.postDelayed({
+                if (!stopped) worker.execute {
+                    if (runCatching { verify() }.getOrDefault(false)) handler.post {
+                        if (!stopped && readableData().first) {
+                            smsChangePending = true
+                            if (!dataChangePending) dataChangePending = handler.post(notifyDataChanged)
+                        }
+                    }
+                }
+            }, 2500)
+        }
+    }
+
     private val notifyDataChanged = Runnable {
         dataChangePending = false
+        val smsChanged = smsChangePending
+        smsChangePending = false
         if (!stopped && (readableData() != (false to false) || readableCallHistory())) {
             val packet = JSONObject().put("type", "sync_changed")
+            if (smsChanged && readableData().first) packet.put("sms_changed", true)
             val queued = watchingLinks.keys.count { transport?.sendTo(it.id, packet) == true }
             Log.d("EzcallSms", "sender sync_changed queued=$queued watchers=${watchingLinks.size}")
         }
@@ -1910,6 +1960,7 @@ internal class RelayService : Service() {
     private val dataObserver = object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {
             if (watchingData && (uri == null || uri.authority == "sms")) {
+                smsChangePending = true
                 handler.removeCallbacks(relayRecentSms)
                 handler.postDelayed(relayRecentSms, 250)
             }
@@ -1965,6 +2016,7 @@ internal class RelayService : Service() {
         handler.removeCallbacks(relayRecentSms)
         handler.removeCallbacks(recheckSms)
         dataChangePending = false
+        smsChangePending = false
     }
     private data class OutgoingSms(val receiver: String, val id: String, val token: String,
                                    val parts: SmsParts, val number: String, val body: String,
@@ -1979,10 +2031,33 @@ internal class RelayService : Service() {
     private val scheduleWatching = mutableSetOf<ReceiverLink>()
     private val smsOutbox by lazy { SenderSmsOutbox(this) }
     private var smsReceiverRegistered = false
+    private class Delivery(val receiver: String, val id: String, val parts: SmsParts)
+    private val deliveries = linkedMapOf<String, Delivery>()
+
+    private fun reportDelivery(token: String) {
+        val delivery = deliveries[token] ?: return
+        if (delivery.parts.remaining != 0 && !delivery.parts.failed) return
+        val sent = smsResults[delivery.receiver]?.get(delivery.id) ?: return
+        deliveries.remove(token)
+        if (sent.error != null || !readableData().first || !Feature.SEND_SMS.active(this)) return
+        transport?.sendTo(delivery.receiver, PhoneData.packet("sms_delivery", delivery.id)
+            .put("message_id", sent.messageID).put("delivered", !delivery.parts.failed))
+    }
+
     private val smsSent = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val sending = outgoingSms ?: return
             val (token, index) = intent.data?.pathSegments?.takeIf { it.size == 2 } ?: return
+            if (intent.action == ACTION_SMS_DELIVERED) {
+                val delivery = deliveries[token] ?: return
+                val pdu = intent.getByteArrayExtra("pdu") ?: return
+                val format = intent.getStringExtra("format") ?: return
+                val status = runCatching { android.telephony.SmsMessage.createFromPdu(pdu, format)?.status }
+                    .getOrNull() ?: return
+                val success = deliveryOutcome(format, status) ?: return
+                if (delivery.parts.record(index.toIntOrNull() ?: return, success)) reportDelivery(token)
+                return
+            }
+            val sending = outgoingSms ?: return
             if (token != sending.token || !sending.parts.record(index.toIntOrNull() ?: return, resultCode == Activity.RESULT_OK)) return
             if (resultCode == Activity.RESULT_OK) {
                 sentSmsProviderRow(intent.getStringExtra("uri"))?.let { sending.providerRow = it }
@@ -1996,6 +2071,7 @@ internal class RelayService : Service() {
                     if (outgoingSms !== sending) return
                     outgoingSms = null
                     completeSms(sending.receiver, sending.id, null, messageID)
+                    reportDelivery(token)
                 }
                 handler.postDelayed({ finishConfirmation(null) }, 2_000)
                 liveWorker.execute {
@@ -2005,6 +2081,7 @@ internal class RelayService : Service() {
             } else {
                 outgoingSms = null
                 completeSms(sending.receiver, sending.id, error)
+                if (error == null) reportDelivery(token) else deliveries.remove(token)
             }
         }
     }
@@ -2134,6 +2211,17 @@ internal class RelayService : Service() {
             "call_answer" -> answer(callId, receiver)
             "ring_presented" -> if (usingNativeCalls && Feature.CALLS.active(this) &&
                 controlAllowed(permission.ANSWER_PHONE_CALLS)) SenderInCallService.current?.receiverPresentedRing(callId)
+            "call_wake" -> {
+                // A suspended phone can still have an authenticated but stale WebRTC channel.
+                transport?.sendTo(receiver, PhoneData.packet("call_wake_ack", id))
+                if (!Feature.CALLS.active(this) || callId == handsetAudioCall) return
+                if (usingNativeCalls) {
+                    if (nativeCalls.stateOf(callId) == "ringing") refreshNativeCalls(force = true, recipient = receiver)
+                } else call?.takeIf { it.id == callId && it.state == "ringing" }?.let {
+                    publishCall(it.withCallerSharing(Feature.CALLER.active(this)), receiver)
+                }
+            }
+            "call_decline" -> hangUp(callId, receiver, ringingOnly = true)
             "call_end" -> hangUp(callId, receiver)
             "call_end_status" -> sendEndReceipt(receiver, callId)
             "audio_retry_support" -> link.supportsAudioRetry = true
@@ -2366,8 +2454,16 @@ internal class RelayService : Service() {
         call?.takeIf { it.id == id && it.state == "ringing" && handsetAudioCall != id }?.let { publishCall(it) }
     }
 
-    private fun hangUp(id: String, receiver: String) {
+    private fun hangUp(id: String, receiver: String, ringingOnly: Boolean = false) {
         if (handsetAudioCall == id) return
+        if (ringingOnly) {
+            if (sendEndReceipt(receiver, id)) return
+            val state = if (usingNativeCalls) nativeCalls.stateOf(id) else call?.takeIf { it.id == id }?.state
+            if (state != "ringing" || !controlAllowed(permission.ANSWER_PHONE_CALLS)) {
+                sendCallError(id, "The call is no longer ringing.", receiver)
+                return
+            }
+        }
         if (usingNativeCalls) {
             if (sendEndReceipt(receiver, id)) return
             if (canceledNativeDial?.let { it.dial.id == id && it.receiver == receiver } == true) return
@@ -2377,7 +2473,7 @@ internal class RelayService : Service() {
                 pendingDial = null
                 releaseCallSetupWakeLock()
             } else if (controlAllowed(permission.ANSWER_PHONE_CALLS)) {
-                if (!nativeCalls.end(id, receiver)) {
+                if (!nativeCalls.end(id, receiver, ringingOnly)) {
                     sendCallError(id, "This call is unavailable on this device.", receiver)
                 }
             }
@@ -2654,6 +2750,9 @@ internal class RelayService : Service() {
                 }
                 val sending = OutgoingSms(receiver, id, UUID.randomUUID().toString(), SmsParts.waiting(parts.size), number, body)
                 val callbacks = arrayListOf<PendingIntent>()
+                val reports = arrayListOf<PendingIntent>()
+                deliveries[sending.token] = Delivery(receiver, id, SmsParts.waiting(parts.size))
+                if (deliveries.size > 64) deliveries.remove(deliveries.keys.first())
                 outgoingSms = sending
                 val sent = runCatching {
                     for (part in parts.indices) {
@@ -2663,12 +2762,18 @@ internal class RelayService : Service() {
                         val flags = PendingIntent.FLAG_ONE_SHOT or
                             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
                         callbacks += PendingIntent.getBroadcast(this, 0, intent, flags)
+                        val report = Intent(ACTION_SMS_DELIVERED).setPackage(packageName)
+                            .setData(Uri.parse("xcall-sms://delivery/${sending.token}/$part"))
+                        // Temporary network reports may precede the final status.
+                        reports += PendingIntent.getBroadcast(this, 0, report, flags and PendingIntent.FLAG_ONE_SHOT.inv())
                     }
-                    manager.sendMultipartTextMessage(number, null, parts, callbacks, null)
+                    manager.sendMultipartTextMessage(number, null, parts, callbacks, reports)
                 }.isSuccess
                 if (!sent) {
                     outgoingSms = null
                     callbacks.forEach(PendingIntent::cancel)
+                    reports.forEach(PendingIntent::cancel)
+                    deliveries.remove(sending.token)
                     completeSms(receiver, id, "Android could not send the SMS. Check the SIM and permissions.")
                     return
                 }
@@ -2676,6 +2781,8 @@ internal class RelayService : Service() {
                     if (outgoingSms !== sending || sending.confirming) return@postDelayed
                     outgoingSms = null
                     callbacks.forEach(PendingIntent::cancel)
+                    reports.forEach(PendingIntent::cancel)
+                    deliveries.remove(sending.token)
                     completeSms(receiver, id, "Android could not confirm the SMS. Check Android before retrying.")
                 }, 30_000)
             }
@@ -3850,7 +3957,7 @@ internal class RelayService : Service() {
         worker.execute {
             val result = runCatching {
                 PhoneData(this, batchBytes).snapshot(id, since, contactsVersion, smsWorkflow, sharing, callHistory, callHistoryVersion,
-                    callHistoryLimit, smsTombstones = link.supportsSmsTombstones, photos = photos)
+                    callHistoryLimit, smsTombstones = link.supportsSmsTombstones, photos = photos, history = smsRowHistory)
             }.onFailure { Log.w("EzcallSms", "sender sync_read_failed exception=${it.javaClass.simpleName}") }.getOrNull()
             handler.post {
                 if (channel !== transport || snapshots[link] !== snapshot || !channel.isCurrent(link) || stopped) return@post
@@ -4492,6 +4599,7 @@ internal class RelayService : Service() {
         callAudioBubble.hide()
         networkRecovery.stop()
         rikka.shizuku.Shizuku.removeBinderReceivedListener(resumeShizuku)
+        handler.removeCallbacks(recoverShizuku)
         SenderInCallService.listeners.remove(nativeCallListener)
         stopOutgoingAnswerMonitor()
         RelayState.handsetAudioCallId = null
@@ -4668,6 +4776,7 @@ internal class RelayService : Service() {
             }
         }
 
+        private const val ACTION_SMS_DELIVERED = "app.ezcall.android.SMS_DELIVERED"
         private const val ACTION_SMS_SENT = "app.ezcall.android.SMS_SENT"
         private val SMS_RECHECK_INTERVAL_MS = TimeUnit.MINUTES.toMillis(30)
         internal const val ACTION_SUBSCRIPTION_PHONE_STATE = "android.intent.action.SUBSCRIPTION_PHONE_STATE"

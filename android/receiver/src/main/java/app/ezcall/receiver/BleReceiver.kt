@@ -271,6 +271,22 @@ internal class BleReceiver(
         else startScan()
     }
 
+    fun routePreferenceChanged() {
+        if (!active || !saved || ready || remoteOpened) return
+        val preference = LinkPreference.read(context)
+        if (!preference.allowsBluetooth(saved)) {
+            handler.removeCallbacks(search)
+            stopScan()
+            if (peer != null) closePeer()
+        }
+        retryMs = preference.delayMs
+        scheduleInternet()
+        if (preference == LinkPreference.INTERNET) {
+            handler.removeCallbacks(search)
+            handler.postDelayed(search, 5500)
+        } else startScan()
+    }
+
     fun retryConnectionTest() {
         if (peer != null && !ready && hello == null && session == null) retry("Looking for the sending phone…")
     }
@@ -279,6 +295,10 @@ internal class BleReceiver(
     fun reconnectNow() {
         if (!active || ready) return
         tried.clear(tried.trusted)
+        if (!LinkPreference.read(context).allowsBluetooth(saved)) {
+            tryNow()
+            return
+        }
         if (peer != null || remoteOpened || scan != null && scanWait(lastScan, SystemClock.elapsedRealtime()) > 0) return
         handler.removeCallbacks(search)
         stopScan()
@@ -430,6 +450,7 @@ internal class BleReceiver(
 
     private fun startScan() {
         if (!active || remoteOpened || scan != null || peer != null) return
+        if (!LinkPreference.read(context).allowsBluetooth(saved)) return
         handler.removeCallbacks(search)
         if (!ReceiverBluetooth.canScan(context)) {
             val permission = !ReceiverBluetooth.hasPermission(context)
@@ -504,6 +525,10 @@ internal class BleReceiver(
 
     private fun connect(device: BluetoothDevice) {
         if (remoteOpened) return
+        if (!LinkPreference.read(context).allowsBluetooth(saved)) {
+            stopScan()
+            return
+        }
         online?.close()
         online = null
         handler.removeCallbacks(tryInternet)

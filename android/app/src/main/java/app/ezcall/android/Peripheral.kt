@@ -110,7 +110,8 @@ internal class Peripheral(
     private val firmware = SenderFirmware.profile(Build.MODEL, Build.VERSION.INCREMENTAL)
     private val linkMtu = mutableMapOf<BluetoothDevice, Int>()
     private val carriedLinks = mutableSetOf<BluetoothDevice>()
-    private val advertiser = manager.adapter?.bluetoothLeAdvertiser
+    private var advertiser: android.bluetooth.le.BluetoothLeAdvertiser? = null
+    val bluetoothRunning get() = server != null
     private var server: BluetoothGattServer? = null
     private var serviceAdded = false
     private var advertisement: AccessoryAdvertisement? = null
@@ -262,9 +263,15 @@ internal class Peripheral(
         var endReason: String? = null
     }
 
-    private val callback = object : BluetoothGattServerCallback() {
+    @Volatile private var callback: GattCallbacks? = null
+    private inner class GattCallbacks : BluetoothGattServerCallback() {
+        // A callback queued by the previous server must not touch the next radio session.
+        private fun post(action: () -> Unit) {
+            handler.post { if (callback === this) action() }
+        }
+
         override fun onServiceAdded(status: Int, service: BluetoothGattService) {
-            handler.post {
+            post {
                 if (server == null) return@post
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     serviceAdded = true
@@ -277,7 +284,7 @@ internal class Peripheral(
         }
 
         override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
-            handler.post {
+            post {
                 val active = server ?: return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                     val sinceOpen = SystemClock.elapsedRealtime() - openedAt
@@ -327,7 +334,7 @@ internal class Peripheral(
         }
 
         override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
-            handler.post {
+            post {
                 if (server == null || mtu !in 23..517) return@post
                 linkMtu[device] = mtu
                 peers[device]?.let {
@@ -340,13 +347,13 @@ internal class Peripheral(
         }
 
         override fun onPhyUpdate(device: BluetoothDevice, txPhy: Int, rxPhy: Int, status: Int) {
-            handler.post {
+            post {
             }
         }
 
         override fun onDescriptorReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
                                              descriptor: BluetoothGattDescriptor) {
-            handler.post {
+            post {
                 val connection = peers[device]
                 val characteristic = descriptor.characteristic?.uuid
                 val audio = characteristic == Wire.audioOut
@@ -365,7 +372,7 @@ internal class Peripheral(
         override fun onDescriptorWriteRequest(device: BluetoothDevice, requestId: Int, descriptor: BluetoothGattDescriptor,
                                               preparedWrite: Boolean, responseNeeded: Boolean, offset: Int, value: ByteArray) {
             val input = value.copyOf()
-            handler.post {
+            post {
                 val characteristic = descriptor.characteristic?.uuid
                 val audio = characteristic == Wire.audioOut
                 val existing = peers[device]
@@ -408,7 +415,7 @@ internal class Peripheral(
 
         override fun onCharacteristicReadRequest(device: BluetoothDevice, requestId: Int, offset: Int,
                                                  characteristic: BluetoothGattCharacteristic) {
-            handler.post {
+            post {
                 val valid = characteristic.uuid == Wire.receiverKeys && offset == 0
                 server?.sendResponse(device, requestId, if (valid) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE,
                     offset, if (valid) byteArrayOf(1) else null)
@@ -418,6 +425,7 @@ internal class Peripheral(
         override fun onCharacteristicWriteRequest(device: BluetoothDevice, requestId: Int,
                 characteristic: BluetoothGattCharacteristic, preparedWrite: Boolean, responseNeeded: Boolean,
                 offset: Int, value: ByteArray) {
+            if (callback !== this) return
             val callbackAt = SystemClock.elapsedRealtime()
             val input = value.copyOf()
             if (characteristic.uuid == Wire.audioIn) {
@@ -428,7 +436,7 @@ internal class Peripheral(
                 if (responseNeeded) server?.sendResponse(device, requestId, BluetoothGatt.GATT_SUCCESS, 0, null)
                 return
             }
-            handler.post {
+            post {
                 val connection = peers[device]
                 val valid = connection?.subscribed == true && !preparedWrite && responseNeeded &&
                     offset == 0 && characteristic.uuid == Wire.receive && input.size in 1..180
@@ -469,12 +477,12 @@ internal class Peripheral(
         }
 
         override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) {
-            handler.post { server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null) }
+            post { server?.sendResponse(device, requestId, BluetoothGatt.GATT_REQUEST_NOT_SUPPORTED, 0, null) }
         }
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             val submitted = transmitSlot.pending
-            handler.post {
+            post {
                 val connection = submitted?.peer?.takeIf { it.device == device } ?: return@post
                 if (!transmitSlot.release(submitted)) return@post
                 if (peers[device] !== connection) {
@@ -510,11 +518,12 @@ internal class Peripheral(
     }
 
     fun start(context: Context) {
-        check(advertiser != null)
+        if (bluetoothRunning) return
+        advertiser = checkNotNull(manager.adapter?.bluetoothLeAdvertiser)
         val service = BluetoothGattService(Wire.service, BluetoothGattService.SERVICE_TYPE_PRIMARY)
-        transmit.addDescriptor(BluetoothGattDescriptor(Wire.cccd,
+        if (transmit.descriptors.isEmpty()) transmit.addDescriptor(BluetoothGattDescriptor(Wire.cccd,
             BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE))
-        audioOut.addDescriptor(BluetoothGattDescriptor(Wire.cccd,
+        if (audioOut.descriptors.isEmpty()) audioOut.addDescriptor(BluetoothGattDescriptor(Wire.cccd,
             BluetoothGattDescriptor.PERMISSION_READ or BluetoothGattDescriptor.PERMISSION_WRITE))
         service.addCharacteristic(receive)
         service.addCharacteristic(transmit)
@@ -524,7 +533,7 @@ internal class Peripheral(
             BluetoothGattCharacteristic.PROPERTY_READ, BluetoothGattCharacteristic.PERMISSION_READ))
         carriedLinks.addAll(runCatching { manager.getConnectedDevices(BluetoothProfile.GATT) }.getOrDefault(emptyList()))
         openedAt = SystemClock.elapsedRealtime()
-        server = manager.openGattServer(context, callback)
+        server = manager.openGattServer(context, GattCallbacks().also { callback = it })
         check(server?.addService(service) == true)
         handler.postDelayed(discoveryDeadline, DISCOVERY_TIMEOUT_MS)
     }
@@ -548,10 +557,10 @@ internal class Peripheral(
         }
     }
 
-    fun internetCredentials(current: List<ReceiverCredential>) {
+    fun internetCredentials(current: List<ReceiverCredential>, urgent: Boolean = false) {
         allowed = current
         // Pair changes and unpair notifications complete on the relay handler first.
-        scheduleInternet()
+        scheduleInternet(quick = urgent)
     }
 
     private val retries = mutableMapOf<String, Pair<Long, Long>>()
@@ -562,7 +571,7 @@ internal class Peripheral(
         val delay = when (LinkPreference.read(appContext)) {
             LinkPreference.AUTO -> 6000L
             LinkPreference.BLUETOOTH -> 12000L
-            LinkPreference.INTERNET -> 500L
+            LinkPreference.INTERNET, LinkPreference.INTERNET_ONLY -> 500L
         }
         val now = SystemClock.elapsedRealtime()
         val next = allowed.asSequence().filter { !it.legacy && readyPeer(it.id) == null && it.id !in internet }
@@ -668,8 +677,19 @@ internal class Peripheral(
         stoppedInternet = true
         handler.removeCallbacks(checkInternet)
         internet.values.toList().forEach { it.close() }
+        stopBluetooth()
+    }
+
+    fun stopBluetooth() {
+        callback = null
         stopAdvertising()
-        setAudioActive(false, resumeDiscovery = false)
+        advertiser = null
+        serviceAdded = false
+        retriedAdvertisingTimeout = false
+        carriedLinks.clear()
+        linkMtu.clear()
+        val dropped = peers.values.mapNotNull { it.link }
+        if (!internetAudio()) setAudioActive(false, resumeDiscovery = false)
         val old = peers.keys.toList()
         peers.values.forEach {
             it.linkClient?.close()
@@ -684,7 +704,10 @@ internal class Peripheral(
         old.forEach { runCatching { server?.cancelConnection(it) } }
         runCatching { server?.close() }
         server = null
-        serviceAdded = false
+        if (!stoppedInternet) {
+            dropped.forEach(onDisconnect)
+            scheduleInternet(quick = true)
+        }
     }
 
     fun onAclDisconnected(device: BluetoothDevice, transport: Int) {

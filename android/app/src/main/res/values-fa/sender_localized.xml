@@ -80,12 +80,10 @@
     <string name="s_audio_component_failed">اتصال به اشکال‌زدایی بی‌سیم برقرار شد، اما بخش صدای تماس پاسخ نداد. دوباره راه‌اندازی صدای تماس را بزنید.</string>
     <string name="s_audio_unverified">ایزی‌کال نتوانست تأیید کند که به اشکال‌زدایی بی‌سیم همین گوشی وصل شده است، پس صدای تماس را راه‌اندازی نکرد. ممکن است برنامهٔ دیگری خود را جای آن جا بزند. اشکال‌زدایی بی‌سیم را خاموش و روشن کنید و دوباره امتحان کنید.</string>
     <string name="s_no_advertising">این گوشی اندرویدی از فرستندگی بلوتوث کم‌مصرف پشتیبانی نمی‌کند.</string>
-    <string name="s_wireless_notice_help">برای وارد کردن کد جفت‌سازی، اعلان‌های اشکال‌زدایی بی‌سیم را مجاز کنید.</string>
     <string name="s_wireless_open_help">گزینه‌های توسعه‌دهنده را باز کنید و اشکال‌زدایی بی‌سیم را انتخاب کنید.</string>
     <string name="s_relay_open_app">برای شروع انتقال، ایزی‌کال را باز کنید.</string>
     <string name="s_relay_start_again">انتقال شروع نشد. «اتصال دوباره» را بزنید یا جفت‌سازی را تکرار کنید.</string>
     <string name="s_nearby_pair">برای جفت‌سازی، دسترسی دستگاه‌های نزدیک لازم است.</string>
-    <string name="s_wireless_allow_notice">برای وارد کردن کد اشکال‌زدایی بی‌سیم، اعلان‌ها را مجاز کنید.</string>
     <string name="s_permission_denied">اندروید این دسترسی را تأیید نکرد.</string>
     <string name="s_connection">اتصال</string>
     <string name="s_connection_reconnecting">در حال اتصال مجدد</string>
@@ -169,4 +167,9 @@
     <string name="s_report_saved">گزارش ذخیره شد</string>
     <string name="s_report_save_failed">ذخیرهٔ گزارش انجام نشد</string>
     <string name="s_mic_trial_passed">صدای دوطرفه فقط در تست میکروفون تأیید شد. تنظیمی ذخیره نشد.</string>
+    <string name="s_wireless_manual">ورود در برنامه</string>
+    <string name="s_wireless_manual_help">تنظیمات و ایزی‌کال را کنار هم در حالت تقسیم صفحه باز کنید. در اشکال‌زدایی بی‌سیم، جفت‌سازی با کد را انتخاب کنید. پنجره را باز نگه دارید و کد شش‌رقمی را اینجا بنویسید. در صورت نیاز پورت کنار کد را وارد کنید، نه پورت اتصال. بعد از جفت‌سازی، در ایزی‌کال دوباره اشکال‌زدایی بی‌سیم را بزنید.</string>
+    <string name="s_wireless_pair_port">پورت جفت‌سازی (اختیاری)</string>
+    <string name="s_send_sms_permission">برای ارسال پیامک، دسترسی پیامک را در مجوزهای برنامه در اندروید فعال کنید. اشتراک‌گذاری صندوق پیامک انتخابی جداگانه است.</string>
+    <string name="s_read_sms_permission">برای اینکه ایزی‌کال پیامک موردنظر را پیدا کند، دسترسی پیامک را در مجوزهای برنامه در اندروید فعال کنید.</string>
 </resources>

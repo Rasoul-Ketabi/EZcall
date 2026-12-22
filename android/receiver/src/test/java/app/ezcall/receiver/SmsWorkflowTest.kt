@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SmsWorkflowTest {
+    @Test fun deliverySurvivesOlderSnapshotsAndProviderRowEnrichment() {
+        val sent = ReceivedSms("abc", "+123", "hello", 123L, "out")
+        for (result in listOf(true, false)) {
+            val receipt = sent.copy(delivered = result)
+            val merged = mergeSms(listOf(sent.copy(row = 2L)), listOf(receipt)).single()
+            assertEquals(2L, merged.row)
+            assertEquals(result, merged.delivered)
+        }
+        assertNull(mergeSms(listOf(sent), emptyList()).single().delivered)
+    }
+
     @Test fun inboxReusesGroupingUntilHistoryCountryOrSendAttemptsChange() {
         var normalized = 0
         val groups = InboxThreads { address, country -> normalized++; "$country:$address" }

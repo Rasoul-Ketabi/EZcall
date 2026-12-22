@@ -285,13 +285,66 @@ struct WireCheck {
         let widgetCallsRestored = try JSONDecoder().decode(RelayData.self, from: JSONEncoder().encode(widgetCalls))
         try check(widgetCallsRestored.newIncomingCalls.isEmpty, "Viewing Calls clears the widget count across launches")
 
+        let incomingCall = try JSONDecoder().decode(RelayCall.self, from: Data(
+            #"{"id":"test","address":"","date":1000,"state":"ringing","sim":43}"#.utf8))
+        let lines = RelaySIMRoutes(lines: [.init(id: 5, label: "SIM 1", calls: true),
+                                           .init(id: 43, label: "SIM 2 · Work", calls: true)],
+                                  call_default: 5, sms_default: nil, configured: nil, call_selection_required: nil)
+        try check(lines.incomingLabel(sim: incomingCall.sim, incoming: true) == "SIM 2 · Work" &&
+                  lines.incomingLabel(sim: 43, incoming: false) == nil &&
+                  lines.incomingLabel(sim: 2, incoming: true) == nil && lines.incomingLabel(sim: nil, incoming: true) == nil,
+                  "Only the reported incoming subscription can select a SIM label")
         let incoming = RelaySMS(id: "incoming", address: "1234567", body: "New", date: 1_000,
                                 direction: "in", read: false)
+        let pictured = RelayContact(id: "photo", name: "Alex", numbers: ["+989121234567"], photo: "sample")
+        let duplicate = RelayContact(id: "duplicate", name: "Alex", numbers: ["09121234567"])
+        let unnamed = RelayContact(id: "unnamed", name: "", numbers: ["1234567"], photo: "another")
+        let directory = RelayContactIndex(RelayData(contacts: [pictured, duplicate, unnamed],
+                                                    smsLocal: SMSLocal(senderCountry: "IR")))
+        try check(directory.contact(for: "۰۹۱۲۱۲۳۴۵۶۷") == pictured && directory.contact(for: "1234567") == unnamed,
+                  "Directory aliases keep the photo, even with a duplicate row or an empty name")
+        let refreshedDirectory = RelayContactIndex(RelayData(contacts: [duplicate]))
+        try check(refreshedDirectory.contact(for: "09121234567")?.photo == nil,
+                  "A removed photo does not persist in a refreshed directory")
         var smsData = RelayData()
         try check(smsData.receiveSMS(incoming), "A live SMS enters local history")
         smsData.mergeSMS([RelaySMS(id: incoming.id, address: incoming.address, body: incoming.body,
                                   date: incoming.date, direction: "in", row: 1, read: true)], cursor: nil, more: false)
-        try check(smsData.messages.first.map(smsData.unread) == true, "Provider status cannot clear a new arrival")
+        try check(smsData.unreadIncomingMessageCount == 0, "A new arrival follows its Android provider row")
+        let window = SMSPosition(date: 1_000, row: 1)...SMSPosition(date: 1_000, row: 1)
+        smsData.applySMSReadWindow(window, unreadRows: [1])
+        try check(smsData.notificationBadgeCount == 1, "Marking unread on Android restores the badge")
+        var mirrored = smsData
+        mirrored.smsLocal = SMSLocal(overrides: [incoming.id: false], mirrorRead: true)
+        mirrored.applySMSReadWindow(window, unreadRows: [])
+        try check(mirrored.notificationBadgeCount == 0 && mirrored.smsLocal?.overrides.isEmpty == true,
+                  "Opening a live arrival on Android clears an old unread override")
+        mirrored.smsLocal = SMSLocal(overrides: [incoming.id: true], pending: [incoming.id], mirrorRead: true)
+        mirrored.applySMSReadWindow(window, unreadRows: [1])
+        try check(mirrored.notificationBadgeCount == 0 && mirrored.smsLocal?.pending == [incoming.id],
+                  "An offline read stays pending across a stale provider snapshot")
+        mirrored.smsLocal?.pending = []
+        mirrored.applySMSReadWindow(window, unreadRows: [1])
+        try check(mirrored.notificationBadgeCount == 1, "Later Android edits win after acknowledgement")
+        var archiveInbox = mirrored.keepingHistory()
+        archiveInbox.applySMSReadWindow(window, unreadRows: [])
+        try check(archiveInbox.unreadIncomingMessageCount == 1, "A reused row cannot modify retained history")
+        mirrored.smsLocal = SMSLocal(overrides: [incoming.id: true])
+        mirrored.applySMSReadWindow(window, unreadRows: [1])
+        try check(mirrored.unreadIncomingMessageCount == 0, "Local-only read changes survive a refresh")
+        let secondIncoming = RelaySMS(id: "another", address: incoming.address, body: "Second",
+                                      date: 1_000, direction: "in", row: 2, read: false)
+        var twoSMS = smsData
+        try check(twoSMS.receiveSMS(secondIncoming), "A second unread message enters the thread")
+        let indexed = SMSInbox(messages: twoSMS.messages, settings: twoSMS.smsLocal)
+        try check(indexed?.threads.first?.unreadCount == 2, "The conversation counts both unread messages")
+        twoSMS.applySMSReadWindow(window, unreadRows: [])
+        try check(twoSMS.notificationBadgeCount == 1 && indexed?.messages(for: incoming.address, in: twoSMS) == nil,
+                  "Read boundaries include the row number and a stale index is ignored")
+        let refreshed = SMSInbox(messages: twoSMS.messages, settings: twoSMS.smsLocal)
+        try check(refreshed?.threads.first?.unreadCount == 1 &&
+                  refreshed?.messages(for: incoming.address, in: twoSMS) == twoSMS.messages,
+                  "A refreshed thread keeps its messages and exact count")
         let sent = RelaySMS(id: "provider", address: incoming.address, body: "Reply", date: 2_000, direction: "out")
         try check(smsData.receiveSMS(sent), "A confirmed send is recorded before the provider sync")
         try check(smsData.unreadIncomingMessageCount == 1, "The widget counts the unread incoming message")

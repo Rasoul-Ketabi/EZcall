@@ -297,6 +297,11 @@ open class ReceiverActivity : AppCompatActivity() {
     private var dialUpdate: (() -> Unit)? = null
     private var dialDraft: (() -> Bundle)? = null
     private var activeTab = Destination.CALLS
+    private var missedOnly = false
+    private var reminderDestination: String? = null
+    private lateinit var callFilters: View
+    private lateinit var allCalls: Chip
+    private lateinit var missedCalls: Chip
     private val scrollPositions = IntArray(Destination.entries.size)
     private val scrollOffsets = IntArray(Destination.entries.size)
     private var statusOverride: String? = null
@@ -366,6 +371,7 @@ open class ReceiverActivity : AppCompatActivity() {
             savedInstanceState?.getBundle("pendingUpdate")?.let { appUpdates.restorePending(it) }
         }
         activeTab = Destination.entries.getOrElse(savedInstanceState?.getInt("tab") ?: 0) { Destination.CALLS }
+        missedOnly = savedInstanceState?.getBoolean("missedOnly") == true
         contactQuery = savedInstanceState?.getString("contactQuery").orEmpty()
         smsQuery = savedInstanceState?.getString("smsQuery").orEmpty()
         smsFilter = savedInstanceState?.getString("smsFilter").orEmpty()
@@ -440,6 +446,14 @@ open class ReceiverActivity : AppCompatActivity() {
     }
 
     private fun openDialRequest(intent: Intent) {
+        if (intent.action == CallReminder.OPEN) {
+            reminderDestination = intent.identifier
+            closeDial()
+            showSettings(false)
+            nav.selectedItemId = Destination.CALLS.ordinal + 1
+            filterCalls(true)
+            return
+        }
         if (!state.paired) return
         val number = intent.getStringExtra(DIAL_NUMBER)?.let(::receiverDialNumber) ?: return
         closeDial()
@@ -575,7 +589,14 @@ open class ReceiverActivity : AppCompatActivity() {
         val content = FrameLayout(this@ReceiverActivity)
         val header = column().apply { setPaddingRelative(dp(24), dp(8), dp(24), 0) }
         sectionTitle = heading("", R.style.TextAppearance_ezcall_HeadlineLarge)
-        header.addView(sectionTitle, fullWidth(bottom = 12))
+        header.addView(sectionTitle, fullWidth(bottom = 4))
+        allCalls = directoryChip(R.string.history_all) { filterCalls(false) }
+        missedCalls = directoryChip(R.string.history_missed_calls) { filterCalls(true) }
+        callFilters = HorizontalScrollView(this@ReceiverActivity).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row().apply { addView(allCalls); addView(missedCalls, chipSpacing()) })
+        }
+        header.addView(callFilters, fullWidth(bottom = 8))
         callPanel = card(24)
         header.addView(callPanel, fullWidth(bottom = 12))
 
@@ -831,6 +852,9 @@ open class ReceiverActivity : AppCompatActivity() {
             toolbar.setNavigationOnClickListener { endSmsSelection() }
         } else if (!settingsBack.isEnabled) toolbar.navigationIcon = null
         sectionTitle.isVisible = !contacts && !messages
+        callFilters.isVisible = activeTab == Destination.CALLS
+        allCalls.isChecked = !missedOnly
+        missedCalls.isChecked = missedOnly
         contactTools.isVisible = contacts
         messageTools.isVisible = messages && !selectingSms
         contactAll.isChecked = !favoriteContactsOnly
@@ -951,6 +975,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         if (list.isLaidOut) storeScrollPosition()
         outState.putInt("tab", activeTab.ordinal)
+        outState.putBoolean("missedOnly", missedOnly)
         outState.putString("contactQuery", contactQuery)
         outState.putString("smsQuery", smsQuery)
         outState.putString("smsFilter", smsFilter)
@@ -1103,6 +1128,7 @@ open class ReceiverActivity : AppCompatActivity() {
         if (featureStatus.isVisible) featureStatus.updateText(getString(reason))
         renderSyncStatus()
         emptyDetail.updateText(getString(when {
+            activeTab == Destination.CALLS && missedOnly -> R.string.history_empty_detail
             activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly) ->
                 R.string.r_contact_no_matches_detail
             activeTab == Destination.MESSAGES && (smsFilter.isNotEmpty() || smsQuery.isNotEmpty()) -> R.string.sms_search_empty_detail
@@ -1764,13 +1790,19 @@ open class ReceiverActivity : AppCompatActivity() {
         renderSchedules()
     }
 
+    private fun filterCalls(missed: Boolean) {
+        missedOnly = missed
+        renderRows()
+        list.setSelection(0)
+    }
+
     private fun renderRows() {
         sectionTitle.text = getString(activeTab.title)
         renderDirectoryTools()
         val rows = when (activeTab) {
             Destination.MESSAGES -> messageRows()
             Destination.CONTACTS -> contactRows()
-            Destination.CALLS -> state.data.recentCalls.map { call ->
+            Destination.CALLS -> state.data.recentCalls.filter { !missedOnly || it.kind == CallKind.MISSED }.map { call ->
                 val title = state.data.name(call.address, getString(R.string.r_unknown))
                 val detail = call.address.takeUnless { it == title || it.isBlank() }?.let(::receiverNumberDisplay).orEmpty()
                 val kind = when (call.kind) {
@@ -1784,8 +1816,9 @@ open class ReceiverActivity : AppCompatActivity() {
                 Row(if (title == call.address) receiverNumberDisplay(title) else title,
                     listOf(kind.ifBlank { detail }, date(call.date), call.duration?.takeIf { it > 0 }?.let {
                         android.text.format.DateUtils.formatElapsedTime(it.toLong())
-                    }.orEmpty()).filter(String::isNotBlank).joinToString(" · "), "", R.drawable.ic_call,
-                    day = call.date.takeIf { it > 0 }?.let(::day)) {
+                    }.orEmpty()).filter(String::isNotBlank).joinToString(" · "), "",
+                    if (call.kind == CallKind.MISSED) R.drawable.ic_call_missed else R.drawable.ic_call,
+                    day = call.date.takeIf { it > 0 }?.let(::day), missed = call.kind == CallKind.MISSED) {
                     if (call.address.isNotBlank()) numberActions(call.address, title.takeUnless { it == call.address }, call.id)
                 }
             }
@@ -1793,12 +1826,14 @@ open class ReceiverActivity : AppCompatActivity() {
         val filtersActive = activeTab == Destination.CONTACTS && (contactQuery.isNotEmpty() || favoriteContactsOnly)
         val smsFilterActive = activeTab == Destination.MESSAGES && (smsFilter.isNotEmpty() || smsQuery.isNotEmpty())
         emptyTitle.setText(when {
+            activeTab == Destination.CALLS && missedOnly -> R.string.history_no_missed
             filtersActive -> R.string.r_contact_no_matches
             smsFilterActive -> if (smsQuery.isEmpty()) R.string.sms_no_match else R.string.sms_search_empty
             else -> activeTab.emptyTitle
         })
         if (smsFilterActive) emptyDetail.setText(R.string.sms_search_empty_detail)
         else emptyDetail.setText(when {
+            activeTab == Destination.CALLS && missedOnly -> R.string.history_empty_detail
             filtersActive -> R.string.r_contact_no_matches_detail
             activeTab == Destination.CONTACTS && state.syncing -> R.string.r_sync_progress
             else -> activeTab.emptyDetail
@@ -1806,6 +1841,18 @@ open class ReceiverActivity : AppCompatActivity() {
         emptyIcon.setImageResource(activeTab.icon)
         emptyPanel.visibility = visible(rows.isEmpty())
         adapter.update(rows)
+        if (activeTab == Destination.CALLS && state.paired && reminderDestination != null) {
+            val call = state.data.recentCalls.firstOrNull {
+                it.kind == CallKind.MISSED && CallReminder.id(it.id) == reminderDestination
+            }
+            if (call != null && call.address.isNotBlank()) {
+                reminderDestination = null
+                list.post {
+                    if (!isFinishing && !isDestroyed && activeTab == Destination.CALLS)
+                        numberActions(call.address, state.data.name(call.address, "").takeUnless { it == call.address }, call.id)
+                }
+            }
+        }
     }
 
     private fun contactRows(): List<Row> {
@@ -1901,7 +1948,8 @@ open class ReceiverActivity : AppCompatActivity() {
                             internetOptions(R.array.ez_internet_route,
                                 { ReceiverService.current?.internetState() ?: RouteState.INACTIVE },
                                 { ReceiverService.current?.tryInternet() ?: RouteState.INACTIVE },
-                                { ReceiverService.current?.internetPath() })
+                                { ReceiverService.current?.internetPath() },
+                                { ReceiverService.current?.routePreferenceChanged() })
                         })
                     val routeLabels = resources.getStringArray(R.array.ez_internet_route)
                     routeSetting.watchRoute {
@@ -2127,6 +2175,9 @@ open class ReceiverActivity : AppCompatActivity() {
                     callNotificationSetting = SettingRow(R.drawable.ic_call, getString(R.string.r_channel_calls),
                         opensPage = true, click = ::openCallNotificationSettings)
                     addView(callNotificationSetting)
+                    addView(SettingRow(R.drawable.ic_sms, getString(R.string.r_channel_messages), opensPage = true) {
+                        openChannel("messages")
+                    })
                     if (Build.VERSION.SDK_INT >= 34) {
                         lockScreenSetting = SettingRow(R.drawable.receiver_lock, getString(R.string.r_enable_call_screen), opensPage = true) {
                             val uri = Uri.fromParts("package", packageName, null)
@@ -2394,7 +2445,34 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private fun openCallNotificationSettings() {
         val alerts = getSystemService(NotificationManager::class.java)
-        val channelId = callNotificationChannelId(alerts)
+        val base = callNotificationChannelId(alerts)
+        val lines = state.simRoutes?.available(calls = true).orEmpty()
+        if (lines.size < 2 || !alerts.areNotificationsEnabled() ||
+            alerts.getNotificationChannel(base)?.importance == NotificationManager.IMPORTANCE_NONE) {
+            openChannel(base)
+            return
+        }
+        val choices = listOf(getString(R.string.ez_sim_default)) + lines.map { it.label }
+        ModalSheetBuilder(this).setTitle(R.string.r_channel_calls)
+            .setItems(choices.toTypedArray()) { _, index ->
+                val line = lines.getOrNull(index - 1)
+                if (line == null) openChannel(base) else {
+                    val id = "incoming_sim_${line.id}"
+                    val parent = alerts.getNotificationChannel(base) ?: return@setItems openChannel(base)
+                    if (alerts.getNotificationChannel(id) == null) {
+                        alerts.createNotificationChannel(android.app.NotificationChannel(id,
+                            "${getString(R.string.r_channel_calls)} · ${line.label}", parent.importance).apply {
+                            setSound(parent.sound, parent.audioAttributes)
+                            enableVibration(parent.shouldVibrate())
+                        })
+                    }
+                    openChannel(id)
+                }
+            }.show()
+    }
+
+    private fun openChannel(channelId: String) {
+        val alerts = getSystemService(NotificationManager::class.java)
         if (!alerts.areNotificationsEnabled() || alerts.getNotificationChannel(channelId) == null) {
             openNotifications()
             return
@@ -2538,6 +2616,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 if (running != null) running.forget()
                 else runCatching { ReceiverVault(this).clear(); pairKey.forget() }.onSuccess {
                     ReceiverVpn.stop(this)
+                    CallReminder.clear(this)
                     RelayConnectionService.unregister(this)
                     state.attempts = emptyList()
                     state.paired = false
@@ -2701,6 +2780,48 @@ open class ReceiverActivity : AppCompatActivity() {
         dialog.watchSenderContact(contact)
     }
 
+    private fun chooseCallReminder(callID: String, previous: Long) {
+        if (!CallReminder.canNotify(this)) {
+            ModalSheetBuilder(this).setMessage(R.string.reminder_permission)
+                .setPositiveButton(android.R.string.ok) { _, _ -> openNotifications() }
+                .setNegativeButton(R.string.ez_cancel, null).show()
+            return
+        }
+        val zone = java.time.ZoneId.systemDefault()
+        val initial = java.time.Instant.ofEpochMilli(previous.takeIf { it > System.currentTimeMillis() }
+            ?: (System.currentTimeMillis() + 30 * 60_000L)).atZone(zone)
+        val date = com.google.android.material.datepicker.MaterialDatePicker.Builder.datePicker()
+            .setTitleText(R.string.reminder_action)
+            .setSelection(initial.toLocalDate().toEpochDay() * 86_400_000L)
+            .setCalendarConstraints(com.google.android.material.datepicker.CalendarConstraints.Builder()
+                .setValidator(com.google.android.material.datepicker.DateValidatorPointForward.from(
+                    java.time.LocalDate.now().toEpochDay() * 86_400_000L)).build())
+            .build()
+        date.addOnPositiveButtonClickListener { day ->
+            val time = com.google.android.material.timepicker.MaterialTimePicker.Builder()
+                .setTitleText(R.string.reminder_action)
+                .setTimeFormat(if (android.text.format.DateFormat.is24HourFormat(phoneClockContext()))
+                    com.google.android.material.timepicker.TimeFormat.CLOCK_24H else com.google.android.material.timepicker.TimeFormat.CLOCK_12H)
+                .setHour(initial.hour).setMinute(initial.minute).build()
+            time.addOnPositiveButtonClickListener {
+                val at = java.time.LocalDate.ofEpochDay(day / 86_400_000L).atTime(time.hour, time.minute)
+                    .atZone(zone).toInstant().toEpochMilli()
+                val message = when {
+                    at <= System.currentTimeMillis() -> getString(R.string.sms_future_time)
+                    !state.paired || state.data.recentCalls.none { it.id == callID && it.kind == CallKind.MISSED } ->
+                        getString(R.string.reminder_unavailable)
+                    else -> {
+                        CallReminder.schedule(this, callID, at)
+                        getString(R.string.reminder_saved, scheduleDate(at))
+                    }
+                }
+                android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+            }
+            time.show(supportFragmentManager, "reminder-time")
+        }
+        date.show(supportFragmentManager, "reminder-date")
+    }
+
     private fun numberActions(number: String, name: String?, callID: String? = null, sourceContact: ReceivedContact? = null) {
         if (callID != null && state.data.recentCalls.none { it.id == callID }) return
         val contactName = name?.takeIf(String::isNotBlank)
@@ -2732,6 +2853,25 @@ open class ReceiverActivity : AppCompatActivity() {
                     compose(number, contactName)
                 }.apply { isEnabled = smsRecipient(number) != null }, actionWidth())
             }, fullWidth(top = 12))
+            if (callID != null && state.data.recentCalls.any { it.id == callID && it.kind == CallKind.MISSED }) {
+                val at = CallReminder.due(this@ReceiverActivity, callID)
+                if (at > 0) addView(label(getString(R.string.reminder_saved, scheduleDate(at)),
+                    R.style.TextAppearance_ezcall_BodyMedium).apply { gravity = Gravity.CENTER }, fullWidth(top = 12))
+                addView(button(getString(if (at > 0) R.string.reminder_edit else R.string.reminder_action), 0, secondary = true) {
+                    dialog.dismiss()
+                    chooseCallReminder(callID, at)
+                }, fullWidth(top = 8))
+                if (at > 0) addView(button(getString(R.string.reminder_cancel), 0, secondary = true) {
+                    CallReminder.schedule(this@ReceiverActivity, callID, 0)
+                    dialog.dismiss()
+                }, fullWidth(top = 4))
+            }
+            if (callID != null && state.canWriteContacts && smsRecipient(number) != null) {
+                addView(button(getString(R.string.r_contact_add), R.drawable.ic_contacts, secondary = true) {
+                    dialog.dismiss()
+                    if (state.canWriteContacts) editReceiverContact(null, number)
+                }, fullWidth(top = 8))
+            }
         }
         dialog.setContentView(NestedScrollView(this).apply { addView(content) })
         dialog.show()
@@ -3284,7 +3424,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private data class Row(val title: String, val subtitle: String, val time: String, val image: Int,
         val day: String? = null, val avatar: String? = null, val photo: String? = null, val unread: Boolean = false,
-        val pinned: Boolean = false, val selected: Boolean = false,
+        val pinned: Boolean = false, val selected: Boolean = false, val missed: Boolean = false,
         val longPress: (() -> Unit)? = null, val open: () -> Unit)
 
     private inner class Rows : BaseAdapter() {
@@ -3372,7 +3512,13 @@ open class ReceiverActivity : AppCompatActivity() {
             val letters = entry.avatar?.let(::initials).orEmpty()
             val avatarColor = if (entry.avatar.orEmpty().hashCode() % 2 == 0) MaterialR.attr.colorPrimaryContainer
                 else MaterialR.attr.colorSecondaryContainer
-            portrait.background = rounded(color(if (directory) avatarColor else MaterialR.attr.colorPrimaryContainer), 24)
+            portrait.background = rounded(color(when {
+                entry.missed -> MaterialR.attr.colorErrorContainer
+                directory -> avatarColor
+                else -> MaterialR.attr.colorPrimaryContainer
+            }), 24)
+            symbol.imageTintList = ColorStateList.valueOf(color(if (entry.missed) MaterialR.attr.colorOnErrorContainer else accent))
+            title.setTextColor(color(if (entry.missed) androidx.appcompat.R.attr.colorError else MaterialR.attr.colorOnSurface))
             symbol.setImageResource(if (entry.selected) R.drawable.receiver_check else entry.image)
             val photo = if (entry.selected) null else app.ezcall.android.ContactPhoto.decode(entry.photo)
             picture.setImageBitmap(photo)

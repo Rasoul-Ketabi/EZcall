@@ -12,6 +12,7 @@
 - For all EZcall Telegram and Instagram artwork, including feed posts, Reels covers and Stories, use the [approved cloud server image](../designs/ezcall-cloud-server-telegram-v3.png) as the fixed visual reference. Inspect it before designing. Match its translucent icy blue 3D glass, rounded edges, highlights, lighting and blue brand background across formats. Change the subject to fit the topic and follow the [design guide](../designs/EZcall-Telegram-Design-Style.md) for layout. Keep this style until the owner explicitly changes it.
 
 - Use Meem (میم) for Persian text and DM Sans for English text in design assets. Apply both fonts to their respective text in bilingual designs. Preserve the typography of approved platform lockups documented in the style guide. These font choices apply only to graphic design deliverables. Application and website UI typography follows its own project conventions.
+- For low-text posts, Stories, and Reels covers, use the [owner-edited Hanofer Story](../designs/ezcall-hanofer-5300-story-layout-reference.png) as the layout reference. Match the shared visual edges of the text lines with natural Persian kashida and English tracking, and keep the EZcall logo and the relevant companion mark together in the higher top row. Use the design guide for the square adaptation.
 - For an EZcall Telegram publication, first design the post image in VectorCraft. Save the editable `.vectorcraft` source and exported image under `G:\ezcall\designs`, then use that export in the Telegram post. If VectorCraft or a required design font is unavailable, report the blocker.
 - ImageGen is optional for supporting artwork such as a transparent cutout. When used, bring the asset into VectorCraft and complete the publication graphic there. Continue in VectorCraft if ImageGen is unavailable.
 
@@ -26,6 +27,10 @@
 - For every standalone Sender or Receiver build for distribution or physical device testing, produce two optimized APKs per requested app. Keep the usual filename for the general ARM build (`armeabi-v7a` and `arm64-v8a`) and add `-arm64` to the separate 64-bit build (`arm64-v8a` only). Prefer the smaller ARM64 file for confirmed ARM64 devices such as the Galaxy S22 Ultra.
 - Follow the [Android build instructions](android/README.md). Copy each APK before the next build overwrites it. Verify the native libraries, size and signing certificate of each deliverable. Keep WebRTC and call features intact.
 - Include x86 and x86_64 in standalone distribution APKs only when explicitly requested. Preserve emulator support in debug builds and the existing Google Play bundle configuration.
+
+## Next iOS release
+
+- The owner requires CarPlay Communication for the next iOS publication. Follow the [CarPlay release checklist](ios/README.md#carplay) before signing and publishing. Verify Apple approval, the refreshed distribution profile and the entitlements in the actual signed app. Report a pending approval to the owner before publication.
 
 ## Release integration
 

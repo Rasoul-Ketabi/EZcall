@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class InternetRoutesTest {
+    @Test fun internetOnlyKeepsPairingButDisablesBluetoothFallback() {
+        assertEquals(3, LinkPreference.INTERNET_ONLY.ordinal)
+        for (mode in LinkPreference.entries) {
+            assertEquals(true, mode.allowsBluetooth(false))
+            assertEquals(mode != LinkPreference.INTERNET_ONLY, mode.allowsBluetooth(true))
+        }
+    }
+
     @Test fun handoffNeedsAnAuthenticatedLinkAndTwoDifferentKnownNetworks() {
         assertEquals(false, lostOnHandoff(false, 10, 11))
         assertEquals(false, lostOnHandoff(true, 10, 10))

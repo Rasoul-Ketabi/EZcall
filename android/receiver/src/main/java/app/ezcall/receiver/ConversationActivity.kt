@@ -897,6 +897,16 @@ internal class ConversationActivity : AppCompatActivity() {
                 }
             }
             box.addView(textBubble, LinearLayout.LayoutParams(-2, -2))
+            if (sms.date > 0) box.addView(TextView(this).apply {
+                setTextAppearance(R.style.TextAppearance_ezcall_LabelMedium)
+                setTextColor(tone(M.attr.colorOnSurfaceVariant))
+                val clock = DateUtils.formatDateTime(clockContext, sms.date, DateUtils.FORMAT_SHOW_TIME)
+                text = if (outgoing && sms.delivered != null) {
+                    clock + " · " + getString(if (sms.delivered) R.string.sms_delivered else R.string.sms_undelivered)
+                } else clock
+                importantForAccessibility = if (sms.delivered == null) View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    else View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            }, LinearLayout.LayoutParams(-2, -2))
             reactionBadges[sms.id]?.let { badges ->
                 box.addView(TextView(this).apply {
                     setTextAppearance(R.style.TextAppearance_ezcall_LabelMedium)

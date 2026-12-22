@@ -620,6 +620,7 @@ internal class ReceiverService : Service() {
             return
         }
         ReceiverVpn.stop(this)
+        CallReminder.clear(this)
         RelayConnectionService.unregister(this)
         enrolling = false
         state.paired = false
@@ -696,6 +697,11 @@ internal class ReceiverService : Service() {
     fun tryInternet(): RouteState {
         if (leaving || closing || state.inCall != null || audioIntentID != null) return RouteState.BUSY
         return link?.tryNow() ?: RouteState.INACTIVE
+    }
+
+    fun routePreferenceChanged() {
+        if (!leaving && !closing && !state.connected && state.inCall == null && audioIntentID == null)
+            link?.routePreferenceChanged()
     }
 
     fun retryConnectionTest() {
@@ -1341,6 +1347,7 @@ internal class ReceiverService : Service() {
             return false
         }
         if (enrolling) {
+            CallReminder.clear(this)
             ReceiverVpn.stop(this)
             RelayConnectionService.register(this)
         }
@@ -1586,6 +1593,16 @@ internal class ReceiverService : Service() {
             "sms_schedule_changed" -> if (watchSmsSchedules && state.canScheduleSms) requestSmsSchedules()
             "sms_schedule_result" -> finishSmsSchedule(id, message)
             "sync_changed" -> sync()
+            "sms_delivery" -> {
+                val delivered = message.opt("delivered") as? Boolean
+                val target = message.opt("message_id") as? String ?: "sent:$id"
+                val sms = state.data.messages.firstOrNull {
+                    it.direction == "out" && (it.id == target || !id.isNullOrBlank() && it.confirmedRequest == id)
+                }
+                if (sms != null && delivered != null && sharing?.first != false) {
+                    receiveSms(sms.copy(delivered = delivered))
+                }
+            }
             "sms_result" -> if (id == pendingSmsID) {
                 val sent = message.optBoolean("sent")
                 finishSms(if (sent) "SMS sent." else senderNotice(message.optString("message", "The sending phone could not send this SMS.").take(250)))
@@ -1691,6 +1708,7 @@ internal class ReceiverService : Service() {
                     runCatching { key.forget() }.onFailure { Log.w("EzcallReceiver", "Could not forget the pairing key", it) }
                     runCatching { RelayConnectionService.unregister(this) }
                     ReceiverVpn.stop(this)
+                    CallReminder.clear(this)
                     state.paired = false
                     runCatching { ConnectionCheck.reset(this) }
                     diagnosticPreferences.edit().clear().apply()
@@ -1803,7 +1821,7 @@ internal class ReceiverService : Service() {
             return
         }
         val known = stored != null || sms.row != null && state.data.messages.any { it.row == sms.row }
-        val live = if (stored != null && sms.row == null) stored.copy(read = stored.read ?: sms.read) else sms
+        val live = if (stored != null && sms.row == null) stored.copy(read = stored.read ?: sms.read, delivered = sms.delivered ?: stored.delivered) else sms
         snapshot?.let { it.live = mergeSms(listOf(live), it.live, keepHistory = true) }
         var data = state.data.mergeSmsPage(listOf(live), state.data.smsCursor)
         if (!known && sms.direction == "in" && sms.read != true && sms.id !in data.smsLocal.read) {
@@ -2946,7 +2964,7 @@ internal class ReceiverService : Service() {
         } else if (signal != null) {
             localized.getString(R.string.r_sender_cellular_signal, signal, SenderNetwork.MAX_SIGNAL_LEVEL)
         } else localized.getString(if (state.connected) R.string.r_bt_connected else R.string.r_wait_sender)
-        return Notification.Builder(this, "link")
+        return Notification.Builder(this, "link").setLocalOnly(true)
             .setSmallIcon(transport?.icon ?: R.drawable.ic_ezcall_notification)
             .setContentTitle(localized.getString(R.string.r_receiver_name))
             .setContentText(detail)
@@ -3000,7 +3018,11 @@ internal class ReceiverService : Service() {
         awaitingSystemCall = null
         state.changed()
         if (state.presentedCall == callID || !alerts.areNotificationsEnabled()) return
-        val callChannel = callNotificationChannelId(alerts)
+        val base = callNotificationChannelId(alerts)
+        val callChannel = call.sim?.let { "incoming_sim_$it" }?.takeIf {
+            alerts.getNotificationChannel(it) != null &&
+                alerts.getNotificationChannel(base)?.importance != NotificationManager.IMPORTANCE_NONE
+        } ?: base
         val screen = PendingIntent.getActivity(this, 0, receiverCallScreen(callID), PendingIntent.FLAG_IMMUTABLE)
         val fullScreenAllowed = Build.VERSION.SDK_INT < 34 || alerts.canUseFullScreenIntent()
         val locale = ezcallContext()
@@ -3081,7 +3103,11 @@ internal class ReceiverService : Service() {
             .setSmallIcon(R.drawable.ic_ezcall_notification)
             .setContentTitle(state.data.name(sms.address, locale.getString(R.string.r_unknown)))
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setStyle(NotificationCompat.MessagingStyle(androidx.core.app.Person.Builder()
+                .setName(locale.getString(R.string.r_messages)).build())
+                .addMessage(body, sms.date, androidx.core.app.Person.Builder()
+                    .setName(state.data.name(sms.address, locale.getString(R.string.r_unknown))).build()))
+            .setLocalOnly(false)
             .setSilent(state.inCall?.state == "active")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(redacted)
@@ -3179,6 +3205,7 @@ internal class ReceiverBoot : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED) ||
             !PairKey(context).exists()) return
+        CallReminder.restore(context)
         when {
             ReceiverBluetooth.needsLocation() -> context.receiverResumeNotice()
             !ReceiverBluetooth.hasPermission(context) -> context.receiverResumeNotice(R.string.r_nearby_denied)

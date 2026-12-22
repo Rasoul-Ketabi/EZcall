@@ -28,6 +28,10 @@ Run the shared `ezcall` scheme's UI tests with Product → Test on an iPhone sim
 3. In **Messages**, search conversations, compose an SMS or reply inside a thread. A sent SMS shows **Sending…**, then **Sent** or **Not Delivered** with a retry option. Tap the name at the top of a thread for the contact card, or the phone button to call. Enable **Send SMS** on the sending phone to use its SIM. SMS alerts use the iPhone’s Show Previews setting for the sender and message text.
 4. Use **Settings → Messages and Contacts → Sync Now** after changing Android sharing or use pull-to-refresh in Messages or Contacts. On Android, **Forget iPhone** opens a fresh QR while keeping Android sharing and audio settings. It clears that link and its synced data on a connected, updated iPhone. On iPhone, **Forget Android** lets you keep or delete the local calls, messages, and contacts. Kept data stays in **Calls**, **Messages**, and **Contacts**, including after a relaunch. Use **Settings → Android** to link a phone again. The iPhone keeps its completed setup when you pair again.
 
+After pairing, choose **Internet only** in the connection preferences to require WebRTC for both calls and messages on the next connection. The same choice is available on Android Receiver. It leaves an active link in place. If Internet access fails, the receiver waits for recovery. Change the preference back to Automatic to restore Bluetooth fallback.
+
+With updated phones, a verified incoming call can request a fresh ringing snapshot over an existing Internet link. A pending decline targets only the matching ringing call. The iPhone displays the incoming SIM label when Android provides a matching subscription.
+
 ezcall uses QR pairing and Core Bluetooth. When ezcall is suspended, iOS can wake it for eligible pending Bluetooth events. The app reauthenticates before reading new data. A call can be missed while the phones are out of range or reconnecting. After swiping ezcall away in the App Switcher, reopen it to resume sharing. Leave ezcall Sender running on Android with Bluetooth on so that iPhone can find it. [Apple’s Bluetooth relaunch rules](https://developer.apple.com/documentation/technotes/tn3115-bluetooth-state-restoration-app-relaunch-rules)
 
 When **Call control** is on in ezcall on Android, incoming Android calls appear in the iOS call screen, including the Lock Screen. Answer, decline and end act on Android's SIM call. iOS controls when the call stays full-screen or appears in the system call indicator. Tap the indicator to bring the system call controls back. When ezcall is in the foreground, dialing or answering opens its call screen. Choose **More → Minimize call** to continue using the app. In **Calls**, the expand button beside **End Call** opens the current call again. Use **Keypad** or the phone button beside a recent call or contact number to dial through Android. After call audio is set up on Android, the call plays on iPhone. With two-way audio, ezcall also sends the iPhone microphone. Allow the microphone when asked, or under **Calls** in Settings. Mute in the call screen stops sending the microphone. With compatible versions on both phones, iPhone shows **Reconnecting…** during a short Bluetooth outage and restores the active call and audio after authentication. If recovery expires, the SIM call stays on Android.
@@ -49,11 +53,24 @@ If Siri says it can’t access EasyCall, check the app’s access under **Settin
 
 To add the shortcut widget, edit the iPhone Home Screen, tap **Add Widget**, search for **ezcall**, and add **Calls & Messages**. On iOS and iPadOS 16, tap the widget to open Calls. On later versions, use the phone or message shortcut to open Calls or Messages in ezcall. The widget shows the last reported Android connection status below the shortcuts. If the previous standalone **Messages** widget is still on the Home Screen after updating, remove it.
 
-## Sender VPN
+## Sender VPN and missed calls
 
 Enable Network Extensions with Packet Tunnel Provider for the app and its `.tunnel` extension, then refresh both provisioning profiles. Check the signed app and `ezcallTunnel.appex` for `com.apple.developer.networking.networkextension` with `packet-tunnel-provider`. Preserve the existing capabilities, including the CarPlay requirement below. Run the [hotspot and VPN device checks](../android/README.md#share-the-sender-vpn) from Phone Tools. The VPN session requires a fresh authenticated offer from the paired sender.
 
+In Calls, use the All Calls and Missed Calls filter. A bell beside a missed number opens the local reminder date and time. Open the bell again to change or cancel it. Verify notification permission, lock-screen delivery, navigation to missed calls and cancellation after deleting a call.
+
 ## CarPlay
+
+### Next release checklist
+
+- [ ] Complete the [Apple CarPlay request](https://developer.apple.com/contact/request/carplay/) under Investimore AB for EasyCall, bundle ID `app.xcall.relay`, [App Store listing](https://apps.apple.com/app/id6839342016). Select Communication. An authorized team representative must accept the CarPlay Entitlement Addendum. As of 2026-12-16 the form was opened and the category selected. Submission and approval remain unconfirmed.
+- [ ] Record the request confirmation and Apple's decision. After approval, enable Communication on the App ID and regenerate the distribution provisioning profile.
+- [ ] Build with `EZCALL_CALLING_APP_ENTITLEMENTS=EzcallCarPlay.entitlements`. Inspect the exported app using `security cms -D -i "$app/embedded.mobileprovision"` and `codesign -d --entitlements :- "$app"` on macOS. Verify `com.apple.developer.carplay-communication` is true in both, verify the application identifier, and retain the other Release capabilities.
+- [ ] Test Favorites, Recents, Siri calls, SIM selection, incoming and outgoing CallKit audio, disconnection and reconnection on a CarPlay system. Disclose CarPlay API use in the App Review notes.
+
+Suggested description for Apple
+
+> EasyCall lets an iPhone user make and receive voice calls through a paired Android phone that holds their SIM. The iPhone handles call audio and controls through CallKit. The CarPlay interface offers Favorites, Recents and SIM selection using system list templates. Users can also initiate calls with Siri. Pairing and permission setup take place on the phones before driving.
 
 EasyCall on CarPlay offers calls from Favorites and Recents through the paired Android. The car displays the system CallKit interface for the call. When the Android or EasyCall settings require a SIM choice, choose the SIM on the CarPlay display. Complete pairing, enable two-way Call Audio on Android, and grant the iPhone microphone permission before driving. Siri calling uses the existing `INStartCallIntent` support.
 

@@ -634,6 +634,13 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         shownAudio = null
+        // Android can grant a previously denied SMS permission from the app settings screen.
+        if (sharingRequestFromGuide == null && sharingDenied && detail != Detail.GUIDE &&
+            Feature.SEND_SMS in selectedSharing && hasPermission(permission.SEND_SMS)) {
+            Feature.SEND_SMS.allow(this, true)
+            selectedSharing.remove(Feature.SEND_SMS)
+            sharingDenied = selectedSharing.isNotEmpty()
+        }
         RelayState.refreshSharing?.invoke()
         renderSharing()
         lastState = null
@@ -1284,17 +1291,25 @@ class MainActivity : AppCompatActivity() {
         if (smsAccessGrantInFlight) return
         if (!enabled) {
             SenderSmsInbox.allowReadState(this, false)
+            refreshSharing()
+            return
+        }
+        if (!hasPermission(permission.READ_SMS)) {
             renderSharing()
+            requestPermissions(arrayOf(permission.READ_SMS), SMS_READ_FOR_MIRROR)
             return
         }
         val inbox = SenderSmsInbox(this)
         if (inbox.hasWriteAccess()) {
             SenderSmsInbox.allowReadState(this, true)
-            renderSharing()
+            refreshSharing()
             return
         }
         if (!inbox.canTryWirelessAccess() && !ShizukuAudioLauncher.authorized()) {
-            android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_setup, android.widget.Toast.LENGTH_LONG).show()
+            ModalSheetBuilder(this).setMessage(R.string.s_remote_sms_delete_setup)
+                .setNegativeButton(R.string.ez_cancel, null)
+                .setPositiveButton(R.string.s_pair_wireless) { _, _ -> showWirelessInstructions() }
+                .show()
             renderSharing()
             return
         }
@@ -1320,17 +1335,25 @@ class MainActivity : AppCompatActivity() {
         if (smsAccessGrantInFlight) return
         if (!enabled) {
             SenderSmsInbox.allowDeletion(this, false)
+            refreshSharing()
+            return
+        }
+        if (!hasPermission(permission.READ_SMS)) {
             renderSharing()
+            requestPermissions(arrayOf(permission.READ_SMS), SMS_READ_FOR_DELETE)
             return
         }
         val inbox = SenderSmsInbox(this)
         if (inbox.hasDeleteAccess()) {
             SenderSmsInbox.allowDeletion(this, true)
-            renderSharing()
+            refreshSharing()
             return
         }
         if (!inbox.canTryWirelessAccess() && !ShizukuAudioLauncher.authorized()) {
-            android.widget.Toast.makeText(this, R.string.s_remote_sms_delete_setup, android.widget.Toast.LENGTH_LONG).show()
+            ModalSheetBuilder(this).setMessage(R.string.s_remote_sms_delete_setup)
+                .setNegativeButton(R.string.ez_cancel, null)
+                .setPositiveButton(R.string.s_pair_wireless) { _, _ -> showWirelessInstructions() }
+                .show()
             renderSharing()
             return
         }
@@ -1355,7 +1378,7 @@ class MainActivity : AppCompatActivity() {
     private fun showTaskOutcomes() {
         SenderTasks.smsDeletion.takeOutcome()?.let { outcome ->
             when (outcome.getOrDefault(SmsDeleteGrant.DENIED)) {
-                SmsDeleteGrant.GRANTED -> Unit
+                SmsDeleteGrant.GRANTED -> RelayState.refreshSharing?.invoke()
                 SmsDeleteGrant.NEEDS_CONNECT_PORT -> showConnectPort(::grantRemoteSmsDeletion)
                 SmsDeleteGrant.WIRELESS_UNAVAILABLE -> alert(getString(R.string.s_remote_sms_delete_connect_failed))
                 SmsDeleteGrant.DENIED -> alert(getString(R.string.s_remote_sms_delete_unavailable))
@@ -1363,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
         }
         SenderTasks.smsRead.takeOutcome()?.let { outcome ->
             when (outcome.getOrDefault(SmsDeleteGrant.DENIED)) {
-                SmsDeleteGrant.GRANTED -> Unit
+                SmsDeleteGrant.GRANTED -> RelayState.refreshSharing?.invoke()
                 SmsDeleteGrant.NEEDS_CONNECT_PORT -> showConnectPort(::grantRemoteSmsRead)
                 SmsDeleteGrant.WIRELESS_UNAVAILABLE -> alert(getString(R.string.s_remote_sms_delete_connect_failed))
                 SmsDeleteGrant.DENIED -> alert(getString(R.string.s_remote_sms_read_unavailable))
@@ -1595,11 +1618,13 @@ class MainActivity : AppCompatActivity() {
     private fun addSharingActions(panel: LinearLayout, inGuide: Boolean) {
         val needsPermission = sharingPermissions().isNotEmpty() || setupChanges.isNotEmpty()
         if (sharingDenied) {
-            panel.addView(body(getString(R.string.s_permission_denied)).apply {
+            val explanation = if (Feature.SEND_SMS in selectedSharing) R.string.s_send_sms_permission
+                else R.string.s_permission_denied
+            panel.addView(body(getString(explanation)).apply {
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, space(top = 8))
             panel.addView(textButton(getString(R.string.s_redesign_open_android_settings)) {
-                appSettings(getString(R.string.s_permission_denied))
+                appSettings(getString(explanation))
             }, space())
         }
         if (setupNotApplied) panel.addView(body(getString(R.string.s_android_setting_unchanged)).apply {
@@ -1646,6 +1671,12 @@ class MainActivity : AppCompatActivity() {
             if (checked) {
                 if (feature.permissions.all { hasPermission(it) }) feature.allow(this, true)
                 else {
+                    if (immediate && feature == Feature.SEND_SMS && sharingDenied && selected &&
+                        !shouldShowRequestPermissionRationale(permission.SEND_SMS)) {
+                        renderSharing()
+                        appSettings(getString(R.string.s_send_sms_permission))
+                        return@sharingToggle
+                    }
                     selectedSharing.add(feature)
                     if (immediate) {
                         sharingDenied = false
@@ -2224,6 +2255,7 @@ class MainActivity : AppCompatActivity() {
         ModalSheetBuilder(this).setTitle(R.string.s_pair_wireless)
             .setView(steps)
             .setNegativeButton(getString(R.string.ez_cancel), null)
+            .setNeutralButton(R.string.s_wireless_manual) { _, _ -> showManualWirelessPairing() }
             .setPositiveButton(getString(R.string.s_open_dev)) { _, _ -> startWirelessPairing() }
             .show()
     }
@@ -2432,9 +2464,9 @@ class MainActivity : AppCompatActivity() {
             val wireless = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
             val rootAvailable = offersRoot && (networkSetup || supportsPstn)
             val xiaomi = XiaomiBackground.applies()
-            val shizukuReady = runCatching { Shizuku.pingBinder() && ShizukuAudioLauncher.supported() }.getOrDefault(false)
-            val shizukuDetail = shizukuSetupDetail(xiaomi, shizukuReady,
-                xiaomi && shizukuReady && ShizukuAudioLauncher.authorized())
+            val issue = ShizukuAudioLauncher.issue()
+            val shizukuReady = issue == null || issue == ShizukuIssue.DENIED
+            val shizukuDetail = shizukuSetupDetail(issue)
             val preferred = recommendedSetupMethod(display.method, wireless, rootAvailable, shizukuReady)
             if (rootAvailable) {
                 rows[CallAudio.Setup.Method.ROOT] = settingsRow(R.drawable.ic_link, getString(R.string.s_audio_root_name),
@@ -2850,7 +2882,7 @@ class MainActivity : AppCompatActivity() {
         val receiver = PairedReceivers(this).records().firstOrNull { it.id == receiverId }
         val blocked = when {
             !nearby -> LinkIssue.PERMISSION_DENIED
-            bluetooth?.isEnabled != true -> LinkIssue.BLUETOOTH_OFF
+            bluetooth?.isEnabled != true && receiver?.legacy != false -> LinkIssue.BLUETOOTH_OFF
             receiver == null -> LinkIssue.NOT_PAIRED
             receiver.paused -> LinkIssue.PAUSED
             !RelayState.current.running -> LinkIssue.RELAY_OFF
@@ -3022,6 +3054,55 @@ class MainActivity : AppCompatActivity() {
         moveTo(if (PairedReceivers.exists(this)) Step.AUDIO else Step.LINK)
     }
 
+    private fun showManualWirelessPairing() {
+        fun digits(secret: Boolean) = TextInputEditText(this).apply {
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or (if (secret) InputType.TYPE_NUMBER_VARIATION_PASSWORD else 0))
+            if (secret) transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        val code = digits(true)
+        val port = digits(false)
+        val codeField = TextInputLayout(this).apply {
+            hint = getString(R.string.s_wireless_code)
+            addView(code, space())
+        }
+        val portField = TextInputLayout(this).apply {
+            hint = getString(R.string.s_wireless_pair_port)
+            addView(port, space())
+        }
+        val dialog = ModalSheetBuilder(this).setTitle(R.string.s_wireless_manual)
+            .setView(stack().apply {
+                addView(body(getString(R.string.s_wireless_manual_help)), space())
+                addView(codeField, space(top = 12))
+                addView(portField, space(top = 8))
+            })
+            .setNegativeButton(R.string.ez_cancel, null)
+            .setPositiveButton(R.string.ez_continue, null)
+            .show()
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val value = code.text.toString()
+            val entry = WirelessPairing.manualEntry(value, port.text.toString())
+            codeField.error = null
+            portField.error = null
+            if (entry == null) {
+                if (value.length != 6) codeField.error = getString(R.string.s_wireless_code)
+                else portField.error = getString(R.string.s_audio_port_invalid)
+                return@setOnClickListener
+            }
+            code.text?.clear()
+            dialog.dismiss()
+            android.widget.Toast.makeText(this, R.string.s_wireless_pairing, android.widget.Toast.LENGTH_SHORT).show()
+            WirelessPairing().pairManually(this, entry) { result ->
+                if (!isFinishing && !isDestroyed) {
+                    renderAudio()
+                    android.widget.Toast.makeText(this, result, android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun showConnectPort(usePort: (Int) -> Unit) {
         val input = TextInputEditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -3106,17 +3187,18 @@ class MainActivity : AppCompatActivity() {
                 runCatching { startActivity(manager) }.onFailure { alert(getString(R.string.s_audio_shizuku_start)) }
             }.setNegativeButton(R.string.ez_cancel, null)
         } else sheet.setPositiveButton(R.string.s_ok, null)
-        if (XiaomiBackground.applies()) {
-            val hint = when (message) {
-                R.string.s_audio_shizuku_start -> R.string.s_shizuku_xiaomi_pair
-                R.string.s_audio_shizuku_failed -> if (runCatching { ShizukuAudioLauncher.isShell(Shizuku.getUid()) }.getOrDefault(false))
-                    R.string.s_shizuku_xiaomi_debug else null
-                else -> null
+        val hints = buildList {
+            if (message == R.string.s_audio_shizuku_start) {
+                add(R.string.s_shizuku_without_wifi)
+                if (XiaomiBackground.applies()) add(R.string.s_shizuku_xiaomi_pair)
+            } else if (message == R.string.s_audio_shizuku_failed && XiaomiBackground.applies() &&
+                runCatching { ShizukuAudioLauncher.isShell(Shizuku.getUid()) }.getOrDefault(false)) {
+                add(R.string.s_shizuku_xiaomi_debug)
             }
-            if (hint != null) {
-                sheet.setMessage(getString(message) + "\n\n" + getString(hint))
-                sheet.setNeutralButton(R.string.s_open_dev) { _, _ -> openDeveloperOptions() }
-            }
+        }
+        if (hints.isNotEmpty()) {
+            sheet.setMessage((listOf(message) + hints).joinToString("\n\n") { getString(it) })
+            sheet.setNeutralButton(R.string.s_open_dev) { _, _ -> openDeveloperOptions() }
         }
         sheet.show()
     }
@@ -3209,6 +3291,8 @@ class MainActivity : AppCompatActivity() {
         }
         val adapter = getSystemService(BluetoothManager::class.java).adapter
         when {
+            !addingReceiver && !RelayState.current.running && adapter?.isEnabled != true &&
+                PairedReceivers(this).records().any { !it.legacy && !it.paused } -> requestNotificationsThenStart()
             adapter?.isEnabled == false -> {
                 @Suppress("DEPRECATION")
                 val requested = runCatching {
@@ -3243,7 +3327,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (WirelessPairing.begin(this)) openDeveloperOptions()
-        else appSettings(getString(R.string.s_wireless_notice_help))
+        else showManualWirelessPairing()
     }
 
     private fun openDeveloperOptions() {
@@ -3343,9 +3427,16 @@ class MainActivity : AppCompatActivity() {
             }
             WIRELESS_NOTICE -> {
                 if (hasPermission(permission.POST_NOTIFICATIONS)) startWirelessPairing()
-                else appSettings(getString(R.string.s_wireless_allow_notice))
+                else showManualWirelessPairing()
             }
             SHARE -> if (sharingRequestFromGuide != null) finishSharingRequest()
+            SMS_READ_FOR_DELETE, SMS_READ_FOR_MIRROR -> {
+                renderSharing()
+                if (!hasPermission(permission.READ_SMS)) appSettings(getString(R.string.s_read_sms_permission))
+                else if (Feature.SMS.active(this)) {
+                    if (requestCode == SMS_READ_FOR_DELETE) allowRemoteSmsDeletion(true) else allowRemoteSmsRead(true)
+                }
+            }
             SIM_PERMISSION -> if (hasPermission(permission.READ_PHONE_STATE)) chooseDefaultSim()
             TOOLS_PERMISSION -> {
                 refreshPhoneToolsPermissions()
@@ -3645,6 +3736,8 @@ class MainActivity : AppCompatActivity() {
         const val SIM_PERMISSION = 8
         const val TOOLS_PERMISSION = 19
         const val CALL_NOTICE = 20
+        const val SMS_READ_FOR_DELETE = 21
+        const val SMS_READ_FOR_MIRROR = 22
     }
 }
 
@@ -3656,11 +3749,12 @@ internal fun recommendedGuideStep(paired: Boolean, calls: Boolean, supported: Bo
     else -> MainActivity.Step.CALL_TEST
 }
 
-internal fun shizukuSetupDetail(xiaomi: Boolean, ready: Boolean, authorized: Boolean) = when {
-    !xiaomi -> R.string.s_audio_shizuku_detail
-    !ready -> R.string.s_shizuku_check
-    !authorized -> R.string.s_shizuku_allow
-    else -> R.string.s_shizuku_ready
+internal fun shizukuSetupDetail(issue: ShizukuIssue?) = when (issue) {
+    null -> R.string.s_shizuku_ready
+    ShizukuIssue.INACTIVE -> R.string.s_shizuku_check
+    ShizukuIssue.UNSUPPORTED -> R.string.s_audio_shizuku_unsupported
+    ShizukuIssue.DENIED -> R.string.s_shizuku_allow
+    else -> R.string.s_shizuku_request_failed
 }
 
 internal fun recommendedSetupMethod(

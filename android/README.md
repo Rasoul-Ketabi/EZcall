@@ -71,7 +71,7 @@ CI retains both variants of each app. For an explicitly requested universal APK 
 | --- | --- |
 | Switch apps, close ezcall from Recents, or lock the screen | The foreground relay stays active while Android allows it. |
 | The receiving phone goes out of range or the Bluetooth link drops | Android advertises again. The receiving phone reconnects and authenticates when it can reach Android. If the handshake times out, Android opens a fresh GATT server. |
-| Android Bluetooth is turned off and back on | The relay waits with no live link and resumes advertising when Bluetooth returns. |
+| Android Bluetooth is turned off and back on | The relay keeps authenticated Internet sessions and retries paired WebRTC links. Bluetooth discovery resumes when the radio returns. Initial pairing and legacy Bluetooth-only receivers still need Bluetooth. |
 | Reboot or update Android's ezcall app | The paired relay can restart when Android delivers the boot or update event and Nearby devices permission remains granted. |
 | Force Stop in Android Settings | Reopen ezcall to restart the relay after a system Force Stop. |
 
@@ -80,6 +80,10 @@ During device testing, run **Test connection** on the receiving phone after each
 ### Sync SMS read status
 
 When **Text messages** is shared, Sender advertises `sms_read_write` only while it can update the Android SMS provider. If EZcall is not the default SMS app, open **Sharing → Sync SMS read status**, then allow EZcall through Wireless debugging or Shizuku to grant the helper **WRITE_SMS** AppOp. The current messaging app stays the default. When enabled, reading a message on the receiver marks it read on the Sender and refreshes unread state on incremental sync. Turning the toggle off blocks read changes immediately. Updated receivers discard queued changes on the next capability exchange, even after an offline off/on cycle. Older receivers must reconnect while the switch is off to clear their queue. The Android write grant is shared with SMS deletion and remains in place. Each feature has its own switch.
+
+### Deletions from the Android inbox
+
+Sender tracks the provider row and digest of up to 5,000 SMS shared with compatible receivers. On a completed incremental sync, Sender rechecks missing rows twice, 2.5 seconds apart, without date or folder filters. Both queries must return a known visible control row. An empty inbox, revoked read permission, a provider error or more than 100 missing rows defers propagation. A deletion receipt applies to the matching row and digest. Older messages never indexed by this version must first be included in a sync. Allowing a receiver to delete messages from Android is a separate permission.
 
 ### Diagnose a missing SMS
 
@@ -124,6 +128,7 @@ Compare the Sender and Receiver reports. Queue P95 and maximum use the transmitt
 1. Connect Android to Wi-Fi and enable Developer options. In ezcall, open **Settings** and tap **Pair with Wireless debugging** and allow notifications if prompted.
 2. In Developer options, open **Wireless debugging**, enable it, then select **Pair device with pairing code**. Leave the code window open.
 3. Open the notification shade and tap **Enter code** on the ezcall notification. Enter the six digits. If discovery fails, enter the digits followed by a colon and the port shown in the same Android dialog, for example `123456:37811`.
+   If the notification fails, choose **Enter in app** and keep Settings beside ezcall in split screen. Use the pairing port shown with the six-digit code. The connection port belongs to the later audio setup step.
 4. Android lists **ezcall** under **Paired devices** after a new pairing. An existing authorization may still appear as **Xcall**. Remove that entry in Wireless debugging to revoke the authorization.
 
 The app pairs with the Android debugger on the same phone using a key in Android Keystore. Call alerts, messages, and contacts use the existing Bluetooth connection with the receiving phone.

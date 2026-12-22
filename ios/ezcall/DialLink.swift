@@ -3,7 +3,7 @@ import Foundation
 struct RelaySIMRoutes: Decodable {
     static let alwaysAskPreference = "ezcall.alwaysAskCallSIM"
 
-    struct Line: Decodable, Identifiable {
+    struct Line: Decodable, Identifiable, Equatable {
         let id: Int
         let label: String
         let calls: Bool
@@ -14,6 +14,14 @@ struct RelaySIMRoutes: Decodable {
     let sms_default: Int?
     let configured: Int?
     let call_selection_required: Bool?
+
+    // Subscription IDs are opaque and can differ from the physical slot number.
+    func incomingLabel(sim: Int?, incoming: Bool) -> String? {
+        guard incoming, let sim, let line = lines.first(where: { $0.id == sim }) else { return nil }
+        let label = line.label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, label.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return String(label.prefix(64))
+    }
 
     func available(calls: Bool) -> [Line] { lines.filter { !calls || $0.calls } }
 

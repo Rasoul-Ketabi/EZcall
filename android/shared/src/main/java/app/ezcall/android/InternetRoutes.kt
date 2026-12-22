@@ -24,7 +24,10 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 internal enum class LinkPreference(val delayMs: Long) {
-    AUTO(8000), BLUETOOTH(16000), INTERNET(100);
+    AUTO(8000), BLUETOOTH(16000), INTERNET(100), INTERNET_ONLY(100);
+
+    fun allowsBluetooth(paired: Boolean) = !paired || this != INTERNET_ONLY
+
     companion object {
         fun read(context: Context) = entries.getOrNull(context.getSharedPreferences("internetRoute", 0)
             .getInt("priority", 0)) ?: AUTO
@@ -182,10 +185,11 @@ internal fun View.watchRoute(refresh: () -> Unit) {
 }
 
 internal fun AppCompatActivity.internetOptions(
-    strings: Int, state: () -> RouteState, retry: () -> RouteState, path: () -> CallPath.Info?
+    strings: Int, state: () -> RouteState, retry: () -> RouteState, path: () -> CallPath.Info?,
+    onReceiverPreferenceChanged: (() -> Unit)? = null
 ) {
     val labels = resources.getStringArray(strings)
-    val modes = labels.copyOfRange(1, 4)
+    val modes = labels.copyOfRange(1, 4) + if (onReceiverPreferenceChanged != null) arrayOf(labels[47]) else emptyArray()
     fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
     fun row(top: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
     fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -282,9 +286,10 @@ internal fun AppCompatActivity.internetOptions(
     }
     check.setOnClickListener { InternetRoutes.check(this); update() }
     preference.setOnClickListener {
-        ModalSheetBuilder(this).setTitle(labels[15]).setMessage(labels[16])
+        ModalSheetBuilder(this).setTitle(labels[15]).setMessage(if (onReceiverPreferenceChanged != null) labels[16] + "\n" + labels[48] else labels[16])
             .setSingleChoiceItems(modes, LinkPreference.read(this).ordinal) { sheet, choice ->
                 getSharedPreferences("internetRoute", 0).edit { putInt("priority", choice) }
+                onReceiverPreferenceChanged?.invoke()
                 sheet.dismiss()
                 update()
             }.setNegativeButton(android.R.string.cancel, null).show()

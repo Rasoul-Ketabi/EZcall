@@ -8,6 +8,10 @@ enum WakeDecision {
         return !overflow && (-15_000...30_000).contains(age)
     }
 
+    static func retryUnansweredProbe(ringing: Bool, declining: Bool, busy: Bool) -> Bool {
+        !busy && (ringing || declining)
+    }
+
     static func decide(verified: Bool, live: Bool, finished: Bool, mustReport: Bool) -> Self {
         if !mustReport && (!verified || live || finished) { return .ignore }
         if !verified || finished { return .end }

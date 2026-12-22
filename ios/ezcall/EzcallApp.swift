@@ -1009,7 +1009,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         let request = notification.request
         if request.identifier == SMSAlertTone.previewID { return [.sound] }
         if request.content.categoryIdentifier.hasPrefix("relay-sms") || request.identifier.hasPrefix("call-") || request.identifier.hasPrefix("health-") {
-            return [.banner, .list, .sound]
+            return [.banner, .list, .sound, .badge]
         }
         return []
     }
@@ -1028,6 +1028,13 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
                                            didReceive response: UNNotificationResponse,
                                            withCompletionHandler completionHandler: @escaping @Sendable () -> Void) {
         let request = response.notification.request
+        if request.identifier.hasPrefix("call-reminder-") {
+            Task { @MainActor in
+                RelayController.shared.siriDestination = .missedCalls
+                completionHandler()
+            }
+            return
+        }
         if response.actionIdentifier == "relay-call-decline-sms",
            let call = request.content.userInfo["callID"] as? String,
            let body = (response as? UNTextInputNotificationResponse)?.userText {
@@ -1293,13 +1300,23 @@ private struct SetupPermissionsView: View {
     }
 }
 
+private enum ContactAction: Hashable, Identifiable {
+    case iPhone(String)
+    case sender(String)
+
+    var id: Self { self }
+}
+
 @MainActor
 private struct RecentsView: View {
     @Environment(\.relaySceneID) private var sceneID
     @ObservedObject var relay: RelayController
     @Binding var showsMissedCalls: Bool
     let openSettings: () -> Void
+    @State private var conversation: String?
+    @State private var contactAction: ContactAction?
     @State private var detail: CallDetail?
+    @State private var reminder: RelayCall?
     @State private var showStatus = false
 
     private struct CallDetail: Hashable {
@@ -1319,6 +1336,7 @@ private struct RecentsView: View {
         let calls = showsMissedCalls ? relay.data.missedCalls : relay.data.recentCalls
         for call in calls {
             if let last = groups.last?.last, last.state == .ended,
+               (last.missed == true) == (call.missed == true),
                relay.data.threadKey(last.address) == relay.data.threadKey(call.address),
                call.state == .ended, calendar.isDate(last.timestamp, inSameDayAs: call.timestamp) {
                 groups[groups.count - 1].append(call)
@@ -1349,15 +1367,29 @@ private struct RecentsView: View {
         .navigationTitle(LocalizedStringKey(showsMissedCalls ? "Missed Calls" : "Calls"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsMissedCalls {
-                ToolbarItem(placement: .principal) {
-                    Menu {
-                        Button("All Calls") { showsMissedCalls = false }
-                    } label: {
-                        Text("Missed Calls")
-                    }
+            ToolbarItem(placement: .principal) {
+                Picker("Calls", selection: $showsMissedCalls) {
+                    Text("All Calls").tag(false)
+                    Text("Missed Calls").tag(true)
                 }
+                .pickerStyle(.segmented)
             }
+        }
+        .sheet(item: $reminder) { call in
+            CallReminderSheet(relay: relay, call: call)
+        }
+        .sheet(item: $contactAction) { action in
+            switch action {
+            case .iPhone(let number):
+                PhoneContactActions(number: number) {
+                    contactAction = nil
+                }
+            case .sender(let number):
+                ContactEditor(relay: relay, original: nil, initialNumber: number)
+            }
+        }
+        .ezcallDestination(item: $conversation) { address in
+            ConversationView(relay: relay, address: address)
         }
         .ezcallDestination(item: $detail) { detail in CallHistoryCard(relay: relay, ids: detail.ids) }
         .task(id: relay.status == .connected) {
@@ -1392,6 +1424,7 @@ private struct RecentsView: View {
 
     private func row(_ group: CallGroup) -> some View {
         let call = group.latest
+        let missed = call.state == .ended && call.missed == true
         let contactName = relay.contactName(for: call.address)
         let count = group.calls.count > 1 ? " (\(group.calls.count))" : ""
         return HStack(spacing: 10) {
@@ -1401,12 +1434,14 @@ private struct RecentsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(relay.name(for: call.address) + count)
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(missed ? Color.red : Color.primary)
                             .lineLimit(1)
-                        Text(subtitle(call, named: contactName != nil))
-                            .font(.subheadline)
-                            .foregroundStyle(call.state == .ended ? Color.secondary : Color.green)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            if missed { Image(systemName: "phone.arrow.down.left").accessibilityHidden(true) }
+                            Text(subtitle(call, named: contactName != nil)).lineLimit(1)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(missed ? Color.red : call.state == .ended ? Color.secondary : Color.green)
                     }
                     .frame(minHeight: 42)
                     Spacer(minLength: 8)
@@ -1418,6 +1453,16 @@ private struct RecentsView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityHint("Shows details")
+            .contextMenu { recentActions(call.address) }
+            .accessibilityActions { recentActions(call.address) }
+
+            if missed && !call.address.isEmpty {
+                Button { reminder = call } label: {
+                    Image(systemName: "bell.badge").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(receiverText("Remind Me to Call Back") + " " + relay.name(for: call.address))
+            }
 
             Button { relay.dial(call.address, sceneID: sceneID) } label: {
                 Image(systemName: "phone.fill").font(.body.weight(.semibold))
@@ -1434,6 +1479,24 @@ private struct RecentsView: View {
         } : nil))
     }
 
+    @ViewBuilder
+    private func recentActions(_ number: String) -> some View {
+        let digits = number.hasPrefix("+") ? number.dropFirst() : number[...]
+        if !digits.isEmpty && digits.allSatisfy(\.isNumber) {
+            Button { conversation = relay.threadAddress(for: number) } label: {
+                Label("Send Message", systemImage: "message")
+            }
+            Button { contactAction = .iPhone(number) } label: {
+                Label("iPhone Contacts", systemImage: "person.badge.plus")
+            }
+            if relay.canWriteContacts {
+                Button { contactAction = .sender(number) } label: {
+                    Label("Add Contact on Sender", systemImage: "person.badge.plus")
+                }
+            }
+        }
+    }
+
     private func subtitle(_ call: RelayCall, named: Bool) -> String {
         guard call.state == .ended else { return ContactCard.label(call.state) }
         let kind = ezText(call.historyLabel)
@@ -1442,6 +1505,68 @@ private struct RecentsView: View {
 
     private func showDetail(_ group: CallGroup) {
         detail = CallDetail(ids: Set(group.calls.map(\.id)))
+    }
+}
+
+@MainActor
+private struct CallReminderSheet: View {
+    @ObservedObject var relay: RelayController
+    let call: RelayCall
+    @Environment(\.dismiss) private var dismiss
+    @State private var date = Date.now.addingTimeInterval(1800)
+    @State private var scheduled = false
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(relay.name(for: call.address)).font(.headline)
+                    DatePicker(receiverText("Reminder Time"), selection: $date, in: Date.now...,
+                               displayedComponents: [.date, .hourAndMinute])
+                    if let error { Text(error).foregroundStyle(.red) }
+                }
+                Section {
+                    Button(receiverText("Save Reminder")) {
+                        saving = true
+                        Task {
+                            do {
+                                try await relay.scheduleReminder(call, at: date)
+                                dismiss()
+                            } catch {
+                                self.error = receiverText((error as? CocoaError)?.code == .userCancelled
+                                    ? "Allow notifications in Settings to receive a reminder."
+                                    : "Couldn’t save this reminder. Try again.")
+                            }
+                            saving = false
+                        }
+                    }
+                    .disabled(date <= .now || saving)
+                    if scheduled {
+                        Button(receiverText("Cancel Reminder"), role: .destructive) {
+                            relay.cancelReminder(call.id)
+                            dismiss()
+                        }.disabled(saving)
+                    }
+                }
+            }
+            .navigationTitle(receiverText("Call Back Reminder"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .task {
+                let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+                let id = relay.reminderID(call.id)
+                if let trigger = requests.first(where: { $0.identifier == id })?.trigger as? UNCalendarNotificationTrigger,
+                   let next = trigger.nextTriggerDate() {
+                    date = next
+                    scheduled = true
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -1605,13 +1730,6 @@ private struct KeypadView: View {
     @State private var carrierSIM: Int?
     @State private var showsCarrierResult = false
     @State private var carrierProblem: LocalizedStringKey?
-
-    private enum ContactAction: Hashable, Identifiable {
-        case iPhone(String)
-        case sender(String)
-
-        var id: Self { self }
-    }
 
     private struct Match: Identifiable {
         let id: String
@@ -2384,10 +2502,15 @@ private struct InternetSettings: View {
                     Text("Automatic").tag(0)
                     Text("Prefer Bluetooth").tag(1)
                     Text("Prefer Internet").tag(2)
+                    Text(receiverText("Internet only")).tag(3)
                 }
                 .pickerStyle(.menu)
+                .onChange(of: priority) { _ in relay.routePreferenceChanged() }
             } footer: {
                 Text("Applies to the next connection. Calls and active links stay connected.")
+                if priority == 3 {
+                    Text(receiverText("Calls and messages require Internet. Bluetooth is still used for pairing."))
+                }
             }
             Section {
                 Button { checking = true } label: {
@@ -2828,6 +2951,13 @@ private struct RelaySettings: View {
                 case .authorized, .provisional, .ephemeral:
                     Button(action: openNotificationSettings) {
                         LabeledContent("Manage Notifications") { Text("On") }
+                    }
+                    if relay.badgesDisabled {
+                        Button(action: openNotificationSettings) {
+                            Label {
+                                Text("Turn On App Icon Badges in Settings", tableName: "NotificationSettings")
+                            } icon: { Image(systemName: "app.badge") }
+                        }
                     }
                 case .denied:
                     Button(action: openNotificationSettings) {

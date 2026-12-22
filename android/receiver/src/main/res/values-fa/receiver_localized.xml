@@ -150,6 +150,8 @@
     <string name="r_end_on_sender">این تماس را روی گوشی فرستنده رد کنید یا پایان دهید.</string>
     <string name="r_sms_read_partial">گوشی فرستنده نتوانست وضعیت خوانده‌شدن همهٔ پیام‌ها را به‌روز کند.</string>
     <string name="r_sms_read_unconfirmed">گوشی فرستنده به‌روزرسانی وضعیت خوانده‌شدن را تأیید نکرد.</string>
+    <string name="sms_delivered">تحویل شد</string>
+    <string name="sms_undelivered">تحویل نشد</string>
     <string name="r_join_hotspot">اتصال به هات‌اسپات فرستنده با وای‌فای</string>
     <string name="vpn_title">استفاده از VPN فرستنده</string>
     <string name="vpn_enable">در بخش اشتراک‌گذاری فرستنده، به این گوشی اجازه بدهید. VPN فرستنده را وصل کنید و به هات‌اسپات آن بپیوندید.</string>
@@ -166,4 +168,16 @@
     <string name="vpn_blocked">اینترنت متوقف است. دوباره تلاش کنید یا اشتراک را متوقف کنید.</string>
     <string name="vpn_disconnect">با توقف تونل، اینترنت عادی گوشی دوباره برقرار می‌شود.</string>
     <string name="vpn_disclosure">ابتدا به هات‌اسپات مطمئن وصل شوید. ایزی‌کال ترافیک اینترنت گوشی از جمله DNS را از تونل رمزگذاری‌شده به فرستندهٔ جفت‌شده و VPN آن می‌فرستد. فرستنده می‌تواند مقصدها را ببیند. ایزی‌کال تاریخچهٔ مرور را ذخیره نمی‌کند. خود ایزی‌کال برای حفظ تماس و جفت‌سازی خارج از تونل می‌ماند. این اتصال جایگزین VPN فعال این گوشی می‌شود.</string>
+    <string name="history_all">همهٔ تماس‌ها</string>
+    <string name="history_missed_calls">بی‌پاسخ</string>
+    <string name="history_no_missed">تماس بی‌پاسخ ندارید</string>
+    <string name="history_empty_detail">تماس‌هایی که پاسخ نداده‌اید اینجا نمایش داده می‌شوند.</string>
+    <string name="reminder_title">یادآوری تماس</string>
+    <string name="reminder_open">نمایش تماس‌های بی‌پاسخ</string>
+    <string name="reminder_action">یادآوری تماس مجدد</string>
+    <string name="reminder_permission">برای یادآوری تماس، اعلان‌ها را روشن کنید.</string>
+    <string name="reminder_saved">زمان یادآوری ‎%1$s‎</string>
+    <string name="reminder_cancel">لغو یادآوری</string>
+    <string name="reminder_edit">تغییر زمان یادآوری</string>
+    <string name="reminder_unavailable">این تماس بی‌پاسخ دیگر در فهرست نیست.</string>
 </resources>

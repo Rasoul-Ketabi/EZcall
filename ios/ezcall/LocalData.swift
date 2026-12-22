@@ -12,6 +12,8 @@ struct RelaySMS: Codable, Identifiable, Hashable, Sendable {
     var row: Int64? = nil
     var read: Bool? = nil
     var confirmedSend: Bool? = nil
+    var deliveryRequest: String? = nil
+    var delivered: Bool? = nil
     var alerted: Bool? = nil
     var reactionTargetID: String? = nil
 
@@ -24,7 +26,8 @@ struct SMSInbox: Sendable {
     struct Thread: Identifiable, Sendable {
         let id: String
         var latest: RelaySMS
-        var unread: Bool
+        var unreadCount: Int
+        var unread: Bool { unreadCount > 0 }
         let pinned: Bool
         let muted: Bool
         let blocked: Bool
@@ -33,6 +36,7 @@ struct SMSInbox: Sendable {
     let id = UUID()
     let threads: [Thread]
     private let messages: [RelaySMS]
+    private let indicesByThread: [String: [Int]]
     private let country: String?
 
     init?(messages: [RelaySMS], settings: SMSLocal?) {
@@ -41,26 +45,38 @@ struct SMSInbox: Sendable {
         var local = settings ?? SMSLocal()
         local.normalizeThreadSettings()
         var grouped: [String: Thread] = [:]
+        var indices: [String: [Int]] = [:]
+        var keys: [String: String] = [:]
         let ids = Set(messages.map(\.id))
-        for sms in messages {
+        for (index, sms) in messages.enumerated() {
             guard !Task.isCancelled else { return nil }
+            let key = keys[sms.address] ?? smsThreadKey(sms.address, country: country)
+            keys[sms.address] = key
+            indices[key, default: []].append(index)
             if let target = sms.reactionTargetID, ids.contains(target) { continue }
-            let key = smsThreadKey(sms.address, country: country)
+            let unread = local.unread(sms) ? 1 : 0
             if var thread = grouped[key] {
                 if sms.date > thread.latest.date { thread.latest = sms }
-                thread.unread = thread.unread || local.unread(sms)
+                thread.unreadCount += unread
                 grouped[key] = thread
             } else {
-                grouped[key] = Thread(id: key, latest: sms, unread: local.unread(sms),
+                grouped[key] = Thread(id: key, latest: sms, unreadCount: unread,
                                       pinned: local.pinned?.contains(key) == true,
                                       muted: local.muted.contains(key), blocked: local.blocked.contains(key))
             }
         }
+        indicesByThread = indices
         threads = grouped.values.sorted { left, right in
             if left.pinned != right.pinned { return left.pinned }
             if left.latest.date == right.latest.date { return left.id < right.id }
             return left.latest.date > right.latest.date
         }
+    }
+
+    // The background index can lag a live message or a country change.
+    func messages(for key: String, in data: RelayData) -> [RelaySMS]? {
+        guard country == data.smsLocal?.senderCountry, messages == data.messages else { return nil }
+        return (indicesByThread[key] ?? []).map { messages[$0] }
     }
 
     func matching(_ query: String, name: (String) -> String) -> Set<String> {
@@ -88,6 +104,7 @@ struct SMSConversation: Sendable {
         let body: String
         let date: Date
         let received: Bool
+        var delivered: Bool? = nil
         var pending = false
         var separator = false
         var reactions: [SMSReaction] = []
@@ -97,9 +114,9 @@ struct SMSConversation: Sendable {
     let rows: [Row]
     let showsPending: Bool
 
-    init(data: RelayData, key: String, messageID: String?, outgoing: RelaySMS?, canStore: Bool) {
+    init(data: RelayData, key: String, messageID: String?, outgoing: RelaySMS?, canStore: Bool, inbox: SMSInbox? = nil) {
         var keys: [String: String] = [:]
-        let thread = data.messages.filter { sms in
+        let thread = inbox?.messages(for: key, in: data) ?? data.messages.filter { sms in
             if let cached = keys[sms.address] { return cached == key }
             let normalized = data.threadKey(sms.address)
             keys[sms.address] = normalized
@@ -127,7 +144,8 @@ struct SMSConversation: Sendable {
             if let target = targets[sms.id], let (reaction, _) = SMSReaction.parse(sms.body) {
                 reactions[target, default: [:]][sms.direction] = reaction
             } else {
-                rows.append(Row(id: sms.id, body: sms.body, date: sms.timestamp, received: sms.direction == "in"))
+                rows.append(Row(id: sms.id, body: sms.body, date: sms.timestamp, received: sms.direction == "in",
+                                delivered: sms.delivered))
             }
         }
         for index in rows.indices {
@@ -175,6 +193,7 @@ struct RelayCall: Codable, Identifiable, Hashable, Sendable {
     var duration: Int? = nil
     var disposition: Disposition? = nil
 
+    var sim: Int? = nil
     var managed: Bool? = nil
     var owner: String? = nil
     var hold: Bool? = nil
@@ -213,6 +232,44 @@ struct RelayContact: Codable, Identifiable, Hashable, Sendable {
     var simulated: Bool? = nil
 
     var favoriteKey: String { contactKey ?? id }
+}
+
+/// Resolve the name, avatar and contact card from the same directory entry.
+struct RelayContactIndex: Sendable {
+    private var exact: [String: RelayContact] = [:]
+    private var alternatives: [String: RelayContact] = [:]
+    private let country: String?
+
+    init(_ data: RelayData) {
+        country = data.smsLocal?.senderCountry
+        for contact in data.visibleContacts {
+            for number in contact.numbers where !number.isEmpty {
+                let key = DialLink.addressKey(number, country: country)
+                if Self.prefer(contact, over: exact[key]) { exact[key] = contact }
+                for alias in DialLink.crossFormKeys(number).own where Self.prefer(contact, over: alternatives[alias]) {
+                    alternatives[alias] = contact
+                }
+            }
+        }
+    }
+
+    private static func prefer(_ contact: RelayContact, over current: RelayContact?) -> Bool {
+        guard let current else { return true }
+        let kept = contact.id.hasPrefix(RelayData.keptIDPrefix)
+        if kept != current.id.hasPrefix(RelayData.keptIDPrefix) { return !kept }
+        if contact.name.isEmpty != current.name.isEmpty { return !contact.name.isEmpty }
+        if (contact.photo == nil) != (current.photo == nil) { return contact.photo != nil }
+        return !kept
+    }
+
+    func contact(for address: String) -> RelayContact? {
+        guard !address.isEmpty else { return nil }
+        if let match = exact[DialLink.addressKey(address, country: country)] { return match }
+        for alias in DialLink.crossFormKeys(address).other {
+            if let match = alternatives[alias] { return match }
+        }
+        return nil
+    }
 }
 
 struct ContactImportSelection {
@@ -360,7 +417,28 @@ struct RelayData: Codable, Sendable {
     func unread(_ sms: RelaySMS) -> Bool { (smsLocal ?? SMSLocal()).unread(sms) }
 
     var unreadIncomingMessageCount: Int {
-        messages.filter { $0.direction == "in" && unread($0) }.count
+        let local = smsLocal ?? SMSLocal()
+        return messages.reduce(into: 0) { count, sms in
+            if sms.direction == "in" && local.unread(sms) { count += 1 }
+        }
+    }
+
+    mutating func applySMSReadWindow(_ window: ClosedRange<SMSPosition>, unreadRows: Set<Int64>) {
+        var local = smsLocal
+        for index in messages.indices {
+            let sms = messages[index]
+            guard sms.direction == "in", let row = sms.row, keptMessageIDs?.contains(sms.id) != true,
+                  window.contains(SMSPosition(date: Int64(sms.date), row: row)) else { continue }
+            let read = !unreadRows.contains(row)
+            if sms.read != read { messages[index].read = read }
+            // A live arrival in older versions left a permanent unread override. Respect unsent
+            // edits, and preserve intentional local changes when Sender disallows write-back.
+            guard let override = local?.overrides[sms.id], local?.pending.contains(sms.id) != true else { continue }
+            if local?.mirrorRead == true || override == read || (override == false && sms.read == false) {
+                local?.overrides.removeValue(forKey: sms.id)
+            }
+        }
+        smsLocal = local
     }
 
     @discardableResult
@@ -369,11 +447,6 @@ struct RelayData: Codable, Sendable {
               !messages.contains(where: { $0.id == message.id }) else { return false }
         let index = messages.firstIndex { $0.date < message.date } ?? messages.endIndex
         messages.insert(message, at: index)
-        if message.direction == "in", message.read == false {
-            var local = smsLocal ?? SMSLocal()
-            if local.overrides[message.id] == nil { local.overrides[message.id] = false }
-            smsLocal = local
-        }
         return true
     }
 
@@ -405,6 +478,8 @@ struct RelayData: Codable, Sendable {
                     (provider.body == copy.body || (copy.reactionTargetID != nil && SMSReaction.sameReply(provider.body, copy.body)))
             }).min(by: { abs(messages[$0].date - copy.date) < abs(messages[$1].date - copy.date) }) else { continue }
             messages[index].confirmedSend = true
+            messages[index].deliveryRequest = String(copy.id.dropFirst(5))
+            messages[index].delivered = copy.delivered ?? messages[index].delivered
             messages[index].reactionTargetID = copy.reactionTargetID ?? messages[index].reactionTargetID
             if let read = smsLocal?.overrides.removeValue(forKey: copy.id) {
                 let id = messages[index].id
@@ -458,6 +533,12 @@ struct RelayData: Codable, Sendable {
                 keptMessageIDs?.contains(message.id) != true {
                 let previous = byID[message.id]
                 if message.row != nil || previous?.row == nil {
+                    if message.read == true, previous?.read == false, smsLocal?.overrides[message.id] == false,
+                       smsLocal?.pending.contains(message.id) != true {
+                        smsLocal?.overrides.removeValue(forKey: message.id)
+                    }
+                    message.deliveryRequest = previous?.deliveryRequest
+                    message.delivered = message.delivered ?? previous?.delivered
                     message.confirmedSend = previous?.confirmedSend
                     message.alerted = previous?.alerted
                     message.reactionTargetID = previous?.reactionTargetID ?? message.reactionTargetID
@@ -562,8 +643,26 @@ struct RelayData: Codable, Sendable {
         recentCalls.filter { $0.state == .ended && $0.missed == true }
     }
 
+    struct Activity {
+        var unreadMessages = 0
+        var newCalls = 0
+        var missedCalls = 0
+        var badge: Int { unreadMessages + missedCalls }
+
+        mutating func update(from data: RelayData, sms: Bool, calls: Bool) {
+            if sms { unreadMessages = data.unreadIncomingMessageCount }
+            if calls {
+                let incoming = data.newIncomingCalls
+                newCalls = incoming.count
+                missedCalls = incoming.filter { $0.missed == true }.count
+            }
+        }
+    }
+
     var notificationBadgeCount: Int {
-        unreadIncomingMessageCount + newIncomingCalls.filter { $0.missed == true }.count
+        var activity = Activity()
+        activity.update(from: self, sms: true, calls: true)
+        return activity.badge
     }
 
     var newIncomingCalls: [RelayCall] {
@@ -629,6 +728,7 @@ struct RelayData: Codable, Sendable {
         guard deletedCallIDs?.contains(incoming.id) != true else { return }
         var call = incoming
         let previous = calls.first { $0.id == call.id }
+        if call.sim == nil { call.sim = previous?.sim }
         if call.direction == nil {
             call.direction = previous?.direction
             if call.direction == nil, call.state == .ringing { call.direction = "in" }
