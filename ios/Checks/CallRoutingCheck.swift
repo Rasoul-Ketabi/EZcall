@@ -81,7 +81,8 @@ expect(method(relay, "private func persist()"), "guard vaultRead, let key")
 let vault = try read("LocalData")
 expectOrder(method(vault, "static func loadPairing("), "if try !exists(dataFile()) && !exists(archiveFile())",
             "try removePairing()")
-expect(method(vault, "static func loadData(using key: Data?)"), "guard try !exists(dataFile()) else { throw Failure.corrupt }")
+expect(method(vault, "static func loadData(using key: Data?)"), "try loadSnapshot(using: key)")
+expect(method(vault, "static func loadSnapshot(using key: Data?)"), "guard try !exists(dataFile()) else { throw Failure.corrupt }")
 
 let reconnectAndroid = method(relay, "func reconnectAndroid()")
 expectOrder(reconnectAndroid, "guard isPaired, !connectionPaused, status.inProgress", "stopBluetooth(allowCallRecovery: true)")
