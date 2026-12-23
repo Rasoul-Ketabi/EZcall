@@ -156,6 +156,12 @@ public partial class MainWindow
                     Search.Clear();
                 }
                 caps = j;
+                if (!caps.Flag("control") || !caps.Flag("audio_route_v2") ||
+                    !AllowsAudio(caps.Text("audio"), voice?.Uplink == true))
+                {
+                    StopVoice();
+                    voiceRequest = null;
+                }
                 if (changed)
                 {
                     phone.Revoke(caps);
@@ -166,6 +172,22 @@ public partial class MainWindow
                     await RequestSync();
                 }
                 DrawCalls();
+                break;
+            case "audio_start": OfferVoice(id, j); return;
+            case "audio_active":
+                if (voice is { } current && current.Id == id && j["audio_session"]?.GetValue<int>() == current.Session &&
+                    j["ready_id"]?.GetValue<int>() == 1 && j.Text("mode") is "normal" or "redirect" &&
+                    CanUseVoice(id) && voiceReady)
+                {
+                    current.Activate(); DrawCalls();
+                }
+                break;
+            case "audio_retry": case "audio_stop":
+                if (voice?.Id == id && (j["audio_session"] == null || j["audio_session"]!.GetValue<int>() == voice.Session))
+                {
+                    StopVoice(); DrawCalls();
+                    if (type == "audio_stop") Say(T("PC audio stopped. Check the phone.","صدای رایانه متوقف شد. گوشی را بررسی کنید."));
+                }
                 break;
             case "sender_status":
                 battery = j["battery"] is JsonValue b ? b.GetValue<int>() + "%" : "";
@@ -228,15 +250,23 @@ public partial class MainWindow
                 }
                 break;
             case "call" when !j.Flag("simulated") && Guid.TryParseExact(id, "D", out _):
-                if (j.Text("state") == "ended") { calls.Remove(id); await RequestSync(); }
+                if (j.Text("state") == "ended")
+                {
+                    if (voiceRequest == id) { voiceRequest = null; pendingOffer = null; }
+                    if (voice?.Id == id) StopVoice();
+                    calls.Remove(id); await RequestSync();
+                }
                 else if (j.Text("state") is "active" or "held" or "dialing" or "ringing")
                 {
                     if (j.Text("state") == "ringing" && !calls.ContainsKey(id)) System.Media.SystemSounds.Exclamation.Play();
                     calls[id] = j;
+                    if (voice?.Id == id && !CanUseVoice(id)) StopVoice();
+                    if (pendingOffer?.Text("id") == id && CanUseVoice(id)) OfferVoice(id, pendingOffer);
                 }
                 DrawCalls(); break;
             case "error": case "call_error":
                 if (stage?.Id == id) stage = null;
+                if (type == "call_error" && id == voiceRequest && voice == null) voiceRequest = null;
                 pending.Remove(id);
                 Say(j.Text("message")); break;
         }
@@ -264,6 +294,7 @@ public partial class MainWindow
             expires = DateTime.UtcNow.AddSeconds(50);
             Say(T("Waiting for the phone…","در انتظار تأیید گوشی…")); Controls();
         }
+        if (type == "call_dial") RequestVoice(id);
         await Transmit(request);
     }
 
@@ -299,6 +330,7 @@ public partial class MainWindow
 
     void DrawCalls()
     {
+        UpdateAudioLabel();
         CallTools.Children.Clear();
         Live.Visibility = ShowIf(calls.Count != 0);
         foreach (var (id, call) in calls)
@@ -316,10 +348,13 @@ public partial class MainWindow
                 button.Click += async (_, _) =>
                 {
                     if (!ready || calls.GetValueOrDefault(id) != call || !caps.Flag("control")) return;
+                    if (type == "call_answer" || action == "take") RequestVoice(id);
+                    if (type == "call_end" && voice?.Id == id) StopVoice();
                     await Transmit(new { type, id, action, digit = type == "call_dtmf" ? text : null });
                 };
                 bar.Children.Add(button);
             }
+            if (voice?.Id == id) DrawVoice(bar, voice);
             if (!caps.Flag("control")) continue;
             if (call.Flag("take") && caps.Flag("take_call")) Action(T("Take","تحویل"), "call_control", "take");
             if (call["call_control"]?.GetValue<bool>() == false || call.Text("owner") == "other") continue;

@@ -47,6 +47,32 @@ internal static class Program
         var frames = new Frames();
         var phone = new Phone { Peer = new Peer(10, "Android"), Keys = keys };
         var caps = JsonNode.Parse("""{"contacts":true,"texts":true,"call_history":true}""")!;
+        Check(!MainWindow.AllowsAudio("listen", true), "reject microphone on listen-only route");
+        Check(!MainWindow.AllowsAudio("none", false), "audio disabled on Sender");
+        Check(MainWindow.AllowsAudio("two_way", true) && MainWindow.AllowsAudio("listen", false), "requested routes");
+        using (var voice = new AudioPackets(Bytes("audioKey")))
+        {
+            var frame = Bytes("audioPayload");
+            Check(voice.Seal(frame).SequenceEqual(Bytes("c2aAudio0")), "BLE microphone fixture");
+            var corrupt = Bytes("a2cAudio1");
+            corrupt[^1] ^= 1;
+            Check(voice.Open(corrupt, out _) == null, "reject damaged audio");
+            Check(voice.Open(Bytes("a2cAudio0"), out var lost)!.SequenceEqual(frame) && lost == 0, "BLE playback fixture");
+            Check(voice.Open(Bytes("a2cAudio1"), out _)!.SequenceEqual(frame), "BLE playback sequence");
+            Check(voice.Open(Bytes("a2cAudio0"), out _) == null, "ignore stale audio");
+        }
+        foreach (var limit in new[] { 28, 60, 96 })
+        {
+            using var codec = new VoiceCodec(limit);
+            var pcm = new byte[1920];
+            for (int n = 0; n < 960; n++) BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(n*2),
+                (short)(8000*Math.Sin(2*Math.PI*440*n/48000)));
+            var opus = codec.Encode(pcm);
+            Check(opus.Length > 0 && opus.Length <= limit, "Opus fits negotiated packet");
+            var decoded = codec.Decode(opus);
+            Check(decoded.Length == pcm.Length && decoded.Any(b => b != 0), "PCM round trip");
+            Check(codec.Decode([]).Length == pcm.Length, "conceal single frame");
+        }
         var snapshot = new Snapshot("fixture-sync");
         foreach (var row in Fixture("protocol-scenario.json").AsArray())
         {
@@ -100,6 +126,7 @@ internal static class Program
         }
         if (window.Shell.FlowDirection == FlowDirection.RightToLeft)
             window.LanguageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(window.VoiceChoice.IsChecked == false, "microphone opt-in");
         Render("pair");
         window.LanguageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Render("pair-fa");
@@ -110,6 +137,8 @@ internal static class Program
         window.Records.SelectedIndex = 0;
         Check(window.Thread.Items.Count == 1 && !window.Send.IsEnabled, "offline messages");
         Render("messages");
+        window.Receive(JsonNode.Parse("""{"type":"audio_start","id":"other","audio_session":1,"key":"invalid"}""")!.AsObject()).GetAwaiter().GetResult();
+        Check(window.VoiceChoice.IsChecked == false && window.Live.Visibility != Visibility.Visible, "ignore unsolicited audio");
         void Receive(string json) => window.Receive(JsonNode.Parse(json)!.AsObject()).GetAwaiter().GetResult();
         Receive("""{"type":"ready"}""");
         Receive("""{"type":"capabilities","control":true,"send_sms":true,"texts":true,"contacts":true,"dial":true,"decline_ringing":true}""");

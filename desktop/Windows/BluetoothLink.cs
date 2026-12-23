@@ -25,7 +25,46 @@ internal sealed class BluetoothLink : IDisposable
     readonly CancellationToken token;
     BluetoothLEDevice? device;
     GattDeviceService? service;
-    GattCharacteristic? rx, tx;
+    GattCharacteristic? rx, tx, audioIn, audioOut;
+    public int AudioLimit { get; private set; }
+    public bool CanStream => AudioLimit >= 20;
+    public volatile VoiceSession? Voice;
+    public bool EnableVoice { get; init; }
+
+    void AudioChanged(GattCharacteristic _, GattValueChangedEventArgs e)
+    {
+        try { Voice?.Receive(e.CharacteristicValue.ToArray()); }
+        catch (Exception) { if (!closed) Cancel(); }
+    }
+
+    async Task SubscribeVoice(IReadOnlyList<GattCharacteristic> list)
+    {
+        if (!EnableVoice) return;
+        audioIn = list.FirstOrDefault(c => c.Uuid == Id(3) &&
+            c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.WriteWithoutResponse));
+        audioOut = list.FirstOrDefault(c => c.Uuid == Id(4) &&
+            c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Notify));
+        int limit = Math.Min(512, service!.Session.MaxPduSize - 3) - AudioPackets.Overhead;
+        if (audioIn == null || audioOut == null || limit < 20) return;
+        try
+        {
+            audioOut.ValueChanged += AudioChanged;
+            if (await audioOut.WriteClientCharacteristicConfigurationDescriptorAsync(
+                GattClientCharacteristicConfigurationDescriptorValue.Notify).AsTask(token) == GattCommunicationStatus.Success)
+                AudioLimit = limit;
+        }
+        catch (Exception) when (!token.IsCancellationRequested) { AudioLimit = 0; }
+    }
+
+    public async Task WriteAudio(byte[] packet, CancellationToken call)
+    {
+        if (!CanStream || packet.Length > AudioLimit + AudioPackets.Overhead) throw new InvalidDataException();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(call, token);
+        limit.CancelAfter(TimeSpan.FromMilliseconds(800));
+        var result = await audioIn!.WriteValueAsync(packet.AsBuffer(), GattWriteOption.WriteWithoutResponse)
+            .AsTask(limit.Token).ConfigureAwait(false);
+        if (result != GattCommunicationStatus.Success) throw new IOException();
+    }
     Wire? wire;
     bool closed;
 
@@ -80,6 +119,7 @@ internal sealed class BluetoothLink : IDisposable
         rx = chars.Characteristics.Single(c => c.Uuid == Id(1));
         tx = chars.Characteristics.Single(c => c.Uuid == Id(2));
         device.ConnectionStatusChanged += StateChanged;
+        await SubscribeVoice(chars.Characteristics);
         tx.ValueChanged += Changed;
         if (await tx.WriteClientCharacteristicConfigurationDescriptorAsync(
             GattClientCharacteristicConfigurationDescriptorValue.Indicate).AsTask(token) != GattCommunicationStatus.Success)
@@ -105,7 +145,8 @@ internal sealed class BluetoothLink : IDisposable
                     persist([proof.Used, proof.Next]);
                     await Send(new { type = "ready", rekey = "1", unpair = "1", ping_reply = "1",
                         sms_tombstones = "1", call_progress = "1", call_controls = "1",
-                        call_ownership = "1", device_name = "EZcall Windows" });
+                        call_ownership = "1", audio_route_v2 = CanStream ? "1" : "0",
+                        audio_pairs = CanStream ? "1" : "0", device_name = "EZcall Windows" });
                     continue;
                 }
                 var item = JsonNode.Parse(wire.Open(frame))?.AsObject() ?? throw new InvalidDataException();
@@ -154,6 +195,7 @@ internal sealed class BluetoothLink : IDisposable
         if (closed) return;
         Cancel();
         closed = true;
+        if (audioOut != null) audioOut.ValueChanged -= AudioChanged;
         if (tx != null) tx.ValueChanged -= Changed;
         if (device != null) device.ConnectionStatusChanged -= StateChanged;
         service?.Dispose();

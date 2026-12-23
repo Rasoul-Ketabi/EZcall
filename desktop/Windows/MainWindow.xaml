@@ -136,6 +136,10 @@
                                 <Button Name="Forget" Foreground="#AB2835" Background="#FCECEF" Click="ForgetClicked"/>
                             </WrapPanel>
                             <Separator Background="#DFE6EF" Margin="0,18,0,12"/>
+                            <CheckBox Name="VoiceChoice" Margin="0,0,0,10" VerticalContentAlignment="Center"
+                                      Checked="VoiceChoiceChanged" Unchecked="VoiceChoiceChanged">
+                                <TextBlock Name="VoiceLabel" TextWrapping="Wrap" FontWeight="SemiBold" Margin="5,0"/>
+                            </CheckBox>
                             <TextBlock Name="Privacy" Style="{StaticResource hint}"/>
                         </StackPanel>
                     </ScrollViewer>

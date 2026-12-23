@@ -107,12 +107,15 @@ public partial class MainWindow : Window
         ScanHint.Text = T("Nearby Senders will appear here.","فرستنده‌های نزدیک اینجا نمایش داده می‌شوند.");
         OpenQr.Content = T("Open a QR image…","انتخاب تصویر کد QR…");
         KeyLabel.Text = T("Or paste the pairing key","یا کلید اتصال را جای‌گذاری کنید");
-        Privacy.Text = T("Your pairing and synced data are protected by your Windows account. Call audio stays on the phone.",
-            "کلید اتصال و داده‌های همگام‌شده با حساب ویندوز شما محافظت می‌شوند. صدای تماس روی گوشی می‌ماند.");
+        VoiceLabel.Text = T("Use PC speakers and microphone for calls (preview)",
+            "استفاده از بلندگو و میکروفون رایانه برای تماس (آزمایشی)");
+        Label(VoiceChoice, VoiceLabel.Text);
+        Privacy.Text = T("Choose audio before connecting. Pairing and synced data are protected by your Windows account.",
+            "قبل از اتصال مسیر صدا را انتخاب کنید. کلید و داده‌ها با حساب ویندوز شما محافظت می‌شوند.");
         RefreshLabels();
         RecipientLabel.Text = T("Phone number","شماره تلفن");
         Dial.Content = T("Call","تماس");
-        AudioInfo.Text = T("Calls use the phone’s speaker and microphone.","تماس از بلندگو و میکروفون گوشی استفاده می‌کند.");
+        UpdateAudioLabel();
         Send.Content = T("Send SMS","ارسال پیامک");
         Delete.Content = T("Delete","حذف");
         Label(Number, RecipientLabel.Text); Label(Secret, KeyLabel.Text);
@@ -175,6 +178,8 @@ public partial class MainWindow : Window
         EmptyDevices.Visibility = ShowIf(Devices.Items.Count == 0);
         Devices.IsEnabled = !busy;
         NewKey.IsEnabled = !busy;
+        VoiceChoice.IsEnabled = !busy;
+        UpdateAudioLabel();
         Sync.Content = stage != null ? T("Syncing…","در حال همگام‌سازی…") : T("Sync","همگام‌سازی");
         Sync.IsEnabled = ready && stage == null && CanSync;
         var valid = Json.Number(Number.Text).Length > 0;
@@ -245,6 +250,7 @@ public partial class MainWindow : Window
 
     void Disconnect()
     {
+        StopVoice(); voiceRequest = null;
         connecting?.Cancel();
         discovering?.Cancel();
         link?.Cancel();
@@ -267,7 +273,7 @@ public partial class MainWindow : Window
                     retry = true; Controls();
                     await Task.Delay(TimeSpan.FromSeconds(1 << (n - 1)), attempts.Token);
                 }
-                using var channel = new BluetoothLink();
+                using var channel = new BluetoothLink { EnableVoice = VoiceChoice.IsChecked == true };
                 link = channel;
                 Controls();
                 try
@@ -292,6 +298,7 @@ public partial class MainWindow : Window
                 }
                 finally
                 {
+                    StopVoice(); voiceRequest = null; lastSession = 0;
                     ready = false; link = null; stage = null; again = false; battery = "";
                     if (pending.Count > 0) Say(T("No confirmation. Check the phone before trying again.", "تأیید نرسید. ابتدا گوشی را بررسی کنید."));
                     calls.Clear(); caps = new(); pending.Clear(); UpdateRoutes(null); DrawCalls(); Controls();
@@ -320,6 +327,7 @@ public partial class MainWindow : Window
 
     void Clear()
     {
+        StopVoice(); voiceRequest = null; VoiceChoice.IsChecked = false;
         vault.Clear();
         if (phone != null) foreach (var key in phone.Keys) CryptographicOperations.ZeroMemory(key);
         phone = null; broken = false; ready = false; caps = new(); stage = null;
