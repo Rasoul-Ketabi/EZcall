@@ -201,6 +201,8 @@ struct EzcallApp: App {
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
+            await relay.waitUntilVaultReady()
+            guard !Task.isCancelled else { return }
             if relay.isPaired { await SenderTunnel.shared.refresh(relay: relay) }
             await IOSUpdatePolicy.refreshMinimumSupportedBuild()
         }
@@ -232,6 +234,15 @@ struct EzcallApp: App {
                     do { try await Task.sleep(for: .seconds(300)) } catch { return }
                     relay.checkForUpdates()
                 }
+            }
+            .onChange(of: relay.vaultLoading) { loading in
+                guard !loading else { return }
+                openSMSNotificationIfReady()
+                openSiriDestinationIfReady()
+                openWidgetActionIfReady()
+                openDefaultMessageIfReady()
+                dialRecentIfReady()
+                openPhoneToolIfReady()
             }
             .onChange(of: relay.canDial) { _ in dialRecentIfReady() }
             .onChange(of: relay.awaitingSIMStatus) { _ in dialRecentIfReady() }
@@ -342,6 +353,7 @@ struct EzcallApp: App {
     }
 
     private func openSMSNotificationIfReady() {
+        guard !relay.vaultLoading else { return }
         // The App's scenePhase can be stale here, so ask UIKit whether a scene is in front.
         let active = UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
         guard !updateRequired, active, relay.isPaired, setupComplete,
@@ -369,6 +381,7 @@ struct EzcallApp: App {
     }
 
     private func openSiriDestinationIfReady() {
+        guard !relay.vaultLoading else { return }
         guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
               UIApplication.shared.isProtectedDataAvailable,
               let destination = relay.siriDestination else { return }
@@ -403,6 +416,7 @@ struct EzcallApp: App {
     }
 
     private func openWidgetActionIfReady() {
+        guard !relay.vaultLoading else { return }
         guard !updateRequired, scenePhase == .active, relay.isPaired, setupComplete,
               UIApplication.shared.isProtectedDataAvailable else { return }
         let intent = relay.widgetHistoryIntent
@@ -473,6 +487,7 @@ struct EzcallApp: App {
     }
 
     private func openDefaultMessageIfReady() {
+        guard !relay.vaultLoading else { return }
         guard !updateRequired, scenePhase == .active, UIApplication.shared.isProtectedDataAvailable,
               !composingMessage, let recipient = pendingDefaultMessage else { return }
         if settings {
@@ -515,7 +530,9 @@ struct EzcallApp: App {
 
     @ViewBuilder
     private func appContent(sceneID: String?) -> some View {
-        if relay.isPaired ? setupComplete : relay.hasLocalInbox {
+        if relay.vaultLoading {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).accessibilityLabel("Inbox")
+        } else if relay.isPaired ? setupComplete : relay.hasLocalInbox {
             VStack(spacing: 0) {
                 if relay.liveStatusActive {
                     Button(action: openSettings) {
@@ -614,6 +631,10 @@ struct EzcallApp: App {
             return
         }
         relay.start()
+        if relay.vaultLoading {
+            pendingRedial = PendingRedial(number: number, deadline: ContinuousClock.now + .seconds(12))
+            return
+        }
         guard relay.isPaired else {
             showRedialFailure("Link your Android to ezcall, then try again.")
             return
@@ -630,6 +651,7 @@ struct EzcallApp: App {
                               fallbackNumber: redial.fromDefaultCalling ? redial.number : nil)
             return
         }
+        if relay.vaultLoading { return }
         if redial.fromDefaultCalling {
             guard scenePhase == .active, UIApplication.shared.isProtectedDataAvailable else { return }
             guard relay.isPaired, setupComplete else {
@@ -853,6 +875,7 @@ struct EzcallApp: App {
     }
 
     private func openPhoneToolIfReady() {
+        guard !relay.vaultLoading else { return }
         guard relay.isPaired, setupComplete, let destination = relay.phoneToolDestination else { return }
         relay.phoneToolDestination = nil
         phoneToolDestination = destination
@@ -1039,6 +1062,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
            let call = request.content.userInfo["callID"] as? String,
            let body = (response as? UNTextInputNotificationResponse)?.userText {
             Task { @MainActor in
+                await RelayController.shared.waitUntilVaultReady()
                 RelayController.shared.declineWithSMS(call, body: body)
                 completionHandler()
             }
@@ -1052,6 +1076,7 @@ private final class EzcallDelegate: NSObject, UIApplicationDelegate, UNUserNotif
         let action = response.actionIdentifier
         let reply = (response as? UNTextInputNotificationResponse)?.userText
         Task { @MainActor in
+            await RelayController.shared.waitUntilVaultReady()
             RelayController.shared.performSMSNotification(action, identifier: identifier, reply: reply)
             completionHandler()
         }
@@ -1367,6 +1392,15 @@ private struct RecentsView: View {
         .navigationTitle(LocalizedStringKey(showsMissedCalls ? "Missed Calls" : "Calls"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink {
+                    RecordingsView(relay: relay)
+                } label: {
+                    Image(systemName: "waveform")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Call Recordings")
+            }
             ToolbarItem(placement: .principal) {
                 Picker("Calls", selection: $showsMissedCalls) {
                     Text("All Calls").tag(false)
@@ -1822,8 +1856,9 @@ private struct KeypadView: View {
             contactRevision += 1
         }
         .task(id: scenePhase == .active ? contactRevision : -1) {
-            if scenePhase == .active { await loadPhoneContacts() }
-            else { phoneContacts = [] }
+            if scenePhase == .active {
+                await loadPhoneContacts()
+            } else { phoneContacts = [] }
         }
         .sheet(isPresented: $showingMatches) {
             NavigationStack {
@@ -1966,6 +2001,17 @@ private struct KeypadView: View {
                 }
                 .accessibilityLabel(number.isEmpty ? ezText("No number entered") : number)
                 .accessibilityIdentifier("keypad.number")
+
+            if !isCarrierMode {
+                PasteButton(payloadType: String.self) { strings in
+                    guard strings.count == 1, let value = strings.first else { return }
+                    applyPasted(value)
+                }
+                .labelStyle(.titleAndIcon)
+                .buttonBorderShape(.capsule)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("keypad.paste")
+            }
 
             if let first = candidates.first {
                 VStack(alignment: .leading, spacing: 0) {
@@ -2170,6 +2216,14 @@ private struct KeypadView: View {
         }
         lastDialed = number
         relay.dial(number, sim: alwaysAskSIM ? nil : sim, sceneID: sceneID)
+    }
+
+    private func applyPasted(_ value: String) {
+        guard !isCarrierMode, let normalized = DialLink.pastedNumber(from: value) else { return }
+        carrierProblem = nil
+        if relay.carrierSession == nil && !relay.carrierPending { showsCarrierResult = false }
+        number = normalized
+        keypadHaptics.selectionChanged()
     }
 
     private func appendDigit(_ digit: String) {
@@ -2903,6 +2957,15 @@ private struct RelaySettings: View {
                 Toggle("Always Ask for SIM", isOn: $alwaysAskSIM)
             } footer: {
                 Text("Choose a SIM for each call when more than one line can place calls.")
+            }
+            Section {
+                NavigationLink {
+                    RecordingsView(relay: relay)
+                } label: {
+                    Label("Call Recordings", systemImage: "waveform")
+                }
+            } footer: {
+                Text("Recordings stay on the Sending phone until downloaded over the same Wi-Fi.")
             }
         }
         .navigationTitle("Calls")

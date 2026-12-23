@@ -85,7 +85,7 @@ struct CallBackMissedCallIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let relay = RelayController.shared
-        relay.start()
+        await relay.waitUntilVaultReady()
         guard let call = relay.data.missedCalls.first else {
             return .result(dialog: "EasyCall hasn’t recorded any missed calls yet.")
         }
@@ -121,7 +121,7 @@ struct CheckAndroidConnectionIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let relay = RelayController.shared
-        relay.start()
+        await relay.waitUntilVaultReady()
         relay.testConnection()
         while relay.testing {
             try await Task.sleep(for: .milliseconds(200))
@@ -160,7 +160,7 @@ struct SiriContactQuery: EntityStringQuery {
     private func contacts() async -> [SiriContact] {
         guard UIApplication.shared.isProtectedDataAvailable else { return [] }
         let relay = RelayController.shared
-        relay.start()
+        await relay.waitUntilVaultReady()
         guard relay.isPaired else { return [] }
         let local = await fetchPhoneContacts()
         guard relay.isPaired, UIApplication.shared.isProtectedDataAvailable else { return [] }
@@ -407,7 +407,7 @@ private func connectedSiriRelay() async throws -> RelayController {
         throw SiriRelayError(localizedStringResource: "Update EasyCall in the App Store to continue.")
     }
     let relay = RelayController.shared
-    relay.start()
+    await relay.waitUntilVaultReady()
     guard relay.isPaired else {
         throw SiriRelayError(localizedStringResource: "Link your Android to EasyCall first.")
     }

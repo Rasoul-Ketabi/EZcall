@@ -1,6 +1,9 @@
 package app.ezcall.receiver
 
 import app.ezcall.android.CALL_HISTORY_LIMIT
+import app.ezcall.android.PairKey
+import app.ezcall.android.RecordingStore
+import app.ezcall.android.RecordingVault
 import app.ezcall.android.SmsCursor
 import android.content.Context
 import android.system.Os
@@ -20,7 +23,9 @@ internal data class ReceivedCall(val id: String, val address: String, val date: 
 internal enum class CallKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED }
 internal data class ReceivedSms(val id: String, val address: String, val body: String, val date: Long, val direction: String,
                                  val row: Long? = null, val read: Boolean? = null, val confirmedRequest: String? = null,
-                                 val delivered: Boolean? = null) {
+                                 val delivered: Boolean? = null,
+                                 val guardDecision: String? = null, val guardCategory: String? = null,
+                                 val guardScore: Int? = null, val guardReasons: String? = null) {
     fun matchesSentCopy(copy: ReceivedSms, country: String): Boolean =
         direction == "out" && copy.direction == "out" && body == copy.body &&
             conversationKey(address, country) == conversationKey(copy.address, country) &&
@@ -120,7 +125,11 @@ internal fun mergeSms(latest: Collection<ReceivedSms>, earlier: Collection<Recei
             val chosen = if (first.row == null && sms.row != null) sms else first
             byID[sms.id] = chosen.copy(read = chosen.read ?: first.read ?: sms.read,
                 delivered = first.delivered ?: sms.delivered,
-                confirmedRequest = first.confirmedRequest ?: sms.confirmedRequest)
+                confirmedRequest = first.confirmedRequest ?: sms.confirmedRequest,
+                guardDecision = chosen.guardDecision ?: first.guardDecision ?: sms.guardDecision,
+                guardCategory = chosen.guardCategory ?: first.guardCategory ?: sms.guardCategory,
+                guardScore = chosen.guardScore ?: first.guardScore ?: sms.guardScore,
+                guardReasons = chosen.guardReasons ?: first.guardReasons ?: sms.guardReasons)
         }
     }
     val messages = byID.values.sortedByDescending { it.date }
@@ -252,7 +261,8 @@ internal data class ReceiverData(
         val removed = messages.filter(local::isDeleted).mapTo(mutableSetOf()) { it.id }
         if (removed.isEmpty() && local == smsLocal) return this
         return copy(messages = messages.filterNot(local::isDeleted), smsLocal = local.copy(
-            read = local.read - removed, pending = local.pending - removed, starred = local.starred - removed))
+            read = local.read - removed, pending = local.pending - removed, starred = local.starred - removed,
+            guardAllowed = local.guardAllowed - removed))
     }
 
     fun mergeSmsPage(messages: Collection<ReceivedSms>, cursor: SmsCursor?): ReceiverData {
@@ -265,7 +275,11 @@ internal data class ReceiverData(
                 old.body != sms.body || old.direction != sms.direction) sms
             else {
                 replaced[old.id] = sms
-                sms.copy(confirmedRequest = sms.confirmedRequest ?: old.confirmedRequest, read = sms.read ?: old.read)
+                sms.copy(confirmedRequest = sms.confirmedRequest ?: old.confirmedRequest, read = sms.read ?: old.read,
+                    guardDecision = sms.guardDecision ?: old.guardDecision,
+                    guardCategory = sms.guardCategory ?: old.guardCategory,
+                    guardScore = sms.guardScore ?: old.guardScore,
+                    guardReasons = sms.guardReasons ?: old.guardReasons)
             }
         }
         val merged = mergeSms(updated, this.messages.filterNot { it.id in replaced || smsLocal.isDeleted(it) }, keepHistory = true)
@@ -273,14 +287,21 @@ internal data class ReceiverData(
         for ((old, replacement) in replaced) {
             val id = replacement.id
             val read = local.read[old]?.takeIf { id !in local.read }?.let { mapOf(id to it) }.orEmpty()
+            val allowed = if (old in local.guardAllowed) local.guardAllowed - old + id else local.guardAllowed
             local = local.copy(read = (local.read - old) + read,
                 pending = if (old in local.pending) local.pending - old + id else local.pending,
-                starred = if (old in local.starred) local.starred - old + id else local.starred)
+                starred = if (old in local.starred) local.starred - old + id else local.starred,
+                guardAllowed = allowed)
         }
         val keepAll = cursor != null || smsWorkflow
         val provisional = merged.asReversed().filter { it.direction == "out" && it.id.startsWith("sent:") }
-        if (provisional.isEmpty()) return copy(messages = if (keepAll) merged else merged.take(100),
-            smsCursor = cursor, smsLocal = local)
+        if (provisional.isEmpty()) {
+            val retained = if (keepAll) merged else merged.take(100)
+            val allowed = if (keepAll) local.guardAllowed
+            else pruneGuardAllowed(local.guardAllowed, retained, local)
+            return copy(messages = retained, smsCursor = cursor,
+                smsLocal = if (allowed == local.guardAllowed) local else local.copy(guardAllowed = allowed))
+        }
 
         val copiesByID = mutableMapOf<String, String>()
         val matchedRequests = mutableMapOf<String, String>()
@@ -299,9 +320,47 @@ internal data class ReceiverData(
         val reconciled = merged.filterNot { it.id in copiesByID }.map { sms ->
             matchedRequests[sms.id]?.let { sms.copy(confirmedRequest = it) } ?: sms
         }
+        val retained = if (keepAll) reconciled else reconciled.take(100)
         val starred = local.starred.mapTo(mutableSetOf()) { copiesByID[it] ?: it }
-        return copy(messages = if (keepAll) reconciled else reconciled.take(100), smsCursor = cursor,
-            smsLocal = local.copy(starred = starred))
+        val mappedAllowed = local.guardAllowed.mapTo(mutableSetOf()) { copiesByID[it] ?: it }
+        val allowed = if (keepAll) mappedAllowed else pruneGuardAllowed(mappedAllowed, retained, local)
+        return copy(messages = retained, smsCursor = cursor,
+            smsLocal = local.copy(starred = starred, guardAllowed = allowed))
+    }
+
+    /**
+     * Drops IDs that are no longer present after an unpaged merge trims to the newest 100 messages,
+     * while carrying an allowed old ID over to a retained message that shares its deleted row alias.
+     */
+    private fun pruneGuardAllowed(
+        allowed: Set<String>,
+        retained: List<ReceivedSms>,
+        local: SmsLocal,
+    ): Set<String> {
+        if (allowed.isEmpty()) return allowed
+        val retainedIds = retained.mapTo(HashSet()) { it.id }
+        if (retainedIds.containsAll(allowed)) return allowed
+        val rowIds = HashMap<Long, String>()
+        for (sms in retained) {
+            val row = sms.row ?: continue
+            rowIds.putIfAbsent(row, sms.id)
+        }
+        val result = HashSet<String>(minOf(allowed.size, retainedIds.size))
+        for (id in allowed) {
+            if (id in retainedIds) {
+                result.add(id)
+                continue
+            }
+            val aliases = local.deletedRows[id] ?: continue
+            for (row in aliases) {
+                val mapped = rowIds[row]
+                if (mapped != null) {
+                    result.add(mapped)
+                    break
+                }
+            }
+        }
+        return result
     }
 
     private val contactsByNumber by lazy {
@@ -346,7 +405,12 @@ internal fun JSONObject.sms(): ReceivedSms? {
     val id = optString("id").takeIf { it.length in 1..128 } ?: return null
     val direction = optString("direction").takeIf { it == "in" || it == "out" } ?: return null
     return ReceivedSms(id, optString("address").take(128), optString("body").take(16_384), optLong("date"), direction,
-        optLong("row", -1).takeIf { it > 0 }, opt("read") as? Boolean, delivered = opt("delivered") as? Boolean)
+        optLong("row", -1).takeIf { it > 0 }, opt("read") as? Boolean,
+        delivered = opt("delivered") as? Boolean,
+        guardDecision = (opt("guardDecision") as? String)?.takeIf { it in setOf("HAM", "SPAM", "REVIEW") },
+        guardCategory = (opt("guardCategory") as? String)?.takeIf { it.length in 1..32 },
+        guardScore = (opt("guardScore") as? Number)?.toInt()?.takeIf { it in 0..100 },
+        guardReasons = (opt("guardReasons") as? String)?.take(256))
 }
 
 internal fun JSONObject.contact(): ReceivedContact? {
@@ -421,6 +485,7 @@ internal class ReceiverVault(private val context: Context) {
     private val file = AtomicFile(context.noBackupFilesDir.resolve("relay.json"))
     private val callJournal = AtomicFile(context.noBackupFilesDir.resolve("relay-live-calls.json"))
     private val requests = context.getSharedPreferences("receiver-requests", Context.MODE_PRIVATE)
+    private val atRest by lazy { ReceiverAtRest(context) }
 
     @Volatile private var unreadable = false
     @Volatile private var generation: String? = null
@@ -446,16 +511,24 @@ internal class ReceiverVault(private val context: Context) {
     private fun loadLocked(removeScratch: Boolean): ReceiverData = try {
         generation = null
         if (removeScratch) runCatching { removePreparedSyncs() }
-        val value = JSONObject(file.readFully().toString(Charsets.UTF_8))
+        val stored = file.readAtRest(atRest)
+        val value = JSONObject(stored.bytes.toString(Charsets.UTF_8))
         generation = value.opt("generation") as? String
+        val journalStored = runCatching { callJournal.readAtRest(atRest) }.getOrNull()
+        if (journalStored != null && !journalStored.sealed) {
+            runCatching {
+                callJournal.writeAtRest(atRest, journalStored.bytes)
+                callJournal.removeLegacyBackups()
+            }
+        }
         val journal = generation?.let { current ->
-            runCatching { JSONObject(callJournal.readFully().toString(Charsets.UTF_8)) }.getOrNull()
+            journalStored?.let { JSONObject(it.bytes.toString(Charsets.UTF_8)) }
                 ?.takeIf { it.optString("generation") == current }
         }
         val favorites = value.storedFavoriteContacts()
         val deviceStore = DeviceContactsStore(context)
         val deviceContacts = runCatching { deviceStore.migrateFavorites(favorites) }.getOrElse { deviceStore.loadOrEmpty() }
-        ReceiverData(
+        val data = ReceiverData(
             (journal?.optJSONArray("calls") ?: value.getJSONArray("calls")).read(100) { it.call(saved = true) },
             value.getJSONArray("messages").let { it.read(it.length()) { row ->
                 row.sms()?.copy(confirmedRequest = row.opt("confirmedRequest") as? String)
@@ -466,6 +539,11 @@ internal class ReceiverVault(private val context: Context) {
             favorites, value.optJSONArray("importedCalls")?.read(CALL_HISTORY_LIMIT) { it.call(saved = true) }.orEmpty(),
             value.optBoolean("smsImportComplete"), value.opt("callHistoryVersion") as? String
         ).withDeviceContacts(deviceContacts).withoutRevokedData(revokedData())
+        if (!stored.sealed) runCatching {
+            file.writeAtRest(atRest, stored.bytes)
+            file.removeLegacyBackups()
+        }
+        data
     } catch (_: java.io.FileNotFoundException) {
         // A missing file is a new installation. A present but inaccessible file must survive.
         unreadable = file.baseFile.exists()
@@ -508,7 +586,7 @@ internal class ReceiverVault(private val context: Context) {
 
     fun prepareSyncSave(data: ReceiverData, prepared: PreparedSync) {
         prepared.stream.use { stream ->
-            stream.write(encode(data, prepared.generation).toString().toByteArray(Charsets.UTF_8))
+            stream.write(atRest.encrypt(encode(data, prepared.generation).toString().toByteArray(Charsets.UTF_8)))
             stream.fd.sync()
         }
     }
@@ -560,6 +638,12 @@ internal class ReceiverVault(private val context: Context) {
                     .put("date", it.date).put("direction", it.direction).put("body", it.body)
                     .put("row", it.row).put("read", it.read).put("confirmedRequest", it.confirmedRequest)
                     .put("delivered", it.delivered)
+                    .apply {
+                        if (it.guardDecision != null) put("guardDecision", it.guardDecision)
+                        if (it.guardCategory != null) put("guardCategory", it.guardCategory)
+                        if (it.guardScore != null) put("guardScore", it.guardScore)
+                        if (it.guardReasons != null) put("guardReasons", it.guardReasons)
+                    }
             }))
             .put("contacts", JSONArray(data.contacts.map {
                 JSONObject().put("id", it.id).put("name", it.name).put("numbers", JSONArray(it.numbers))
@@ -574,14 +658,7 @@ internal class ReceiverVault(private val context: Context) {
     }
 
     private fun write(destination: AtomicFile, value: JSONObject) {
-        val stream = destination.startWrite()
-        try {
-            stream.write(value.toString().toByteArray())
-            destination.finishWrite(stream)
-        } catch (error: Exception) {
-            destination.failWrite(stream)
-            throw error
-        }
+        destination.writeAtRest(atRest, value.toString().toByteArray(Charsets.UTF_8))
     }
 
     fun pendingSms(): String? = requests.getString("pendingSms", null)?.takeIf {
@@ -599,10 +676,11 @@ internal class ReceiverVault(private val context: Context) {
     }
 
     fun clear(): Unit = synchronized(LOCK) {
-        val legacyFavorites = runCatching { JSONObject(file.readFully().toString(Charsets.UTF_8)).storedFavoriteContacts() }
-            .getOrDefault(emptySet())
+        val legacyFavorites = runCatching {
+            JSONObject(file.readAtRest(atRest).bytes.toString(Charsets.UTF_8)).storedFavoriteContacts()
+        }.getOrDefault(emptySet())
         if (legacyFavorites.any { it.startsWith(DEVICE_CONTACT_PREFIX) }) {
-            DeviceContactsStore(context).migrateFavorites(legacyFavorites)
+            runCatching { DeviceContactsStore(context).migrateFavorites(legacyFavorites) }
         }
         removePreparedSyncs()
         for (destination in listOf(callJournal, file)) {
@@ -625,6 +703,25 @@ internal class ReceiverVault(private val context: Context) {
 internal const val REVOKE_SMS = 1
 internal const val REVOKE_CONTACTS = 2
 internal const val REVOKE_CALL_HISTORY = 4
+
+/** Removes relayed data, imported device contacts and the at-rest key, continuing after a partial failure. */
+internal fun Context.clearStoredReceiverData(vault: ReceiverVault, key: PairKey) {
+    val failures = mutableListOf<Throwable>()
+    fun attempt(task: () -> Unit) {
+        try {
+            task()
+        } catch (error: Throwable) {
+            failures += error
+        }
+    }
+    attempt { vault.clear() }
+    attempt { key.forget() }
+    attempt { DeviceContactsStore(this).clear() }
+    attempt { RecordingStore.get(this).clearAll() }
+    attempt { RecordingVault.forget(this) }
+    attempt { ReceiverAtRest.forget(this) }
+    failures.firstOrNull()?.let { throw it }
+}
 
 internal fun senderBatteryTier(level: Int) = when {
     level <= 10 -> 2

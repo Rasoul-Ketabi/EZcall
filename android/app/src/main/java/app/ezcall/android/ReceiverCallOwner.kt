@@ -7,7 +7,7 @@ internal fun needsBluetoothForLink(enrolling: Boolean, credentials: List<Receive
 internal class ReceiverLink(val id: String, val supportsPingReply: Boolean = false, val supportsSmsTombstones: Boolean = false,
                             val supportsSmsLan: Boolean = false, val supportsCalibration: Boolean = false,
                             val supportsEndReceipt: Boolean = false, val diagnosticRole: String? = null,
-                            val persistentCall: Boolean = false) {
+                            val persistentCall: Boolean = false, val supportsLanHotspot: Boolean = false) {
     var supportsAudioRetry = false
     var supportsPezhvak = false
     // Repeated requests on this exact authenticated link must not restart audio again.

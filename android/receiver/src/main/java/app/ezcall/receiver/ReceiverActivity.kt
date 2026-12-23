@@ -1,5 +1,7 @@
 package app.ezcall.receiver
 
+import app.ezcall.android.ReceiverJoinPhase
+import app.ezcall.android.ReceiverHotspotSnapshot
 import app.ezcall.android.InternetRoutes
 import app.ezcall.android.RouteState
 import app.ezcall.android.internetOptions
@@ -383,8 +385,24 @@ open class ReceiverActivity : AppCompatActivity() {
         microphoneDenied = savedInstanceState?.getBoolean("microphoneDenied") == true
         if (ReceiverService.current == null) {
             state.paired = pairKey.exists()
-            state.data = if (state.paired) ReceiverVault(this).load() else
-                ReceiverData(deviceContacts = DeviceContactsStore(this).loadOrEmpty())
+            val previous = state.data
+            val paired = state.paired
+            val app = applicationContext
+            // Let the service own startup if it starts on resume. Offline readers never remove sync files.
+            window.decorView.postDelayed({
+                if (isDestroyed || isFinishing || ReceiverService.loadingOrRunning || state.data !== previous) return@postDelayed
+                offlineReader.execute {
+                    val data = if (paired) ReceiverVault(app).load(removeScratch = false)
+                        else ReceiverData(deviceContacts = DeviceContactsStore(app).loadOrEmpty())
+                    runOnUiThread {
+                        if (!isDestroyed && !isFinishing && !ReceiverService.loadingOrRunning &&
+                            state.data === previous && state.paired == paired && pairKey.exists() == paired) {
+                            state.data = data
+                            state.changed()
+                        }
+                    }
+                }
+            }, 200)
         }
 
         dashboardScreen = column()
@@ -455,10 +473,11 @@ open class ReceiverActivity : AppCompatActivity() {
             return
         }
         if (!state.paired) return
-        val number = intent.getStringExtra(DIAL_NUMBER)?.let(::receiverDialNumber) ?: return
+        val pending = dialRequests.take(intent.getStringExtra(DIAL_REQUEST)) ?: return
+        val number = receiverDialNumber(pending.first) ?: return
         closeDial()
         showSettings(false)
-        dial(number, intent.getStringExtra(DIAL_CONTACT)?.take(256))
+        dial(number, pending.second)
     }
 
     private fun applyScreenInsets(root: View) {
@@ -823,6 +842,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     markSmsLocal(data.messages.filter { data.smsLocal.unread(it) &&
                         conversationKey(it.address, data.country) !in data.smsLocal.blocked }.mapTo(mutableSetOf()) { it.id }, true)
                 }
+                action(if (state.data.smsLocal.quarantineSpam) R.string.sms_guard_off else R.string.sms_guard_on,
+                    enabled = state.paired) {
+                    changeSmsLocal { it.copy(quarantineSpam = !it.quarantineSpam) }
+                    render()
+                }
                 action(R.string.sms_archived) { setSmsFilter("archived") }
                 action(R.string.sms_blocked) { setSmsFilter("blocked") }
             }
@@ -867,6 +891,7 @@ open class ReceiverActivity : AppCompatActivity() {
         messageScope.text = when (smsFilter) {
             "blocked" -> getString(R.string.sms_blocked)
             "archived" -> getString(R.string.sms_archived)
+            "spam" -> getString(R.string.sms_quarantine)
             else -> smsFilter.removePrefix("folder:")
         }
     }
@@ -890,6 +915,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ReceiverService.current?.refreshLocalHotspotPermissions()
         if (this is IncomingCallActivity) {
             render()
             return
@@ -906,6 +932,7 @@ open class ReceiverActivity : AppCompatActivity() {
             recheckDoctor = false
             runPezhvak()
         }
+        ensureLocalHotspotPrompt()
         backgroundSetting?.let { row ->
             val status = runCatching {
                 when {
@@ -1083,6 +1110,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         renderConnection()
         renderCall()
+        ensureLocalHotspotPrompt()
         dialUpdate?.invoke()
 
         if (selectingSms && selectedSmsThreads.isNotEmpty()) {
@@ -1291,6 +1319,10 @@ open class ReceiverActivity : AppCompatActivity() {
         recovery == R.string.r_reconnect_now -> statusOverride ?: state.detail.takeIf { it.isNotBlank() }?.let(::receiverNotice)
             ?: getString(R.string.r_reconnect_detail)
         state.syncing && connected -> getString(R.string.r_link_while_syncing)
+        connected && state.inCall?.state in setOf("ringing", "active") &&
+            state.localHotspot.phase == ReceiverJoinPhase.CONNECTING -> getString(R.string.r_local_hotspot_status_connecting)
+        connected && state.inCall?.state in setOf("ringing", "active") &&
+            state.localHotspot.phase == ReceiverJoinPhase.BACKOFF -> getString(R.string.r_local_hotspot_status_retrying)
         connected && (state.detail.isBlank() || state.detail == "Connected over Bluetooth.") -> getString(R.string.r_active_bt)
         state.detail.isNotBlank() -> receiverNotice(state.detail)
         else -> getString(R.string.r_searching)
@@ -1568,6 +1600,14 @@ open class ReceiverActivity : AppCompatActivity() {
                     setCompoundDrawablesRelative(icon, null, null, null)
                     compoundDrawablePadding = dp(8)
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            } else if (call.state == "active" && call.acceptsAudio()) {
+                val local = localHotspotStatusText(state.localHotspot)
+                if (state.localHotspot.phase == ReceiverJoinPhase.CONNECTING ||
+                    state.localHotspot.phase == ReceiverJoinPhase.BACKOFF) {
+                    addView(label(local, R.style.TextAppearance_ezcall_BodyMedium, ink).apply {
+                        gravity = Gravity.CENTER
+                    }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+                }
             }
             val notice = when {
                 detail.isNotBlank() -> detail
@@ -1717,7 +1757,7 @@ open class ReceiverActivity : AppCompatActivity() {
         }
         val choices = mutableListOf("" to getString(R.string.sms_inbox), "unread" to getString(R.string.sms_unread),
             "starred" to getString(R.string.sms_starred), "archived" to getString(R.string.sms_archived),
-            "blocked" to getString(R.string.sms_blocked))
+            "blocked" to getString(R.string.sms_blocked), "spam" to getString(R.string.sms_quarantine))
         choices += local.folders.values.distinct().sorted().map { ("folder:" + it) to it }
         choices += "#select" to getString(R.string.sms_select_conversations)
         if (state.canScheduleSms || state.schedules != null) choices += "#scheduled" to getString(R.string.sms_scheduled)
@@ -1876,11 +1916,19 @@ open class ReceiverActivity : AppCompatActivity() {
         val data = state.data
         val local = data.smsLocal
         val threads = inboxThreads.group(data.messages, state.attempts, data.country)
+        val spamFilter = smsFilter == "spam"
         return threads.entries.sortedByDescending { it.key in local.pinned }.mapNotNull { (key, messages) ->
-            val unread = messages.any(local::unread)
+            val visible = when {
+                spamFilter -> messages.filter(local::isGuardSpam)
+                smsFilter == "blocked" -> messages
+                else -> messages.filterNot(local::quarantined)
+            }
+            if (visible.isEmpty()) return@mapNotNull null
+            val unread = visible.any(local::unread)
             val allowed = when {
                 smsFilter == "blocked" -> key in local.blocked
-                key in local.blocked -> false
+                key in local.blocked && !spamFilter -> false
+                spamFilter -> true
                 smsFilter == "archived" -> key in local.archived
                 smsFilter == "starred" -> true
                 key in local.archived -> smsQuery.isNotEmpty() && smsFilter.isEmpty()
@@ -1889,7 +1937,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 else -> local.folders[key] == smsFilter.removePrefix("folder:")
             }
             if (!allowed) return@mapNotNull null
-            val candidates = if (smsFilter == "starred") messages.filter { it.id in local.starred } else messages
+            val candidates = if (smsFilter == "starred") visible.filter { it.id in local.starred } else visible
             val newest = candidates.firstOrNull() ?: return@mapNotNull null
             val title = data.name(newest.address, getString(R.string.r_unknown))
             val sms = if (smsQuery.isEmpty()) newest else matchingSms(candidates, title, smsQuery) ?: return@mapNotNull null
@@ -1899,6 +1947,7 @@ open class ReceiverActivity : AppCompatActivity() {
                 if (sms.direction == "out") getString(R.string.r_you_message, preview) else preview,
                 date(sms.date), R.drawable.ic_sms, avatar = title.takeUnless { it == sms.address }.orEmpty(),
                 unread = unread, pinned = key in local.pinned, selected = selected,
+                badge = sms.guardBadgeText(local) { getString(it) },
                 longPress = {
                     if (!selectingSms) { selectingSms = true; render() }
                     toggleSmsSelection(key)
@@ -2072,8 +2121,11 @@ open class ReceiverActivity : AppCompatActivity() {
                     opensPage = true, click = ::openAutofillSettings).apply {
                     updateDetail(getString(R.string.r_sms_autofill_detail))
                 })
-            }, fullWidth(top = 8, bottom = 20))
-            addView(pairedSettings, fullWidth(bottom = 20))
+                addView(SettingRow(R.drawable.ic_recordings, getString(R.string.r_recordings), opensPage = true) {
+                    startActivity(Intent(this@ReceiverActivity, ReceiverRecordingsActivity::class.java))
+                }.apply { updateDetail(getString(R.string.r_recordings_detail)) })
+            }, fullWidth(top = 6, bottom = 18))
+            addView(pairedSettings, fullWidth(bottom = 18))
             addView(settingsHeading(R.string.ez_section_advanced), fullWidth())
             addView(settingsGroup {
                 addView(SettingRow(R.drawable.ic_language, getString(R.string.ez_language), opensPage = true) {
@@ -2613,8 +2665,17 @@ open class ReceiverActivity : AppCompatActivity() {
             .setMessage(R.string.r_remove_details)
             .setNegativeButton(R.string.ez_cancel, null).setDestructiveButton(R.string.ez_forget) { _, _ ->
                 val running = ReceiverService.current
-                if (running != null) running.forget()
-                else runCatching { ReceiverVault(this).clear(); pairKey.forget() }.onSuccess {
+                if (running != null) {
+                    running.forget { ok ->
+                        if (isDestroyed) return@forget
+                        if (ok) {
+                            statusOverride = null
+                            showSettings(false)
+                        } else render()
+                    }
+                } else runCatching {
+                    clearStoredReceiverData(ReceiverVault(this), pairKey)
+                }.onSuccess {
                     ReceiverVpn.stop(this)
                     CallReminder.clear(this)
                     RelayConnectionService.unregister(this)
@@ -2622,7 +2683,9 @@ open class ReceiverActivity : AppCompatActivity() {
                     state.paired = false
                     ConnectionCheck.reset(this)
                     getSharedPreferences("paired_diagnostics", MODE_PRIVATE).edit().clear().apply()
-                    state.data = ReceiverData(deviceContacts = state.data.deviceContacts)
+                    getSharedPreferences("receiver_call_audio_report", MODE_PRIVATE).edit().clear().apply()
+                    RecentOtpIndex.clear()
+                    state.data = ReceiverData()
                     state.detail = getString(R.string.r_pair_removed)
                 }.onFailure {
                     ModalSheetBuilder(this).setMessage(R.string.r_remove_failed)
@@ -3225,6 +3288,45 @@ open class ReceiverActivity : AppCompatActivity() {
         }
     }
 
+    private fun localHotspotStatusText(snapshot: ReceiverHotspotSnapshot): String = when (snapshot.phase) {
+        ReceiverJoinPhase.IDLE -> getString(R.string.r_local_hotspot_status_idle)
+        ReceiverJoinPhase.WAITING_OFFER, ReceiverJoinPhase.WAITING_NEED -> getString(
+            if (snapshot.hasOffer) R.string.r_local_hotspot_status_waiting else R.string.r_local_hotspot_status_waiting_need)
+        ReceiverJoinPhase.WAITING_PERMISSION -> getString(R.string.r_local_hotspot_status_permission)
+        ReceiverJoinPhase.WAITING_LOCATION -> getString(R.string.r_local_hotspot_status_location)
+        ReceiverJoinPhase.WAITING_WIFI -> getString(R.string.r_local_hotspot_status_wifi_off)
+        ReceiverJoinPhase.CONNECTING -> getString(R.string.r_local_hotspot_status_connecting)
+        ReceiverJoinPhase.CONNECTED -> getString(R.string.r_local_hotspot_status_connected)
+        ReceiverJoinPhase.BACKOFF -> getString(R.string.r_local_hotspot_status_retrying)
+        ReceiverJoinPhase.UNSUPPORTED -> getString(R.string.r_local_hotspot_status_unsupported)
+        ReceiverJoinPhase.UNAVAILABLE -> getString(R.string.r_local_hotspot_status_unavailable)
+    }
+
+    private fun ensureLocalHotspotPrompt() {
+        if (!state.paired || isFinishing || isDestroyed) return
+        if (ReceiverHotspotPermissions.granted(this)) return
+        val snapshot = state.localHotspot
+        if (!snapshot.hasOffer && snapshot.phase != ReceiverJoinPhase.WAITING_PERMISSION) return
+        val preferences = getSharedPreferences("receiver_local_hotspot", MODE_PRIVATE)
+        if (preferences.getBoolean("asked", false)) return
+        preferences.edit().putBoolean("asked", true).apply()
+        ModalSheetBuilder(this).setTitle(R.string.r_local_hotspot_permission_title)
+            .setMessage(R.string.r_local_hotspot_permission_message)
+            .setNegativeButton(R.string.r_local_hotspot_not_now, null)
+            .setPositiveButton(R.string.r_local_hotspot_allow) { _, _ ->
+                requestPermissions(ReceiverHotspotPermissions.required(), LOCAL_HOTSPOT)
+            }.show()
+    }
+
+    private fun requestLocalHotspot() {
+        if (ReceiverHotspotPermissions.granted(this)) {
+            ReceiverService.current?.refreshLocalHotspotPermissions()
+            ReceiverService.current?.retryLocalHotspot()
+        } else {
+            requestPermissions(ReceiverHotspotPermissions.required(), LOCAL_HOTSPOT)
+        }
+    }
+
     private fun requestNearby() {
         requestPermissions(ReceiverBluetooth.permissions(), NEARBY)
     }
@@ -3286,6 +3388,7 @@ open class ReceiverActivity : AppCompatActivity() {
                     statusOverride = null
                 }
             }
+            LOCAL_HOTSPOT -> ReceiverService.current?.refreshLocalHotspotPermissions()
             NOTIFICATIONS -> notificationsDenied = results.firstOrNull() != PackageManager.PERMISSION_GRANTED
             DEVICE_CONTACTS -> {
                 if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) importDeviceContacts()
@@ -3424,7 +3527,7 @@ open class ReceiverActivity : AppCompatActivity() {
 
     private data class Row(val title: String, val subtitle: String, val time: String, val image: Int,
         val day: String? = null, val avatar: String? = null, val photo: String? = null, val unread: Boolean = false,
-        val pinned: Boolean = false, val selected: Boolean = false, val missed: Boolean = false,
+        val pinned: Boolean = false, val selected: Boolean = false, val missed: Boolean = false, val badge: String? = null,
         val longPress: (() -> Unit)? = null, val open: () -> Unit)
 
     private inner class Rows : BaseAdapter() {
@@ -3473,7 +3576,15 @@ open class ReceiverActivity : AppCompatActivity() {
             contentDescription = getString(R.string.sms_unread)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
         }
+        private val badge = label("", R.style.TextAppearance_ezcall_LabelSmall,
+            MaterialR.attr.colorOnPrimaryContainer).apply {
+            background = rounded(color(MaterialR.attr.colorPrimaryContainer), 8)
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         private val indicators = row().apply {
+            addView(badge, LayoutParams(-2, -2).apply { marginEnd = dp(4) })
             addView(pin, LayoutParams(dp(16), dp(16)))
             addView(unreadDot, LayoutParams(dp(8), dp(8)).apply { marginStart = dp(4) })
         }
@@ -3543,7 +3654,9 @@ open class ReceiverActivity : AppCompatActivity() {
             detail.visibility = visible(entry.subtitle.isNotEmpty())
             time.text = entry.time
             time.visibility = visible(entry.time.isNotEmpty())
-            indicators.isVisible = entry.pinned || entry.unread
+            indicators.isVisible = entry.pinned || entry.unread || !entry.badge.isNullOrEmpty()
+            badge.isVisible = !entry.badge.isNullOrEmpty()
+            badge.text = entry.badge.orEmpty()
             pin.isVisible = entry.pinned
             unreadDot.isVisible = entry.unread
             ViewCompat.setStateDescription(this, if (entry.selected) getString(R.string.sms_selected) else null)
@@ -3553,16 +3666,18 @@ open class ReceiverActivity : AppCompatActivity() {
     private fun TextView.singleLine() = apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
 
     companion object {
-        private const val DIAL_NUMBER = "app.ezcall.receiver.DIAL_NUMBER"
-        private const val DIAL_CONTACT = "app.ezcall.receiver.DIAL_CONTACT"
+        private const val DIAL_REQUEST = "app.ezcall.receiver.DIAL_REQUEST"
+        private val dialRequests = DialRequests()
+        private val offlineReader = java.util.concurrent.Executors.newSingleThreadExecutor()
         internal fun dialIntent(context: Context, number: String, contact: String?) =
-            Intent(context, ReceiverActivity::class.java).putExtra(DIAL_NUMBER, number).putExtra(DIAL_CONTACT, contact)
+            Intent(context, ReceiverActivity::class.java).putExtra(DIAL_REQUEST, dialRequests.offer(number, contact))
 
         private const val PHOTO = 102
         private const val NEARBY = 103
         private const val NOTIFICATIONS = 104
         private const val MIC = 105
         private const val DEVICE_CONTACTS = 114
+        private const val LOCAL_HOTSPOT = 115
         private const val SETTINGS = 106
         private const val DIRECTORY_MENU = 1
     }

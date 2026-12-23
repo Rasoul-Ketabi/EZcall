@@ -1,0 +1,26 @@
+name: Windows receiver
+on:
+  pull_request:
+    paths: ['desktop/**', 'tests/protocol*.json', 'docs/assets/ezcall-app-icon.png', '.github/workflows/windows.yml']
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'tests/protocol*.json', 'docs/assets/ezcall-app-icon.png', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the native receiver and protocol fixtures
+        run: dotnet run -c Release --project desktop/Checks
+      - name: Build a standalone x64 executable
+        run: >-
+          dotnet publish desktop/Windows/EZcall.csproj -c Release -r win-x64
+          --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=None -o .local-archive/windows-preview

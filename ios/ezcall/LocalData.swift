@@ -840,7 +840,7 @@ struct RelayData: Codable, Sendable {
     }
 }
 
-struct PairingRecord: Codable {
+struct PairingRecord: Codable, Sendable {
     let secret: Data
     /// Key Android switches to after it accepts `rekey`. Kept until a handshake proves which one Android uses.
     let next: Data?
@@ -848,7 +848,7 @@ struct PairingRecord: Codable {
     let peripheralID: UUID
 }
 
-struct PendingSMSRequest: Codable {
+struct PendingSMSRequest: Codable, Sendable {
     let id: String
     var reaction: RelaySMS? = nil
 }
@@ -1040,19 +1040,38 @@ enum LocalVault {
         if let file, FileManager.default.fileExists(atPath: file.path) { try? FileManager.default.removeItem(at: file) }
     }
 
-    @MainActor static func loadData(using key: Data?) throws -> RelayData {
-        generation = nil
+    struct Snapshot: Sendable {
+        let data: RelayData
+        let generation: UUID?
+    }
+
+    /// Reads and decrypts the vault without touching main-actor state, for cold-start restore off the main thread.
+    static func loadSnapshot(using key: Data?) throws -> Snapshot {
         guard let key else {
             guard try !exists(dataFile()) else { throw Failure.corrupt }
-            return RelayData()
+            return Snapshot(data: RelayData(), generation: nil)
         }
         var data = try loadData(using: key, at: dataFile())
         discardPreparedSyncs()
-        generation = data.callJournalGeneration
-        if generation != nil, let journal = try? load(RelayLiveCalls.self, using: key, at: callJournalFile()) {
+        let loadedGeneration = data.callJournalGeneration
+        if loadedGeneration != nil, let journal = try? load(RelayLiveCalls.self, using: key, at: callJournalFile()) {
             journal.restore(in: &data)
         }
-        return data
+        return Snapshot(data: data, generation: loadedGeneration)
+    }
+
+    @MainActor static func loadData(using key: Data?) throws -> RelayData {
+        generation = nil
+        let snapshot = try loadSnapshot(using: key)
+        generation = snapshot.generation
+        return snapshot.data
+    }
+
+    static func writeRestoredSnapshot(_ data: RelayData, using key: Data, generation: UUID) throws {
+        var next = data
+        next.callJournalGeneration = generation
+        try save(next, using: key, at: dataFile())
+        try? FileManager.default.removeItem(at: callJournalFile())
     }
 
     static func loadArchive() throws -> RelayData? {

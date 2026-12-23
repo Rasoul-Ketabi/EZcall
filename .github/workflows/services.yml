@@ -25,7 +25,7 @@ jobs:
           node-version: 24
 
       - name: Test push service and reports
-        run: node --test services/push/server.test.cjs
+        run: node --test services/push/server.test.cjs services/push/report-summary.test.cjs
 
       - name: Install relay dependencies
         working-directory: services/relay
