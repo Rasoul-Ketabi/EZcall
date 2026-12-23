@@ -141,6 +141,7 @@ final class CallAudio: @unchecked Sendable {
     }
 
     init(key: Data, uplink: Bool, payloadLimit: Int, pairFrames: Bool, lanPCM: Bool, senderDtmf: Bool, coc: Bool,
+         directOpus: Bool = false,
          routeChanged: @escaping @Sendable (UUID) -> Void,
          calibrating: Bool = false,
          playbackSpeech: (@Sendable () -> Void)? = nil,
@@ -154,7 +155,7 @@ final class CallAudio: @unchecked Sendable {
             mBitsPerChannel: 0, mReserved: 0)
         guard let opus = AVAudioFormat(streamDescription: &description) else { throw CallAudioError.codec }
         #if EZCALL_LIBOPUS
-        let nativeDecoder = try? LibOpusDecoder()
+        let nativeDecoder = directOpus && coc && !pairFrames ? try? LibOpusDecoder() : nil
         libOpusDecoder = nativeDecoder
         let usesLibOpus = nativeDecoder != nil
         #else

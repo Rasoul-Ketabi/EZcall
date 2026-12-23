@@ -136,10 +136,10 @@ final class CallBridge: NSObject {
         let logger = self.logger
         let provider = self.provider
         provider.reportNewIncomingCall(with: id, update: details) { error in
-            if error == nil {
-                provider.reportCall(with: id, endedAt: nil, reason: reason)
-            } else {
+            if let error {
                 logger.error("Could not report ended VoIP push to CallKit code=\((error as NSError).code, privacy: .public)")
+            } else {
+                provider.reportCall(with: id, endedAt: nil, reason: reason)
             }
             Task { @MainActor in completion() }
         }
