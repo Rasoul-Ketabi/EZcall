@@ -2737,6 +2737,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         run {
+            val rootAvailable = offersRoot && (networkSetup || supportsPstn)
             val rows = linkedMapOf<CallAudio.Setup.Method, SettingsRow>()
             if (!networkSetup && supportsLegacyExynosAudio() && rootAvailable) {
                 panel.addView(body(getString(R.string.fork_j7_audio)), space(top = 12))
@@ -2754,7 +2755,6 @@ class MainActivity : AppCompatActivity() {
                 return@run
             }
             val wireless = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-            val rootAvailable = offersRoot && (networkSetup || supportsPstn)
             val xiaomi = XiaomiBackground.applies()
             val issue = ShizukuAudioLauncher.issue()
             val shizukuReady = issue == null || issue == ShizukuIssue.DENIED
