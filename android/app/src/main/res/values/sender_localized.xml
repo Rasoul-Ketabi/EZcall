@@ -137,6 +137,7 @@
     <string name="s_audio_mode_help_label">About call audio modes</string>
     <string name="s_audio_media">Call audio connection</string>
     <string name="s_audio_media_hybrid">Hybrid · L2CAP or Bluetooth GATT at setup</string>
+    <string name="s_audio_media_wifi_gatt">Wi-Fi preferred · Bluetooth GATT fallback</string>
     <string name="s_audio_media_coc">L2CAP only</string>
     <string name="s_audio_media_wifi">Wi-Fi only</string>
     <string name="s_audio_coc_unavailable">L2CAP audio is unavailable. Choose a different call audio connection or move the call audio to the Sender.</string>

@@ -21,6 +21,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class CallAudioTest {
+    @Test fun wifiPreferredUsesGattWhenWifiIsUnavailable() {
+        assertEquals(CallMedia.WIFI, CallMediaPreference.WIFI_GATT.select(coc = true, gatt = true, wifi = true))
+        assertEquals(CallMedia.GATT, CallMediaPreference.WIFI_GATT.select(coc = true, gatt = true, wifi = false))
+        assertNull(CallMediaPreference.WIFI_GATT.select(coc = true, gatt = false, wifi = false))
+    }
+
     @Test fun onlyTheVerifiedHanoferFirmwareEnablesTheModemMixer() {
         val rom = "alps/full_k37mv1_64_bsp/k37mv1_64_bsp:12/O11019/1721448493:user/test-keys"
         assertTrue(HanoferAudio.matchesFirmware(27, "hanofer 5300 4G", rom))

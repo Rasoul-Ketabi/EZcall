@@ -1,0 +1,79 @@
+name: J7 upstream Android preview
+on:
+  push:
+    branches: [feature/j7-upstream-20261216]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_21_X64/bin" >> "$GITHUB_PATH"
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: false
+      - name: Confirm native source provenance
+        run: python3 tools/check-j7-native-source.py
+      - name: Build, test and lint Android
+        working-directory: android
+        run: |
+          bash ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :receiver:assembleDebug :receiver:testDebugUnitTest :receiver:lintDebug
+      - name: Verify native libraries, APK signatures and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/j7-preview"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/j7-preview/EZCall-Sender-0.1.90-j7-preview3.apk"
+          cp android/receiver/build/outputs/apk/debug/receiver-debug.apk "$RUNNER_TEMP/j7-preview/EZCall-Receiver-0.1.63.apk"
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          root = Path(__import__("os").environ["RUNNER_TEMP"]) / "j7-preview"
+          with zipfile.ZipFile(root / "EZCall-Sender-0.1.90-j7-preview3.apk") as apk:
+              for abi in ("armeabi-v7a", "arm64-v8a"):
+                  for lib in ("libezcall_exynos.so", "libezcall_opus.so"):
+                      assert apk.read(f"lib/{abi}/{lib}").startswith(b"\x7fELF"), (abi, lib)
+          with zipfile.ZipFile(root / "EZCall-Receiver-0.1.63.apk") as apk:
+              for abi in ("armeabi-v7a", "arm64-v8a"):
+                  assert apk.read(f"lib/{abi}/libezcall_opus.so").startswith(b"\x7fELF"), abi
+          PY
+          for apk in "$RUNNER_TEMP/j7-preview/"*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$apk"
+          done
+          cd "$RUNNER_TEMP/j7-preview"
+          sha256sum *.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ezcall-j7-upstream-apks
+          path: ${{ runner.temp }}/j7-preview/*
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    if: github.repository == 'Rasoul-Ketabi/EZcall' && github.ref_name == 'feature/j7-upstream-20261216'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ezcall-j7-upstream-apks
+      - name: Publish J7 preview Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          tag="j7-upstream-${GITHUB_SHA:0:12}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" *.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false --title "EZCall J7 · Upstream 0.1.90 preview" --notes "Debug-signed prerelease for rooted j7velte / Android 11–12. Includes upstream audio queue/Opus recovery, Wi-Fi preferred with GATT fallback, local-only hotspot support, and Pezhvak diagnostics. Internet relay and VoIP push are opt-in. Physical J7/iPhone call and hotspot validation is still required."

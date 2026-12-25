@@ -567,6 +567,11 @@ internal class Peripheral(
 
     private fun scheduleInternet(quick: Boolean = false) {
         if (stoppedInternet) return
+        if (!ForkExternalPolicy.allowed(appContext)) {
+            internet.values.toList().forEach { it.close() }
+            handler.removeCallbacks(checkInternet)
+            return
+        }
         handler.removeCallbacks(checkInternet)
         val delay = when (LinkPreference.read(appContext)) {
             LinkPreference.AUTO -> 6000L
@@ -585,6 +590,11 @@ internal class Peripheral(
 
     fun internetRestored() {
         if (stoppedInternet) return
+        if (!ForkExternalPolicy.allowed(appContext)) {
+            handler.removeCallbacks(checkInternet)
+            internet.values.toList().forEach { it.close() }
+            return
+        }
         retries.clear()
         handler.removeCallbacks(checkInternet)
         internet.values.toList().forEach { it.rtc.networkRestored() }
@@ -593,6 +603,10 @@ internal class Peripheral(
 
     private fun checkRemote() {
         if (stoppedInternet) return
+        if (!ForkExternalPolicy.allowed(appContext)) {
+            internet.values.toList().forEach { it.close() }
+            return
+        }
         internet.values.toList().forEach { old ->
             if (allowed.none { it.id == old.id && it.key.contentEquals(old.key) } || readyPeer(old.id) != null)
                 old.close()

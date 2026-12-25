@@ -33,11 +33,29 @@ val gatewayTasks = gatewayTargets.mapValues { (abi, target) ->
     }
 }
 android.sourceSets["main"].jniLibs.directories.add(gatewayDir.get().asFile.absolutePath)
+val exynosDir = layout.buildDirectory.dir("generated/exynosJni")
+val exynosSource = file("src/main/cpp/exynos_pcm.c")
+val exynosTargets = mapOf(
+    "armeabi-v7a" to "armv7a-linux-androideabi",
+    "arm64-v8a" to "aarch64-linux-android"
+)
+val exynosTasks = exynosTargets.map { (abi, target) ->
+    val binary = exynosDir.get().file("$abi/libezcall_exynos.so").asFile
+    tasks.register<Exec>("buildExynos${if (abi == "armeabi-v7a") "Arm32" else "Arm64"}") {
+        inputs.files(exynosSource, ndkClang)
+        outputs.file(binary)
+        doFirst { binary.parentFile.mkdirs() }
+        commandLine(ndkClang, "--target=${target}30", "-O2", "-Wall", "-Wextra", "-fPIC", "-shared",
+            "-Wl,-z,max-page-size=16384", exynosSource, "-ldl", "-o", binary)
+    }
+}
+android.sourceSets["main"].jniLibs.directories.add(exynosDir.get().asFile.absolutePath)
 tasks.configureEach {
     if (name == "mergeDebugJniLibFolders" || name == "mergeReleaseJniLibFolders") {
         val abis = if (name == "mergeDebugJniLibFolders") "universal" else providers.gradleProperty("senderAbi").getOrElse("arm")
         dependsOn(gatewayTasks.filterKeys { abis == "universal" || it == "arm64-v8a" ||
             (abis == "arm" && it == "armeabi-v7a") }.values)
+        dependsOn(exynosTasks)
     }
 }
 
@@ -94,8 +112,8 @@ android {
         applicationId = "app.ezcall.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 93
-        versionName = "0.1.90"
+        versionCode = 94
+        versionName = "0.1.90-j7-preview3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

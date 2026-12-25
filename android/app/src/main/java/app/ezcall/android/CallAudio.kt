@@ -23,8 +23,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT) =
-    sdk >= Build.VERSION_CODES.TIRAMISU || (sdk == 27 && HanoferAudio.matchesDevice())
+internal fun supportsLegacyExynosAudio(sdk: Int = Build.VERSION.SDK_INT, device: String? = Build.DEVICE) =
+    sdk in 30..32 && device.equals("j7velte", ignoreCase = true)
+internal fun supportsPstnCallAudio(sdk: Int = Build.VERSION.SDK_INT, device: String? = Build.DEVICE) =
+    sdk >= Build.VERSION_CODES.TIRAMISU || (sdk == 27 && HanoferAudio.matchesDevice()) ||
+        supportsLegacyExynosAudio(sdk, device)
 internal fun supportsHandsetAudioIsolation(sdk: Int = Build.VERSION.SDK_INT) = sdk > Build.VERSION_CODES.TIRAMISU
 
 /** True only when call recording is both allowed and actively attached to [callId]. */
@@ -154,12 +157,17 @@ internal class CallAudio(private val context: Context, private val events: Event
               method: HandsetMethod = HandsetMethod.DEFAULT, sim: SimPath = SimPath.SYSTEM,
               preparedWifiReady: () -> Boolean = { false }) = post {
         endStream(null)
+        if (supportsLegacyExynosAudio() && (calibration || !normal || isolateHandset ||
+                sim != SimPath.SYSTEM || method != HandsetMethod.DEFAULT)) {
+            events.onAudioStopped(attempt, "J7 uses the verified Normal root PCM route; use an ordinary call.", false)
+            return@post
+        }
         val current = ensureLink(launch = true)
         if (current == null) {
             events.onAudioStopped(attempt, "Call audio isn't running on Android. Set it up in ezcall on Android.", false)
             return@post
         }
-        val fastCapture = lanPcm
+        val fastCapture = lanPcm && !supportsLegacyExynosAudio()
         val bank = if (guidedCall != null) runCatching {
             PersianDigits.prepare(context.applicationContext)
             guidedCall.prompts(context.resources)
@@ -577,7 +585,8 @@ internal class CallAudio(private val context: Context, private val events: Event
         private const val STARTUP_MS = 7_000L
         private val usb = UsbAudioAuthorization(SystemClock::elapsedRealtime)
 
-        fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+        fun enabled(context: Context) = prefs(context).getBoolean("enabled", false) &&
+            (!supportsLegacyExynosAudio() || method(context) == Method.ROOT)
 
         /** Keeps the SIM call in Telecom's normal mode, for phones whose audio hardware drops the receiver's voice
          * in call redirect mode. Applies from the next call. */
@@ -589,7 +598,9 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         fun mediaPreference(context: Context): CallMediaPreference {
             val saved = prefs(context).getString("call_media", null)
-            return CallMediaPreference.entries.firstOrNull { it.name == saved } ?: CallMediaPreference.HYBRID
+            val selected = CallMediaPreference.entries.firstOrNull { it.name == saved }
+            return if (supportsLegacyExynosAudio() && (selected == null || selected == CallMediaPreference.HYBRID))
+                CallMediaPreference.WIFI_GATT else selected ?: CallMediaPreference.HYBRID
         }
 
         fun setMediaPreference(context: Context, preference: CallMediaPreference) {
@@ -611,7 +622,8 @@ internal class CallAudio(private val context: Context, private val events: Event
 
         private fun rememberMethod(context: Context, method: Method, enableAudio: Boolean) {
             prefs(context).edit().putString("method", method.name).remove("shizuku").apply {
-                if (enableAudio) putBoolean("enabled", true)
+                if (enableAudio && (!supportsLegacyExynosAudio() || method == Method.ROOT)) putBoolean("enabled", true)
+                else if (supportsLegacyExynosAudio()) putBoolean("enabled", false)
             }.apply()
         }
 
@@ -661,9 +673,10 @@ internal class CallAudio(private val context: Context, private val events: Event
         @Synchronized
         fun start(context: Context, connectPort: Int?, method: Method, enableAudio: Boolean,
                   onRootGranted: (() -> Unit)? = null): Status {
+            if (enableAudio && supportsLegacyExynosAudio() && method != Method.ROOT) throw ComponentNotReady()
             return launch(context, connectPort, method, interactive = true, onRootGranted = onRootGranted).let {
                 it.socket.use { _ ->
-                    rememberMethod(context, method, enableAudio)
+                    rememberMethod(context, method, enableAudio && (!supportsLegacyExynosAudio() || it.status == Status.TWO_WAY))
                     it.status
                 }
             }
@@ -672,7 +685,9 @@ internal class CallAudio(private val context: Context, private val events: Event
         /** Starts the component using the selected method and waits for its authenticated response. */
         @Synchronized
         fun launch(context: Context): Link {
-            val selected = method(context) ?: Method.WIRELESS
+            val selected = method(context) ?: if (supportsLegacyExynosAudio()) throw ComponentNotReady() else Method.WIRELESS
+            if (supportsLegacyExynosAudio() && selected != Method.ROOT && prefs(context).getBoolean("enabled", false))
+                throw ComponentNotReady()
             if (selected == Method.USB) return open(context) ?: throw ComponentNotReady()
             return launch(context, null, selected)
         }

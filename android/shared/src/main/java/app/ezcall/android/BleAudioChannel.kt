@@ -23,7 +23,7 @@ internal enum class CallMedia(val wire: String) {
 }
 
 internal enum class CallMediaPreference(val fixed: CallMedia? = null) {
-    HYBRID, COC(CallMedia.COC), WIFI(CallMedia.WIFI), GATT(CallMedia.GATT);
+    HYBRID, WIFI_GATT, COC(CallMedia.COC), WIFI(CallMedia.WIFI), GATT(CallMedia.GATT);
 
     val usesCoC get() = this == HYBRID || this == COC
 
@@ -33,6 +33,7 @@ internal enum class CallMediaPreference(val fixed: CallMedia? = null) {
             gatt -> CallMedia.GATT
             else -> null
         }
+        WIFI_GATT -> CallMedia.WIFI.takeIf { wifi } ?: CallMedia.GATT.takeIf { gatt }
         COC -> CallMedia.COC.takeIf { coc }
         WIFI -> CallMedia.WIFI.takeIf { wifi }
         GATT -> CallMedia.GATT.takeIf { gatt }

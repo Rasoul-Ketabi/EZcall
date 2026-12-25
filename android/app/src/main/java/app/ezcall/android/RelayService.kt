@@ -1581,7 +1581,7 @@ internal class RelayService : Service() {
             val channel = transport ?: return@postDelayed
             if (stopped || !channel.isCurrent(link) || !channel.stalledAudioLink(link) ||
                 link.id in resetAudioLinks || !supportsPstnCallAudio() || !CallAudio.Setup.enabled(this) ||
-                UplinkHealth.mediaPreference(this, link.id) != CallMediaPreference.HYBRID ||
+                UplinkHealth.mediaPreference(this, link.id) !in setOf(CallMediaPreference.HYBRID, CallMediaPreference.WIFI_GATT) ||
                 call != null || audioCall != null || owner.claim != null || recoveringCall != null ||
                 doctor != null || calibration.running || calibration.phase == CallAudioCalibration.Phase.WAITING ||
                 SenderTasks.audioSetup.running || radioCommand != null || vpnPeer === link ||
@@ -1679,7 +1679,8 @@ internal class RelayService : Service() {
             supportsPstnCallAudio()
         val preferred = links.any {
             val preference = UplinkHealth.mediaPreference(this, it.id)
-            preference == CallMediaPreference.HYBRID || preference == CallMediaPreference.WIFI
+            preference == CallMediaPreference.HYBRID || preference == CallMediaPreference.WIFI_GATT ||
+                preference == CallMediaPreference.WIFI
         }
         val reportedHotspot: Boolean? = networkStatus?.opt(SenderNetwork.HOTSPOT.field) as? Boolean
         val suppressed = SenderHotspotSuppression.suppressed(manualHotspotPending, reportedHotspot)
@@ -3236,7 +3237,7 @@ internal class RelayService : Service() {
                 return
             }
         }
-        val fixed = if (testing) calibration.route else peer?.let { UplinkHealth.calibration(this, it.id) }
+        val fixed = if (supportsLegacyExynosAudio()) null else if (testing) calibration.route else peer?.let { UplinkHealth.calibration(this, it.id) }
         val allowHybridRecovery = peer != null && channel.supportsAudioRouteV2() && canRetryAudio(id)
         // A Wi-Fi switch picks Wi-Fi directly; the ring-time preparation would hold an incoming call on Bluetooth.
         // Reopen the winner on its tested transport before resuming ordinary hybrid routing.
@@ -3250,7 +3251,12 @@ internal class RelayService : Service() {
             fixed?.method?.reduced != true && (fixed == null || fixed.sim == SimPath.SYSTEM) &&
             UplinkHealth.preferGatt(this, peer.id)
         // WebRTC carries the same Opus framing as GATT, independent of local route preferences.
-        fun selectMedia() = if (channel.internetAudio()) CallMedia.GATT else fixed?.media?.takeIf { testing || reopening } ?: CoCGattRecovery.selectForAttempt(preference, pinned, channel.coCReady(),
+        fun selectMedia() = if (channel.internetAudio()) CallMedia.GATT else fixed?.media?.takeIf { testing || reopening } ?:
+            if (preference == CallMediaPreference.WIFI_GATT) {
+                if (wifiFallbackCall == id) CallMedia.GATT.takeIf { mediaPayloadLimit(channel, CallMedia.GATT) > 0 }
+                else CallMedia.WIFI.takeIf { wifiMediaSupported(channel) }
+                    ?: CallMedia.GATT.takeIf { mediaPayloadLimit(channel, CallMedia.GATT) > 0 }
+            } else CoCGattRecovery.selectForAttempt(preference, pinned, channel.coCReady(),
             mediaPayloadLimit(channel, CallMedia.GATT), wifiMediaSupported(channel), allowHybridRecovery,
             preferred = CallMedia.WIFI.takeIf { useWifi } ?: CallMedia.GATT.takeIf { preferGatt } ?: fixed?.media?.takeUnless {
                 it == CallMedia.WIFI && (wifiFallbackCall == id || recoveringBluetooth)
@@ -3278,7 +3284,7 @@ internal class RelayService : Service() {
         channel.selectMedia(media)
         val isolationSupported = supportsHandsetAudioIsolation()
         val normalRequested = CallAudio.Setup.normalCallMode(this)
-        val manualMode = if (testing) null else peer?.let { UplinkHealth.overrides(this, it.id).mode }
+        val manualMode = if (testing || supportsLegacyExynosAudio()) null else peer?.let { UplinkHealth.overrides(this, it.id).mode }
         val normalOnly = !isolationSupported || (normalRequested && manualMode == null)
         val learnedNormal = UplinkHealth.preferredAutomaticRouteIsNormal(this, peer?.id)
         callSetupWakeLock.acquire(AUDIO_SETUP_TIMEOUT_MS)
@@ -3344,7 +3350,8 @@ internal class RelayService : Service() {
         val isolate = isolationSupported || fixed != null && fixed.method != HandsetMethod.DEFAULT
         if (isolate) silentRecoveryCall = id
         audio.begin(id, audioAttempt, payloadLimit, media, supportsPairs = pairedDownlink,
-            normal = plan.normal, lanPcm = media == CallMedia.WIFI && !tryPreparedWifi && channel.supportsLanPcm(),
+            normal = plan.normal, lanPcm = !supportsLegacyExynosAudio() && media == CallMedia.WIFI &&
+                !tryPreparedWifi && channel.supportsLanPcm(),
             calibration = testing, acoustic = testing && calibration.acoustic, digital = testing && calibration.digital,
             guidedCall = if (testing) calibration.guidedCall else null,
             micTrial = testing && calibration.micTrial && peer != null && calibration.waitingFor == peer.id,
@@ -3402,7 +3409,9 @@ internal class RelayService : Service() {
             fun switchesToWifi(preference: CallMediaPreference, call: String, droppedCall: String?,
                                fallbackCall: String?, proven: Boolean, wifi: Boolean, probing: Boolean = false,
                                bluetoothReady: Boolean = false): Boolean {
-                if (preference != CallMediaPreference.HYBRID || !wifi || fallbackCall == call) return false
+                if (!wifi || fallbackCall == call) return false
+                if (preference == CallMediaPreference.WIFI_GATT) return true
+                if (preference != CallMediaPreference.HYBRID) return false
                 return if (droppedCall == call) !bluetoothReady else proven && !probing
             }
 
@@ -3425,9 +3434,10 @@ internal class RelayService : Service() {
                 }
                 val compatiblePin = when (preference) {
                     CallMediaPreference.HYBRID -> pinned?.takeUnless { it == CallMedia.WIFI && preferred != CallMedia.WIFI }
+                    CallMediaPreference.WIFI_GATT -> pinned?.takeIf { it == CallMedia.WIFI || it == CallMedia.GATT }
                     else -> pinned?.takeIf { it == preference.fixed }
                 }
-                val usablePreferred = if (preference == CallMediaPreference.HYBRID) preferred?.takeIf {
+                val usablePreferred = if (preference in setOf(CallMediaPreference.HYBRID, CallMediaPreference.WIFI_GATT)) preferred?.takeIf {
                     CallMediaPreference.only(it).select(coc, gattPayloadLimit > 0, wifi) != null
                 } else null
                 return preference.select(coc, gattPayloadLimit > 0, wifi, compatiblePin ?: usablePreferred)
@@ -3733,8 +3743,9 @@ internal class RelayService : Service() {
     private fun retryWifiOnBluetooth(id: String): Boolean {
         val receiver = owner.claim?.takeIf { it.call == id }?.receiver ?: return false
         if (pinnedMedia != (id to CallMedia.WIFI) || !canRetryAudio(id) ||
-            UplinkHealth.mediaPreference(this, receiver) != CallMediaPreference.HYBRID ||
-            (verifiedWifiAttempt != audioAttempt && !tryPreparedWifi && bluetoothDroppedCall != id &&
+            UplinkHealth.mediaPreference(this, receiver) !in setOf(CallMediaPreference.HYBRID, CallMediaPreference.WIFI_GATT) ||
+            (UplinkHealth.mediaPreference(this, receiver) == CallMediaPreference.HYBRID &&
+                verifiedWifiAttempt != audioAttempt && !tryPreparedWifi && bluetoothDroppedCall != id &&
                 receiver !in wifiProvenReceivers &&
                 UplinkHealth.calibration(this, receiver)?.media != CallMedia.WIFI)) return false
         Log.i("EzcallRelay", "Wi-Fi fallback: ${lanAudio?.probePhase() ?: "no_listener"}")
@@ -4864,7 +4875,8 @@ internal class RelayService : Service() {
         val connected = channel?.links()?.filterNot(channel::needsRemoteWake)?.mapTo(mutableSetOf()) { it.id }.orEmpty()
         // The relay already holds the active, unpaused credentials. Only pass disposable copies to Push.
         val wakeKeys = credentials.filterNot { it.id in connected }.map { it.key.copyOf() }
-        VoipPush.ring(id, wakeKeys)
+        if (ForkExternalPolicy.allowed(this)) VoipPush.ring(id, wakeKeys)
+        else wakeKeys.forEach { it.fill(0) }
         prepareCallConnection()
     }
 
@@ -5331,6 +5343,11 @@ internal class RelayService : Service() {
         } == true
 
         fun internetAudioActive(): Boolean = instance?.transport?.internetAudio() == true
+
+        fun externalPolicyChanged() {
+            val service = instance ?: return
+            service.handler.post { service.transport?.internetRestored() }
+        }
 
         fun internetPath() = instance?.transport?.internetPath()
         fun internetState(): RouteState {
